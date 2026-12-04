@@ -1,9 +1,18 @@
 import { expect, test } from 'vitest';
-import { floorCells, interiors, roomPoint, roomWorld, wallLevels, wallPoint, type Footprint } from './room-grid';
+import { corridorFurniture, floorCells, interiors, roomPoint, roomWorld, wallLevels, wallPoint, type Footprint } from './room-grid';
 import { iso } from './scene-art';
 import { interiorSpriteFit, interiorFrames, type Furniture } from './interior-sprites';
 
 const room = { x: 2, y: 3 };
+
+test.each([
+  [{ x: 2, y: 2 }, 0.5],
+  [{ x: 2, y: 3 }, 4.5]
+] as const)('a corridor planter in %j is centered within its floor cell', (cell, center) => {
+  const [column, row, width, depth] = corridorFurniture(cell, []).planter;
+  expect(column + width / 2).toBeCloseTo(center);
+  expect(row + depth / 2).toBeCloseTo(center);
+});
 
 test('five interior cells cover exactly one city tile and align with the next room', () => {
   expect(roomPoint(room, 0, 0)).toEqual(iso(1.5, 2.5, 3));

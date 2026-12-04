@@ -48,7 +48,10 @@ export function corridorFurniture(room: Cell, neighbors: Cell[]) {
     : side?.delta[1] === 1
       ? { bench: [0.19, 4.18, 1.36, 0.66], lip: [0.19, 4.70, 1.36, 0.16] } as const
       : side;
-  const planter: Footprint = room.x % 2 === room.y % 2 ? [0.08, 0.08, 0.91, 0.91] : [4.01, 4.01, 0.91, 0.91];
+  const planterCell = room.x % 2 === room.y % 2 ? 0 : floorCells - 1;
+  const planterSize = 0.91;
+  const planterStart = planterCell + (1 - planterSize) / 2;
+  const planter: Footprint = [planterStart, planterStart, planterSize, planterSize];
   return { bench, planter };
 }
 
