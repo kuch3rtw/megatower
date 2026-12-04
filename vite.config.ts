@@ -7,9 +7,15 @@ export default defineConfig({
     manifest: {
       name: 'MEGATOWER 2099',
       short_name: 'MEGATOWER',
+      lang: 'ru',
       theme_color: '#101622',
+      background_color: '#191f35',
       display: 'standalone',
-      icons: []
+      icons: [
+        { src: 'icons/pwa-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: 'icons/pwa-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: 'icons/pwa-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
+      ]
     },
     workbox: { maximumFileSizeToCacheInBytes: 3 * 1024 * 1024 }
   })]
