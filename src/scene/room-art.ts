@@ -1,6 +1,6 @@
-import { sameCell, type Cell, type Shop } from '../game/engine';
+import type { Cell, Shop } from '../game/engine';
 import { box, front, glow, iso, line, polygon, side, top, type Graphics } from './scene-art';
-import { corridorSideIsOpen, corridorSides, floorCells, floorHeight, interiors, roomPoint, roomWorld, tableOutline, wallLevels, wallPoint, type Footprint, type Wall } from './room-grid';
+import { corridorSideIsOpen, corridorSides, doorway, floorCells, floorHeight, groupCounter, interiors, roomPoint, roomWallMode, roomWorld, tableOutline, wallLevels, wallPoint, type Footprint, type Wall } from './room-grid';
 import type { Material, MaterialLayer } from './room-materials';
 import type { FurnitureLayer } from './interior-sprites';
 
@@ -169,10 +169,7 @@ function tableLamp(g: Graphics, room: Cell, u: number, v: number, level: number)
   g.fillStyle(0xffda91).fillRect(p.x - 0.8, p.y - 5, 1.6, 3.8);
 }
 
-function kitchen(g: Graphics, room: Cell, layer: MaterialLayer, furniture: FurnitureLayer) {
-  if (furniture('counter', room, interiors.kitchen.furnished)) {
-    return;
-  }
+function kitchen(g: Graphics, room: Cell, layer: MaterialLayer) {
   const { range, counter, seats } = interiors.kitchen;
   piece(g, room, range, 0, 0.76, steel);
   g = texturedTop(g, layer, room, range, 0.76, 'marketWall', 0.50);
@@ -337,28 +334,17 @@ export function drawRoomFloor(g: Graphics, room: Shop, rooms: Cell[]) {
   }
 }
 
-function wallHeight(room: Shop, axis: Wall, group: Shop[], shops: Cell[]) {
-  const neighbor = axis === 'x' ? { x: room.x, y: room.y - 1 } : { x: room.x - 1, y: room.y };
-  if (group.some(item => sameCell(item, neighbor))) {
-    return 'open';
-  }
-  if (shops.some(item => sameCell(item, neighbor))) {
-    return 'door';
-  }
-  return group.some(item => axis === 'x' ? item.y < room.y : item.x < room.x) ? 'cut' : 'full';
-}
-
-function drawWall(g: Graphics, room: Shop, axis: Wall, mode: ReturnType<typeof wallHeight>, layer: MaterialLayer) {
+export function drawRoomWall(g: Graphics, room: Shop, axis: Wall, mode: Exclude<ReturnType<typeof roomWallMode>, 'open'>, layer: MaterialLayer) {
   const p = palettes[room.kind];
   const strip = (start: number, size: number, low: number, high: number, color: number) => {
     face(g, room, axis, axis === 'x' ? start : 0, axis === 'y' ? start : 0, size, low, high, color);
   };
   if (mode === 'door') {
-    strip(0, 1, 0, 0.38, p.wall);
-    strip(4, 1, 0, 0.38, p.wall);
-    strip(0.86, 0.14, 0.38, 0.83, p.light);
-    strip(4, 0.14, 0.38, 0.83, p.light);
-    strip(1, 3, 0, 0.105, p.light);
+    strip(0, doorway.start, 0, 0.38, p.wall);
+    strip(doorway.end, floorCells - doorway.end, 0, 0.38, p.wall);
+    strip(doorway.start - 0.14, 0.14, 0.38, 0.83, p.light);
+    strip(doorway.end, 0.14, 0.38, 0.83, p.light);
+    strip(doorway.start, doorway.end - doorway.start, 0, 0.105, p.light);
   } else if (mode === 'cut') {
     strip(0, floorCells, 0, 0.32, p.wall);
     strip(0, floorCells, 0.32, 0.39, p.light);
@@ -386,17 +372,16 @@ function drawWall(g: Graphics, room: Shop, axis: Wall, mode: ReturnType<typeof w
   return g;
 }
 
-export function drawRoomWall(g: Graphics, room: Shop, axis: Wall, group: Shop[], shops: Cell[], layer: MaterialLayer) {
-  drawWall(g, room, axis, wallHeight(room, axis, group, shops), layer);
-}
-
 export function drawRoomInterior(g: Graphics, room: Shop, group: Shop[], layer: MaterialLayer, furniture: FurnitureLayer) {
   if (room.kind === 0) {
     const position = group.indexOf(room);
-    if (position === 0) {
-      kitchen(g, room, layer, furniture);
-    } else {
+    if (position !== 0) {
       dining(g, room, position === 2, layer, furniture);
+    }
+    const counter = groupCounter(group);
+    if (counter.shop === room && !furniture('counter', room, counter.footprint, counter.placement.rotated)
+      && !room.counterPlacement) {
+      kitchen(g, room, layer);
     }
   } else if (room.kind === 1) {
     arcade(g, room, layer, furniture);
@@ -416,7 +401,7 @@ export function drawRoomAnchors(g: Graphics, room: Shop, group: Shop[], shops: C
     }
   }
   for (const axis of ['x', 'y'] as const) {
-    if (wallHeight(room, axis, group, shops) !== 'full') {
+    if (roomWallMode(room, axis, group, shops) !== 'full') {
       continue;
     }
     for (let level = 1; level <= wallLevels; level++) {

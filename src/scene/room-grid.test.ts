@@ -1,9 +1,31 @@
 import { expect, test } from 'vitest';
-import { corridorFurniture, floorCells, interiors, roomPoint, roomWorld, wallLevels, wallPoint, type Footprint } from './room-grid';
+import { canFitFurniture, corridorFurniture, floorCells, interiors, roomFurniture, roomPoint, roomWallMode, roomWorld, wallLevels, wallPoint, type Footprint } from './room-grid';
 import { iso } from './scene-art';
 import { interiorSpriteFit, interiorFrames, type Furniture } from './interior-sprites';
 
 const room = { x: 2, y: 3 };
+
+test('furniture can touch another footprint but cannot overlap it or leave the room', () => {
+  const obstacles = roomFurniture({ kind: 0 }, 1).map(item => item.footprint);
+  expect(canFitFurniture([0, 0, 2, 1], obstacles)).toBe(true);
+  expect(canFitFurniture([0, 0, 2, 3], obstacles)).toBe(false);
+  expect(canFitFurniture([3, 0, 3, 2], [])).toBe(false);
+});
+
+test('an L-shaped venue opens shared walls and keeps doorways to a separate room', () => {
+  const corner = { x: 1, y: 1 };
+  const right = { x: 2, y: 1 };
+  const down = { x: 1, y: 2 };
+  const separate = { x: 2, y: 2 };
+  const group = [corner, right, down];
+  const rooms = [...group, separate];
+  expect(roomWallMode(right, 'y', group, rooms)).toBe('open');
+  expect(roomWallMode(down, 'x', group, rooms)).toBe('open');
+  expect(roomWallMode(separate, 'x', [separate], rooms)).toBe('door');
+  expect(roomWallMode(separate, 'y', [separate], rooms)).toBe('door');
+  expect(roomWallMode(corner, 'x', group, rooms)).toBe('full');
+  expect(roomWallMode(corner, 'y', group, rooms)).toBe('full');
+});
 
 test.each([
   [{ x: 2, y: 2 }, 0.5],

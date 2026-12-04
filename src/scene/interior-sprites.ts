@@ -1,4 +1,4 @@
-import type { Cell } from '../game/engine';
+import type { Cell, FurnitureSprite } from '../game/engine';
 import { roomPoint, type Footprint } from './room-grid';
 import type { Graphics } from './scene-art';
 
@@ -7,8 +7,8 @@ export const interiorAtlases = {
   fixtures: new URL('../assets/interiors/interior-fixtures.png', import.meta.url).href
 };
 
-export type Furniture = 'booth' | 'communal' | 'counter' | 'cyanCabinet' | 'pinkCabinet' | 'dance' | 'display' | 'shelf' | 'planter';
-export type FurnitureLayer = (item: Furniture, room: Cell, footprint: Footprint) => Graphics | null;
+export type Furniture = FurnitureSprite;
+export type FurnitureLayer = (item: Furniture, room: Cell, footprint: Footprint, rotated?: boolean) => Graphics | null;
 type Pixel = readonly [x: number, y: number];
 type Frame = {
   atlas: keyof typeof interiorAtlases;

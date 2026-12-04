@@ -1,6 +1,18 @@
 export const catalog = [{ name: 'Лапшичная', cost: 120, price: 9, color: 0xe8a45c }, { name: 'Аркада', cost: 180, price: 14, color: 0xc878f2 }, { name: 'Кибермаркет', cost: 240, price: 19, color: 0x55e0c3 }];
 export type Cell = { x: number; y: number };
-export type Shop = Cell & { kind: number; level: number };
+export type CounterPlacement = { column: number; row: number; rotated: boolean };
+export type FurnitureSprite = 'booth' | 'communal' | 'counter' | 'cyanCabinet' | 'pinkCabinet' | 'dance' | 'display' | 'shelf' | 'planter';
+export type FurnitureTransfer = {
+  name: FurnitureSprite;
+  base: readonly [number, number, number, number];
+  baseStops: Cell[];
+  placement: CounterPlacement;
+};
+export type Shop = Cell & {
+  kind: number; level: number; counterPlacement?: CounterPlacement;
+  furniture?: Record<string, CounterPlacement | null>;
+  transferredFurniture?: Record<string, FurnitureTransfer>;
+};
 export type Game = { cash: number; traffic: number; shops: Shop[]; served: number; day: number; done: string[]; land?: Cell[]; corridors?: Cell[] };
 export const firstBlock: Cell[] = [{ x: 2, y: 2 }, { x: 3, y: 2 }, { x: 2, y: 3 }, { x: 3, y: 3 }];
 export const quarterLots = Array.from({ length: 25 }, (_, index) => ({ x: index % 5 + 1, y: Math.floor(index / 5) + 1 }));

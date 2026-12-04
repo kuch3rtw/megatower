@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import Phaser from 'phaser';
-import { canExpand, catalog, groupRooms, landFor, quarterLots, roomLimit, sameCell, type Shop } from '../game/engine';
+import { canExpand, catalog, groupRooms, landFor, quarterLots, roomLimit, sameCell, type FurnitureSprite, type Shop } from '../game/engine';
 import { sceneHeight, sceneWidth } from '../scene/scene-art';
+import { furnitureNames, roomFurniture, type Footprint } from '../scene/room-grid';
 import { Tower } from '../scene/scene';
 import { canPlace, developmentTools, load, placementSpec, projectPlacement, useGame } from '../game/store';
 import { previewShops, venues } from '../scene/venues';
@@ -19,7 +20,9 @@ const activities = [
 ];
 
 const shopColors = ['shop-amber', 'shop-violet', 'shop-mint'];
-type Overlay = { type: 'venue'; shop: Shop } | { type: 'reset' };
+type Overlay = { type: 'venue'; shop: Shop }
+  | { type: 'furniture'; shop: Shop; id: string; name: FurnitureSprite; footprint: Footprint; image: string; flipped: boolean }
+  | { type: 'reset' };
 const menus = [
   { id: 'build', label: 'Стройка', icon: '▧' },
   { id: 'traffic', label: 'Трафик', icon: '↯' },
@@ -41,6 +44,9 @@ function App() {
   const previewMode = useRef(false);
   const [preview, showPreview] = useState(false);
   const [interiorGrid, showInteriorGrid] = useState(false);
+  const [furnitureValid, setFurnitureValid] = useState(false);
+  const [furnitureBlocked, setFurnitureBlocked] = useState('');
+  const [editingFurniture, setEditingFurniture] = useState('');
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
   const {
@@ -52,8 +58,10 @@ function App() {
   useEffect(() => {
     void load();
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !dialog.current?.open && useGame.getState().order) {
+      if (event.key === 'Escape' && !dialog.current?.open) {
         useGame.getState().cancelPlacement();
+        tower.current?.cancelFurniturePlacement();
+        setEditingFurniture('');
       }
     };
     window.addEventListener('keydown', handleKey);
@@ -61,11 +69,21 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (editingFurniture && (menu || order || controlsDisabled)) {
+      tower.current?.cancelFurniturePlacement();
+      setEditingFurniture('');
+    }
+  }, [editingFurniture, menu, order, controlsDisabled]);
+
+  useEffect(() => {
     if (!ready || !parent.current || !sceneLabels.current) {
       return;
     }
 
-    const scene = new Tower(previewMode, sceneLabels.current, shop => setOverlay({ type: 'venue', shop }));
+    const scene = new Tower(previewMode, sceneLabels.current, shop => setOverlay({ type: 'venue', shop }), (valid, reason) => {
+      setFurnitureValid(valid);
+      setFurnitureBlocked(reason ?? '');
+    }, (shop, id, name, footprint, image, flipped) => setOverlay({ type: 'furniture', shop, id, name, footprint, image, flipped }));
     tower.current = scene;
     const phaser = new Phaser.Game({
       type: Phaser.AUTO,
@@ -133,7 +151,23 @@ function App() {
   const placementHint = expanding ? 'Выбери участок на границе квартала'
     : layingCorridor ? 'Выбери клетку рядом с помещением или коридором'
       : moving ? 'Выбери свободную клетку для переноса' : 'Выбери соседнее помещение';
+  function startFurnitureEdit(shop: Shop, id: string, label: string) {
+    cancelPlacement();
+    if (tower.current?.beginFurniturePlacement(shop, id)) {
+      setEditingFurniture(label);
+      setOverlay(null);
+    }
+  }
+
   const inspected = overlay?.type === 'venue' ? overlay.shop : null;
+  const selectedFurniture = overlay?.type === 'furniture' ? overlay : null;
+  const inspectedGroup = inspected && groupRooms(game.shops).find(group => group.some(shop => sameCell(shop, inspected)));
+  const furnitureChoices = inspected && inspectedGroup ? [
+    ...(inspected.kind === 0 ? [{ id: 'counter', label: furnitureNames.counter }] : []),
+    ...roomFurniture(inspected, inspectedGroup.findIndex(shop => sameCell(shop, inspected))).map((item, index) => ({
+      id: item.id, label: item.name === 'booth' ? `${furnitureNames.booth} ${index + 1}` : furnitureNames[item.name]
+    }))
+  ] : [];
   const interior = inspected ? venues[inspected.kind] : null;
   const status = preview ? 'Арт-превью' : running ? 'Приём посетителей' : sandbox ? 'Тестовый квартал' : 'Подготовка';
 
@@ -175,6 +209,21 @@ function App() {
                 <button type="button" aria-label="Вернуть обзор площадки" title="Вернуть обзор площадки" disabled={!ready} onClick={() => tower.current?.resetZoom()}>⌂</button>
                 <button type="button" aria-label="Увеличить масштаб" disabled={!ready} onClick={() => tower.current?.zoomBy(0.15)}>+</button>
               </div>}
+            {editingFurniture && !order && !menu && <div className="world-footer">
+              <span><strong>{editingFurniture}.</strong> <span aria-live="polite">{furnitureBlocked || 'Перетащи предмет или коснись пола в доступной комнате.'}</span></span>
+              <div className="placement-actions">
+                <button type="button" onClick={() => {
+                  tower.current?.cancelFurniturePlacement();
+                  setEditingFurniture('');
+                }}>Отмена</button>
+                <button type="button" disabled={!ready} onClick={() => tower.current?.rotateFurniturePreview()}>Повернуть на 90°</button>
+                <button type="button" className="confirm-build" disabled={controlsDisabled || !furnitureValid} onClick={() => {
+                  if (tower.current?.confirmFurniturePlacement()) {
+                    setEditingFurniture('');
+                  }
+                }}>Поставить</button>
+              </div>
+            </div>}
             {activeShop && !preview && !menu && <div className="world-footer">
                   <>
                     <span aria-live="polite">
@@ -354,12 +403,34 @@ function App() {
               <div className="venue-facts">
                 <h3>Интерьер</h3>
                 <ul>{interior.zones.map(zone => <li key={zone}>{zone}</li>)}</ul>
+                {!preview && furnitureChoices.map(({ id, label }) => <button key={id} type="button" className="dialog-neutral dialog-primary" disabled={controlsDisabled}
+                  onClick={() => startFurnitureEdit(inspected, id, label)}>{label}</button>)}
                 {!preview && <button type="button" className="dialog-primary" disabled={controlsDisabled} onClick={() => {
                   startMove(inspected);
                   setOverlay(null);
-                }}>Переместить</button>}
+                }}>Переместить заведение</button>}
               </div>
             </div>
+          </>
+        )}
+        {selectedFurniture && (
+          <>
+            <header className="dialog-heading">
+              <div>
+                <h2 id="dialog-title">{furnitureNames[selectedFurniture.name]}</h2>
+                <span>{catalog[selectedFurniture.shop.kind].name}</span>
+              </div>
+              <button type="button" className="dialog-close" aria-label="Закрыть" onClick={() => setOverlay(null)}>×</button>
+            </header>
+            <div className={`furniture-image ${shopColors[selectedFurniture.shop.kind]}`}>
+              <img src={selectedFurniture.image} alt={furnitureNames[selectedFurniture.name]}
+                className={selectedFurniture.flipped ? 'furniture-image-flipped' : undefined} />
+            </div>
+            <p>Размер на сетке — {selectedFurniture.footprint[2]} × {selectedFurniture.footprint[3]}</p>
+            {!preview && <div className="dialog-actions">
+              <button type="button" className="dialog-primary" disabled={controlsDisabled}
+                onClick={() => startFurnitureEdit(selectedFurniture.shop, selectedFurniture.id, furnitureNames[selectedFurniture.name])}>Переставить</button>
+            </div>}
           </>
         )}
         {overlay?.type === 'reset' && (
