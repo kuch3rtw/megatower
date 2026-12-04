@@ -2,8 +2,19 @@ import { expect, test } from 'vitest';
 import { canFitFurniture, corridorFurniture, floorCells, interiors, roomFurniture, roomPoint, roomWallMode, roomWorld, wallLevels, wallPoint, type Footprint } from './room-grid';
 import { iso } from './scene-art';
 import { interiorSpriteFit, interiorFrames, type Furniture } from './interior-sprites';
+import { towerPreviewStructure } from './venues';
 
 const room = { x: 2, y: 3 };
+
+test('only occupied upper cells add supports to empty lower cells', () => {
+  const cell = { x: 4, y: 3 };
+  const [ground] = towerPreviewStructure(1, new Map());
+  expect(ground).not.toContainEqual({ ...cell, kind: 'support' });
+  const [supportedGround, upper] = towerPreviewStructure(1, new Map([[1, [cell]]]));
+  expect(supportedGround).toContainEqual({ ...cell, kind: 'support' });
+  expect(upper).toContainEqual({ ...cell, kind: 'fixture' });
+  expect(supportedGround).not.toContainEqual({ x: 2, y: 3, kind: 'support' });
+});
 
 test('furniture can touch another footprint but cannot overlap it or leave the room', () => {
   const obstacles = roomFurniture({ kind: 0 }, 1).map(item => item.footprint);

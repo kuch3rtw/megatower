@@ -1,9 +1,10 @@
 import { create } from 'zustand';
 import Dexie, { type Table } from 'dexie';
 import {
-  build, buildCorridor, canBuild, canExpand, canMove, canOpenRoom, catalog, CORRIDOR_COST, expand,
-  initial, landFor, LAND_COST, moveShop, sameCell, sandboxGame, shopAt, type Cell, type Game
+  build, buildCorridor, buildFloor, canBuild, canExpand, canMove, canOpenRoom, catalog, CORRIDOR_COST, expand,
+  gameOnFloor, initial, landFor, LAND_COST, moveShop, sameCell, sandboxGame, saveFloorLayout, shopAt, type Cell, type Game
 } from './engine';
+import { visitorPlan } from '../scene/visitor-routes';
 
 class SaveDB extends Dexie {
   saves!: Table<{ id: number; game: Game }, number>;
@@ -40,7 +41,10 @@ export function placementSpec(game: Game, order: PlacementOrder | null) {
   return kind === null ? null : catalog[kind];
 }
 
-export function canPlace(game: Game, order: PlacementOrder, cell: Cell) {
+export function canPlace(game: Game, order: PlacementOrder, cell: Cell, entrance?: Cell) {
+  if (entrance && order.type !== 'expand' && sameCell(entrance, cell)) {
+    return false;
+  }
   switch (order.type) {
     case 'build': return canBuild(game, cell.x, cell.y, order.kind);
     case 'move': return canMove(game, order.from, cell);
@@ -60,13 +64,19 @@ export function projectPlacement(game: Game, order: PlacementOrder, destination:
 
 type GameStore = {
   game: Game;
+  floor: number;
   order: PlacementOrder | null;
   running: boolean;
+  shift: ReturnType<typeof visitorPlan>;
+  reservedEntrance?: Cell;
   ready: boolean;
   resetting: boolean;
   sandbox: boolean;
   error: string;
   set: (game: Game) => void;
+  setViewedFloorGame: (game: Game) => void;
+  selectFloor: (floor: number) => void;
+  addFloor: () => boolean;
   select: (kind: number) => void;
   selectDevelopment: (tool: DevelopmentTool) => void;
   setSandbox: (active: boolean) => void;
@@ -89,8 +99,10 @@ export const useGame = create<GameStore>((set, get) => {
 
   return {
     game: initial(),
+    floor: 0,
     order: null,
     running: false,
+    shift: null,
     ready: false,
     resetting: false,
     sandbox: false,
@@ -101,15 +113,40 @@ export const useGame = create<GameStore>((set, get) => {
         save(game);
       }
     },
+    setViewedFloorGame: edited => {
+      const { game, floor, resetting } = get();
+      if (!resetting) {
+        get().set(saveFloorLayout(game, floor, edited));
+      }
+    },
+    selectFloor: floor => {
+      const state = get();
+      if (state.ready && !state.resetting && Number.isInteger(floor)
+        && floor >= 0 && floor <= (state.game.upperFloors?.length ?? 0)) {
+        set({ floor, order: null });
+      }
+    },
+    addFloor: () => {
+      const { game, ready, resetting } = get();
+      if (ready && !resetting) {
+        const next = buildFloor(game);
+        if (next !== game && next.upperFloors) {
+          set({ game: next, order: null, floor: next.upperFloors.length });
+          save(next);
+          return true;
+        }
+      }
+      return false;
+    },
     select: kind => {
-      const { ready, running, resetting, order } = get();
-      if (ready && !running && !resetting) {
+      const { ready, resetting, order } = get();
+      if (ready && !resetting) {
         set({ order: order?.type === 'build' && order.kind === kind ? null : { type: 'build', kind, destination: null } });
       }
     },
     selectDevelopment: type => {
-      const { ready, running, resetting } = get();
-      if (ready && !running && !resetting) {
+      const { ready, resetting } = get();
+      if (ready && !resetting) {
         set({ order: { type, destination: null } });
       }
     },
@@ -120,43 +157,59 @@ export const useGame = create<GameStore>((set, get) => {
       }
       if (active) {
         campaign = { game, error };
-        set({ game: sandboxGame(), sandbox: true, order: null, error: '' });
+        set({ game: sandboxGame(), floor: 0, sandbox: true, order: null, error: '' });
       } else if (campaign) {
-        set({ ...campaign, sandbox: false, order: null });
+        set({ ...campaign, floor: 0, sandbox: false, order: null });
         campaign = undefined;
       }
     },
     startMove: from => {
-      const { game, ready, running, resetting } = get();
-      if (ready && !running && !resetting && shopAt(game, from)) {
+      const { game, floor, ready, running, resetting } = get();
+      if (ready && (!running || floor > 0) && !resetting && shopAt(gameOnFloor(game, floor), from)) {
         set({ order: { type: 'move', from, destination: null } });
       }
     },
     planPlacement: cell => {
-      const { game, order, ready, running, resetting } = get();
-      if (ready && !running && !resetting && order && canPlace(game, order, cell)) {
+      const { game, floor, order, ready, resetting, reservedEntrance } = get();
+      if (ready && !resetting && order && canPlace(gameOnFloor(game, floor), order, cell, floor === 0 ? reservedEntrance : undefined)) {
         set({ order: { ...order, destination: cell } });
       }
     },
     confirmPlacement: () => {
-      const { game, order, ready, running, resetting } = get();
+      const { game, floor, order, ready, resetting, reservedEntrance } = get();
+      const viewed = gameOnFloor(game, floor);
       const destination = order?.destination;
-      const spec = placementSpec(game, order);
-      if (!ready || running || resetting || !order || !destination || !spec) {
+      const spec = placementSpec(viewed, order);
+      if (!ready || resetting || !order || !destination || !spec
+        || !canPlace(viewed, order, destination, floor === 0 ? reservedEntrance : undefined)) {
         return null;
       }
-      const next = projectPlacement(game, order, destination);
-      if (next === game) {
+      const next = projectPlacement(viewed, order, destination);
+      if (next === viewed) {
         return null;
       }
-      set({ game: next, order: null });
-      save(next);
+      const saved = saveFloorLayout(game, floor, next);
+      set({ game: saved, order: null });
+      save(saved);
       return { ...destination, color: spec.color };
     },
     cancelPlacement: () => set({ order: null }),
     run: running => {
-      if (!get().resetting) {
-        set({ running, order: null });
+      const state = get();
+      if (state.resetting || running === state.running) {
+        return;
+      }
+      if (!running) {
+        set({ running: false, shift: null, reservedEntrance: undefined });
+        return;
+      }
+      if (state.floor !== 0 || !state.game.traffic) {
+        return;
+      }
+      const shift = visitorPlan(state.game);
+      if (shift) {
+        const { x, y } = shift.entry.outside;
+        set({ running: true, shift, order: null, reservedEntrance: { x: Math.round(x), y: Math.round(y) } });
       }
     },
     reset: async () => {
@@ -165,14 +218,14 @@ export const useGame = create<GameStore>((set, get) => {
         return false;
       }
       if (sandbox) {
-        set({ game: sandboxGame(), order: null, error: '' });
+        set({ game: sandboxGame(), floor: 0, order: null, error: '' });
         return true;
       }
       const game = initial();
       set({ resetting: true });
       try {
         await db.saves.put({ id: 1, game });
-        set({ game, order: null, error: '' });
+        set({ game, floor: 0, order: null, error: '' });
         return true;
       } catch {
         set({ error: 'Не удалось сбросить сохранение. Попробуй ещё раз.' });

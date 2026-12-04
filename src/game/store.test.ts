@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { initial } from './engine';
+import { earn, initial, sameCell } from './engine';
 import { useGame } from './store';
 
 const { writeSave } = vi.hoisted(() => ({ writeSave: vi.fn() }));
@@ -19,11 +19,35 @@ beforeEach(() => {
     game: { ...initial(), cash: 70, traffic: 14, day: 3 },
     ready: true,
     running: false,
+    floor: 0,
+    shift: null,
+    reservedEntrance: undefined,
     sandbox: false,
     resetting: false,
     order: null,
     error: ''
   });
+});
+
+test('revenue unlocks construction during a shift, keeping the entrance and visitor plan', () => {
+  writeSave.mockResolvedValue(1);
+  useGame.setState(({ game }) => ({ game: { ...game, cash: 115 } }));
+  const { run, select, planPlacement, confirmPlacement, set } = useGame.getState();
+  run(true);
+  const { shift, reservedEntrance, game } = useGame.getState();
+  expect(shift).not.toBeNull();
+  const lot = [{ x: 2, y: 3 }, { x: 3, y: 2 }].find(cell => !sameCell(cell, reservedEntrance!))!;
+  select(0);
+  planPlacement(lot);
+  expect(confirmPlacement()).toBeNull();
+  set(earn(game, game.shops[0]));
+  planPlacement(reservedEntrance!);
+  expect(confirmPlacement()).toBeNull();
+  planPlacement(lot);
+  expect(confirmPlacement()).not.toBeNull();
+  expect(useGame.getState()).toMatchObject({ running: true, shift, reservedEntrance });
+  expect(useGame.getState().game.cash).toBe(4);
+  expect(useGame.getState().game.shops).toHaveLength(2);
 });
 
 test('sandbox grants construction space and keeps its edits out of the campaign save', async () => {

@@ -51,9 +51,122 @@ export function box(g: Graphics, x: number, y: number, w: number, d: number, low
   polygon(g, top(x, y, w, d, high), colors[0]);
 }
 
+export const towerFloorHeight = 42;
+
+export type TowerCell = { x: number; y: number; kind: 'room' | 'corridor' | 'fixture' | 'support' };
+
+export function drawTowerFacade(g: Graphics, levels: TowerCell[][], entry: Point) {
+  const active = levels.length - 1;
+  const lights = [0xe8a45c, 0xc878f2, 0x55e0c3];
+  for (const [level, cells] of levels.entries()) {
+    const low = -(active - level) * towerFloorHeight;
+    const high = low + towerFloorHeight;
+    const occupied = cells.filter(cell => cell.kind !== 'support');
+    const ordered = [...cells].sort((a, b) => a.x + a.y - b.x - b.y);
+    for (const cell of ordered) {
+      const { x, y, kind } = cell;
+      const left = x - 0.5;
+      const back = y - 0.5;
+      const right = x + 0.5;
+      const frontEdge = y + 0.5;
+      if (level === active) {
+        box(g, left, back, 1, 1, -2, 2, [0x3e4c61, 0x536983, 0x59748e]);
+        continue;
+      }
+      if (kind === 'support') {
+        for (const column of [left + 0.13, right - 0.24]) {
+          box(g, column, back + 0.70, 0.11, 0.11, low, high, [0x6a829b, 0x30465b, 0x405e75]);
+        }
+        line(g, iso(left + 0.18, back + 0.75, low + 3), iso(right - 0.18, back + 0.75, high - 4), 0x4c6982, 1, 3);
+        box(g, left, back + 0.68, 1, 0.15, high - 5, high, [0x667f97, 0x344c65, 0x476780]);
+        continue;
+      }
+      const light = lights[level % lights.length];
+      const isEntry = level === 0 && Math.abs(entry.x - x) < 0.5 && entry.y === frontEdge;
+      if (!occupied.some(item => item.x === x && item.y === y + 1)) {
+        front(g, left, frontEdge, 1, low, high, 0x1d2b40);
+        if (!isEntry) {
+          front(g, left + 0.12, frontEdge, 0.76, low + 9, high - 8, 0x101b2c);
+          front(g, left + 0.18, frontEdge, 0.64, low + 12, high - 11, light, kind === 'room' ? 0.42 : 0.18);
+        }
+        front(g, left, frontEdge, 1, high - 4, high - 2, 0x637b97);
+      }
+      if (!occupied.some(item => item.x === x + 1 && item.y === y)) {
+        side(g, right, back, 1, low, high, 0x26374d);
+        if (!(level === 0 && entry.x === right && Math.abs(entry.y - y) < 0.5)) {
+          side(g, right, back + 0.12, 0.76, low + 9, high - 8, 0x101b2c);
+          side(g, right, back + 0.18, 0.64, low + 12, high - 11, light, kind === 'room' ? 0.30 : 0.15);
+        }
+        side(g, right, back, 1, high - 4, high - 2, 0x728aa6);
+      }
+      polygon(g, top(left, back, 1, 1, high), 0x344256);
+    }
+  }
+}
+
+export type TowerFixture = 'lift' | 'stairs';
+
+export function drawTowerFixture(g: Graphics, { x, y }: Point, kind: TowerFixture) {
+  if (kind === 'lift') {
+    box(g, x - 0.26, y - 0.25, 0.52, 0.48, 3, 27, [0x65788f, 0x273c51, 0x405771]);
+    front(g, x - 0.20, y + 0.232, 0.40, 3, 22, 0x83a6b0);
+    front(g, x - 0.16, y + 0.235, 0.32, 4, 20, 0x304b60);
+    front(g, x - 0.013, y + 0.238, 0.026, 4, 20, 0xa2c8ce);
+    front(g, x - 0.11, y + 0.237, 0.22, 23, 25, 0x76f2cf);
+    return;
+  }
+  const left = x - 0.28;
+  const back = y - 0.37;
+  for (let step = 0; step < 6; step++) {
+    box(g, left, back + step * 0.12, 0.56, 0.12, 3, 20 - step * 2.8,
+      [step % 2 ? 0x687e96 : 0x7d91a4, 0x34495f, 0x435c72]);
+  }
+  for (const edge of [left, left + 0.56]) {
+    line(g, iso(edge, back, 25), iso(edge, back + 0.72, 10), 0xebb97b, 1, 1.4);
+    line(g, iso(edge, back, 20), iso(edge, back, 25), 0x9eb0c1);
+    line(g, iso(edge, back + 0.72, 4), iso(edge, back + 0.72, 10), 0x9eb0c1);
+  }
+}
+
 export function glow(g: Graphics, x: number, y: number, radius: number, color: number, alpha = 0.1) {
   for (let layer = 3; layer > 0; layer--) {
     g.fillStyle(color, alpha / layer).fillEllipse(x, y, radius * layer * 0.66, radius * layer * 0.28);
+  }
+}
+
+export function drawInteriorWork(g: Graphics, room: Point, phase: number) {
+  const opacity = Math.min(1, phase * 7, (1 - phase) * 5);
+  for (let i = 0; i < 10; i++) {
+    const age = phase * 2.2 - i * 0.14;
+    if (age <= 0 || age >= 1) continue;
+    const origin = iso(room.x + (i % 3 - 1) * 0.17, room.y + (i % 4 - 1.5) * 0.13, 6);
+    const x = origin.x + (i % 2 ? 11 : -11) * age;
+    const y = origin.y - age * 12;
+    const alpha = opacity * Math.sin(age * Math.PI) * 0.47;
+    const size = 8 + age * 20;
+    g.fillStyle(0x9ca6aa, alpha).fillEllipse(x, y, size, size * 0.68);
+    g.fillStyle(0xd0cec1, alpha * 0.8).fillEllipse(x - 2, y - 2, size * 0.68, size * 0.52);
+  }
+
+  for (const [index, offset] of [-0.17, 0.17].entries()) {
+    const swing = phase * Math.PI * 8 + index * 2.3;
+    const angle = -Math.PI / 2 + Math.sin(swing) * 0.85;
+    const origin = iso(room.x + offset, room.y, 13 + Math.cos(swing) * 3);
+    const tip = { x: origin.x + Math.cos(angle) * 9, y: origin.y + Math.sin(angle) * 9 };
+    const cross = (distance: number) => ({ x: tip.x - Math.sin(angle) * distance, y: tip.y + Math.cos(angle) * distance });
+    line(g, origin, tip, 0x18283a, opacity, 4);
+    line(g, origin, tip, index === 0 ? 0xc98e59 : 0x6cd6c7, opacity, 2);
+    if (index === 0) {
+      line(g, cross(-4), cross(4), 0x26374a, opacity, 4.5);
+      line(g, cross(-3.3), cross(3.3), 0xdae2e4, opacity, 2.5);
+    } else {
+      line(g, tip, { x: tip.x + Math.cos(angle) * 4, y: tip.y + Math.sin(angle) * 4 }, 0xdae2e4, opacity, 1.6);
+    }
+    const impact = Math.max(0, Math.sin(swing) - 0.84) / 0.16;
+    for (const dx of [-5, 0, 5]) {
+      line(g, { x: origin.x + dx * 0.45, y: origin.y - 1 }, { x: origin.x + dx, y: origin.y - 5 },
+        0xffc880, opacity * impact, 1.1);
+    }
   }
 }
 

@@ -1,7 +1,21 @@
 import {expect,test} from 'vitest';
-import {initial,build,earn,moveShop,groupRooms,roomRoute,buildCorridor,expand,landFor,CORRIDOR_COST,LAND_COST} from './engine';
+import {initial,build,buildFloor,earn,moveShop,groupRooms,roomRoute,buildCorridor,expand,gameOnFloor,landFor,saveFloorLayout,CORRIDOR_COST,FLOOR_COST,LAND_COST} from './engine';
 test('construction costs credits and rejects occupied cells',()=>{const g=build(initial(),3,2,1);expect(g.cash).toBe(170);expect(build(g,3,2,0)).toBe(g);});
 test('service earns credits',()=>{const g=initial();expect(earn(g,g.shops[0]).cash).toBe(359);});
+
+test('adding a floor spends shared cash and keeps its construction separate from the ground floor', () => {
+  const original = initial();
+  const tower = buildFloor(original);
+  expect(tower.cash).toBe(original.cash - FLOOR_COST);
+  expect(gameOnFloor(tower, 1).shops).toEqual([]);
+  expect(landFor(gameOnFloor(tower, 1))).toEqual(landFor(original));
+  const second = build(gameOnFloor(tower, 1), 2, 2, 0);
+  const saved = saveFloorLayout(tower, 1, second);
+  expect(saved.cash).toBe(tower.cash - 120);
+  expect(saved.shops).toBe(original.shops);
+  expect(gameOnFloor(saved, 1).shops).toEqual(second.shops);
+  expect(buildFloor(saved)).toBe(saved);
+});
 
 test('moving an upgraded shop preserves its kind, level, order and the balance', () => {
   const game = build(initial(), 3, 2, 1);

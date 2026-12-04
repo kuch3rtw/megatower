@@ -13,16 +13,46 @@ export type Shop = Cell & {
   furniture?: Record<string, CounterPlacement | null>;
   transferredFurniture?: Record<string, FurnitureTransfer>;
 };
-export type Game = { cash: number; traffic: number; shops: Shop[]; served: number; day: number; done: string[]; land?: Cell[]; corridors?: Cell[] };
+export type FloorLayout = { land: Cell[]; shops: Shop[]; corridors: Cell[] };
+export type Game = { cash: number; traffic: number; shops: Shop[]; served: number; day: number; done: string[]; land?: Cell[]; corridors?: Cell[]; upperFloors?: FloorLayout[] };
 export const firstBlock: Cell[] = [{ x: 2, y: 2 }, { x: 3, y: 2 }, { x: 2, y: 3 }, { x: 3, y: 3 }];
 export const quarterLots = Array.from({ length: 25 }, (_, index) => ({ x: index % 5 + 1, y: Math.floor(index / 5) + 1 }));
 export const LAND_COST = 70;
 export const CORRIDOR_COST = 25;
+export const FLOOR_COST = 200;
 export const roomLimit = 3;
 export const initial = (): Game => ({ cash: 350, traffic: 0, shops: [{ x: 2, y: 2, kind: 0, level: 1 }], served: 0, day: 1, done: [] });
 export const sameCell = (a: Cell, b: Cell) => a.x === b.x && a.y === b.y;
 export const adjacent = (a: Cell, b: Cell) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) === 1;
 export const landFor = (game: Game) => game.land ?? firstBlock;
+
+export function gameOnFloor(game: Game, floor: number): Game {
+  const layout = game.upperFloors?.[floor - 1];
+  return layout ? { ...game, ...layout } : game;
+}
+
+export function saveFloorLayout(game: Game, floor: number, edited: Game): Game {
+  if (floor === 0) {
+    return edited;
+  }
+  if (!game.upperFloors?.[floor - 1]) {
+    return game;
+  }
+  return {
+    ...edited, land: game.land, shops: game.shops, corridors: game.corridors,
+    upperFloors: game.upperFloors.map((layout, index) => index === floor - 1
+      ? { land: landFor(edited), shops: edited.shops, corridors: edited.corridors ?? [] } : layout)
+  };
+}
+
+export function buildFloor(game: Game): Game {
+  if (game.cash < FLOOR_COST) {
+    return game;
+  }
+  const upperFloors = game.upperFloors ?? [];
+  const land = landFor(gameOnFloor(game, upperFloors.length));
+  return { ...game, cash: game.cash - FLOOR_COST, upperFloors: [...upperFloors, { land: [...land], shops: [], corridors: [] }] };
+}
 
 export function sandboxGame(): Game {
   const game = initial();

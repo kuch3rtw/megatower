@@ -168,6 +168,19 @@ h1 span { color: var(--mint); font: 10px var(--mono); white-space: nowrap; }
 .camera-controls { display: flex; align-self: end; justify-self: end; gap: 4px; pointer-events: auto; }
 .camera-controls button { font: 17px var(--mono); }
 .camera-controls button:hover:not(:disabled), .settings-button:hover { background: #2a405a; }
+.floor-picker {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px;
+  width: min(100%, 382px); padding: 5px; border: 1px solid #596b7d; border-radius: 12px;
+  background: #152034f2; pointer-events: auto;
+}
+.floor-picker button {
+  min-height: 44px; padding: 4px; border: 1px solid #42536a; border-radius: 7px;
+  background: #223247; color: #e2edf7; font-size: 13px;
+}
+.floor-picker button[aria-pressed="true"] { background: #274047; border-color: #78ebcc; color: #e4fff5; }
+.tower-tool-hint { grid-column: 1 / -1; padding: 3px 4px; font-size: 11px; color: var(--muted); }
+.campaign-floor-picker { display: flex; overflow-x: auto; }
+.campaign-floor-picker button { flex: 1 0 82px; }
 .world-footer {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px 12px;
   width: min(100%, 520px); padding: 8px 10px; border: 1px solid #596b7d; border-radius: 12px;
