@@ -1,0 +1,63 @@
+import {expect,test} from 'vitest';
+import {initial,build,earn,moveShop,groupRooms,roomRoute,buildCorridor,expand,landFor,CORRIDOR_COST,LAND_COST} from './engine';
+test('construction costs credits and rejects occupied cells',()=>{const g=build(initial(),3,2,1);expect(g.cash).toBe(170);expect(build(g,3,2,0)).toBe(g);});
+test('service earns credits',()=>{const g=initial();expect(earn(g,g.shops[0]).cash).toBe(359);});
+
+test('moving an upgraded shop preserves its kind, level, order and the balance', () => {
+  const game = build(initial(), 3, 2, 1);
+  game.shops[1].level = 3;
+  const moved = moveShop(game, { x: 3, y: 2 }, { x: 3, y: 3 });
+  expect(moved.cash).toBe(game.cash);
+  expect(moved.shops).toEqual([game.shops[0], { x: 3, y: 3, kind: 1, level: 3 }]);
+  expect(game.shops[1]).toMatchObject({ x: 3, y: 2 });
+});
+
+test('moving rejects occupied, off-grid and missing cells', () => {
+  const game = build(initial(), 3, 2, 1);
+  const origin = { x: 2, y: 2 };
+  expect(moveShop(game, origin, { x: 3, y: 2 })).toBe(game);
+  expect(moveShop(game, origin, { x: 0, y: 2 })).toBe(game);
+  expect(moveShop(game, origin, { x: 2.5, y: 4 })).toBe(game);
+  expect(moveShop(game, { x: 1, y: 1 }, { x: 4, y: 4 })).toBe(game);
+});
+
+test('building starts from a neighboring slot and stops at the parcel boundary', () => {
+  const game = initial();
+  expect(build(game, 3, 3, 0)).toBe(game);
+  expect(build(game, 2, 1, 0)).toBe(game);
+  const expanded = build(game, 3, 2, 0);
+  expect(build(expanded, 3, 3, 0).shops).toHaveLength(3);
+});
+
+test('a corner expansion joins three rooms and keeps the fourth separate', () => {
+  const start = { ...initial(), cash: 700 };
+  const corner = build(build(start, 3, 2, 0), 2, 3, 0);
+  const arcade = build(corner, 3, 3, 1);
+  expect(groupRooms(arcade.shops).map(group => group.map(room => room.kind))).toEqual([[0, 0, 0], [1]]);
+  const fourthRamen = build(corner, 3, 3, 0);
+  expect(groupRooms(fourthRamen.shops).map(group => group.length)).toEqual([3, 1]);
+  expect(groupRooms([arcade.shops[1], arcade.shops[2]])).toHaveLength(2);
+  expect(roomRoute(arcade.shops, arcade.shops[0], arcade.shops[3])).toEqual([arcade.shops[0], arcade.shops[1], arcade.shops[3]]);
+});
+
+test('opening land costs CR and requires a shared edge with the owned quarter', () => {
+  const game = initial();
+  expect(expand(game, { x: 1, y: 1 })).toBe(game);
+  expect(expand(game, { x: 0, y: 2 })).toBe(game);
+  const opened = expand(game, { x: 1, y: 2 });
+  expect(opened.cash).toBe(game.cash - LAND_COST);
+  expect(landFor(opened)).toHaveLength(5);
+  expect(build(opened, 1, 2, 1).shops).toHaveLength(2);
+});
+
+test('the corridor connects rooms for routing without joining their businesses', () => {
+  const game = { ...expand(initial(), { x: 4, y: 2 }), cash: 700 };
+  const mid = { x: 3, y: 2 };
+  const corridor = buildCorridor(game, mid);
+  expect(corridor.cash).toBe(700 - CORRIDOR_COST);
+  expect(build(corridor, mid.x, mid.y, 0)).toBe(corridor);
+  const completed = build(corridor, 4, 2, 0);
+  const [start, end] = completed.shops;
+  expect(groupRooms(completed.shops)).toHaveLength(2);
+  expect(roomRoute([...completed.shops, ...(completed.corridors ?? [])], start, end)).toEqual([start, mid, end]);
+});

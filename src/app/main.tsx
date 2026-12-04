@@ -1,0 +1,375 @@
+import { useEffect, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import Phaser from 'phaser';
+import { canExpand, catalog, groupRooms, landFor, quarterLots, roomLimit, sameCell, type Shop } from '../game/engine';
+import { sceneHeight, sceneWidth } from '../scene/scene-art';
+import { Tower } from '../scene/scene';
+import { canPlace, developmentTools, load, placementSpec, projectPlacement, useGame } from '../game/store';
+import { previewShops, venues } from '../scene/venues';
+import './style.css';
+
+const activities = [
+  { name: 'Тренировка', traffic: 20 },
+  { name: 'Прогулка', traffic: 10 },
+  { name: 'Чтение', traffic: 8 }
+];
+
+const shopColors = ['shop-amber', 'shop-violet', 'shop-mint'];
+type Overlay = { type: 'venue'; shop: Shop } | { type: 'reset' };
+const menus = [
+  { id: 'build', label: 'Стройка', icon: '▧' },
+  { id: 'traffic', label: 'Трафик', icon: '↯' },
+  { id: 'venues', label: 'Заведения', icon: '▤' }
+] as const;
+type Menu = typeof menus[number]['id'] | 'settings';
+
+function App() {
+  const parent = useRef<HTMLDivElement>(null);
+  const sceneLabels = useRef<HTMLDivElement>(null);
+  const tower = useRef<Tower | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const previewMode = useRef(false);
+  const [preview, showPreview] = useState(false);
+  const [interiorGrid, showInteriorGrid] = useState(false);
+  const [overlay, setOverlay] = useState<Overlay | null>(null);
+  const [menu, setMenu] = useState<Menu | null>(null);
+  const {
+    game, order, running, ready, resetting, sandbox, error, set, select, selectDevelopment, setSandbox,
+    startMove, confirmPlacement, cancelPlacement, run, reset
+  } = useGame();
+  const controlsDisabled = !ready || running || preview || resetting;
+
+  useEffect(() => {
+    void load();
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !dialog.current?.open && useGame.getState().order) {
+        useGame.getState().cancelPlacement();
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, []);
+
+  useEffect(() => {
+    if (!ready || !parent.current || !sceneLabels.current) {
+      return;
+    }
+
+    const scene = new Tower(previewMode, sceneLabels.current, shop => setOverlay({ type: 'venue', shop }));
+    tower.current = scene;
+    const phaser = new Phaser.Game({
+      type: Phaser.AUTO,
+      parent: parent.current,
+      width: sceneWidth,
+      height: sceneHeight,
+      scale: { mode: Phaser.Scale.RESIZE },
+      input: { activePointers: 2 },
+      scene,
+      transparent: true,
+      pixelArt: true
+    });
+
+    return () => {
+      tower.current = null;
+      phaser.destroy(true);
+    };
+  }, [ready]);
+
+  useEffect(() => {
+    if (overlay && dialog.current && !dialog.current.open) {
+      dialog.current.showModal();
+    } else if (!overlay && dialog.current?.open) {
+      dialog.current.close();
+    }
+  }, [overlay]);
+
+  function showMode(mode: 'game' | 'preview' | 'sandbox') {
+    cancelPlacement();
+    const active = mode === 'preview';
+    previewMode.current = active;
+    showPreview(active);
+    setSandbox(mode === 'sandbox');
+    tower.current?.resetZoom();
+    setMenu(null);
+  }
+
+  function applyPlacement() {
+    if (previewMode.current) {
+      return;
+    }
+    const placed = confirmPlacement();
+    if (placed) {
+      tower.current?.flashPlacement(placed);
+    }
+  }
+
+  async function resetProgress() {
+    if (await reset()) {
+      tower.current?.resetZoom();
+      setOverlay(null);
+    }
+  }
+
+  const activeShop = placementSpec(game, order);
+  const destination = order?.destination;
+  const placeable = order && destination && canPlace(game, order, destination);
+  const plannedRoomCount = order && (order.type === 'build' || order.type === 'move') && destination && placeable
+    ? groupRooms(projectPlacement(game, order, destination).shops).find(rooms => rooms.some(room => sameCell(room, destination)))?.length
+    : undefined;
+  const moving = order?.type === 'move';
+  const expanding = order?.type === 'expand';
+  const layingCorridor = order?.type === 'corridor';
+  const confirmedLabel = expanding ? 'Открыть участок' : moving ? 'Переместить сюда' : 'Построить';
+  const placementHint = expanding ? 'Выбери участок на границе квартала'
+    : layingCorridor ? 'Выбери клетку рядом с помещением или коридором'
+      : moving ? 'Выбери свободную клетку для переноса' : 'Выбери соседнее помещение';
+  const inspected = overlay?.type === 'venue' ? overlay.shop : null;
+  const interior = inspected ? venues[inspected.kind] : null;
+  const status = preview ? 'Арт-превью' : running ? 'Приём посетителей' : sandbox ? 'Тестовый квартал' : 'Подготовка';
+
+  return (
+    <main className="shell">
+      <section className="stage" aria-label="Игровая площадка">
+        <div className={activeShop ? 'scene is-building' : 'scene'} ref={parent} />
+        <div className="scene-labels" ref={sceneLabels} aria-hidden="true" />
+      </section>
+      <header className="masthead">
+        <div className="brand">
+          <div className="brand-mark" aria-hidden="true"><i /><i /><i /></div>
+          <div>
+            <h1>MEGATOWER <span>// 2099</span></h1>
+            <div className={preview ? 'signal preview' : 'signal'}>{status}</div>
+          </div>
+        </div>
+        <button type="button" className="settings-button" aria-label="Настройки" aria-expanded={menu === 'settings'} onClick={() => setMenu(menu === 'settings' ? null : 'settings')}>⚙</button>
+      </header>
+
+          <dl className="resources">
+            <div>
+              <dt>Баланс</dt>
+              <dd>{game.cash} <span>CR</span></dd>
+            </div>
+            <div>
+              <dt>Трафик</dt>
+              <dd>{game.traffic}</dd>
+            </div>
+            <div>
+              <dt>Обслужено</dt>
+              <dd>{game.served}</dd>
+            </div>
+          </dl>
+
+            <div className="field-actions">
+              <div className="camera-controls" role="group" aria-label="Камера площадки">
+                <button type="button" aria-label="Уменьшить масштаб" disabled={!ready} onClick={() => tower.current?.zoomBy(-0.15)}>−</button>
+                <button type="button" aria-label="Вернуть обзор площадки" title="Вернуть обзор площадки" disabled={!ready} onClick={() => tower.current?.resetZoom()}>⌂</button>
+                <button type="button" aria-label="Увеличить масштаб" disabled={!ready} onClick={() => tower.current?.zoomBy(0.15)}>+</button>
+              </div>
+            {activeShop && !preview && !menu && <div className="world-footer">
+                  <>
+                    <span aria-live="polite">
+                      {destination
+                        ? <><strong>{activeShop.name}</strong> · {moving ? 'бесплатный перенос' : `${activeShop.cost} CR`}{plannedRoomCount !== undefined && <small className="placement-note">{plannedRoomCount > 1 ? `Общий интерьер · ${plannedRoomCount}/${roomLimit} комнаты` : 'Отдельное заведение'}</small>}</>
+                        : <>{placementHint} · <strong>{activeShop.name}</strong></>}
+                    </span>
+                    <div className="placement-actions">
+                      <button type="button" onClick={cancelPlacement}>Отмена</button>
+                      {destination && <button type="button" className="confirm-build" disabled={!placeable} onClick={applyPlacement}>
+                        {placeable ? confirmedLabel : 'Клетка недоступна'}
+                      </button>}
+                    </div>
+                  </>
+            </div>}
+            </div>
+          {error && <p className="storage-error world-error" role="alert">{error}</p>}
+
+        <nav className="game-dock" aria-label="Действия">
+          {menus.map(item => <button
+            type="button"
+            key={item.id}
+            aria-expanded={menu === item.id}
+            disabled={preview && item.id !== 'venues'}
+            onClick={() => setMenu(menu === item.id ? null : item.id)}
+          ><span aria-hidden="true">{item.icon}</span>{item.label}</button>)}
+        </nav>
+
+        {menu && <aside className="control-panel" aria-label="Управление башней">
+          <button type="button" className="dialog-close sheet-close" aria-label="Закрыть меню" onClick={() => setMenu(null)}>×</button>
+          <section className="control-section" hidden={menu !== 'build'}>
+            <h2>Строительство</h2>
+            <div className="shop-grid">
+              {catalog.map((shop, index) => (
+                <button
+                  type="button"
+                  key={shop.name}
+                  className={`shop-card ${shopColors[index]}`}
+                  aria-pressed={order?.type === 'build' && order.kind === index}
+                  disabled={controlsDisabled}
+                  onClick={() => {
+                    if (order?.type !== 'build' || order.kind !== index) {
+                      select(index);
+                    }
+                    setMenu(null);
+                  }}
+                >
+                  <span className="shop-icon" aria-hidden="true"><i /></span>
+                  <span>{shop.name}</span>
+                  <small>{shop.cost} CR</small>
+                </button>
+              ))}
+            </div>
+            <div className="development-actions">
+              <button type="button" className="activity-button" disabled={controlsDisabled || game.cash < developmentTools.corridor.cost} onClick={() => {
+                selectDevelopment('corridor');
+                setMenu(null);
+              }}>Коридор <span>{developmentTools.corridor.cost} CR</span></button>
+              <button type="button" className="activity-button" disabled={controlsDisabled || game.cash < developmentTools.expand.cost || !quarterLots.some(lot => canExpand(game, lot))} onClick={() => {
+                selectDevelopment('expand');
+                setMenu(null);
+              }}>Расширить участок <span>{developmentTools.expand.cost} CR</span></button>
+            </div>
+            <p className="development-count">Открыто клеток {landFor(game).length} из {quarterLots.length}</p>
+          </section>
+
+          <section className="control-section" hidden={menu !== 'traffic'}>
+            <div className="section-title">
+              <h2>Внешний трафик</h2>
+              <span>День {game.day}</span>
+            </div>
+            <div className="activity-list">
+              {activities.map(({ name, traffic }) => {
+                const done = game.done.includes(name);
+                return (
+                  <button
+                    type="button"
+                    key={name}
+                    className="activity-button"
+                    disabled={controlsDisabled || done}
+                    onClick={() => set({ ...game, traffic: game.traffic + traffic, done: [...game.done, name] })}
+                  >
+                    {name}<span>{done ? 'Готово ✓' : `+${traffic}`}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <button type="button" className="open-button" disabled={controlsDisabled || !game.traffic} onClick={() => {
+              run(true);
+              setMenu(null);
+            }}>
+              {running ? 'Башня открыта…' : 'Открыть башню'}<span aria-hidden="true">↗</span>
+            </button>
+            <button
+              type="button"
+              className="next-day"
+              disabled={controlsDisabled}
+              onClick={() => set({ ...game, day: game.day + 1, done: [] })}
+            >Следующий тестовый день</button>
+          </section>
+
+          <section className="control-section" hidden={menu !== 'venues'}>
+            <h2>Заведения</h2>
+            <div className="activity-list">
+              {(preview ? previewShops : game.shops).map((shop, index) => (
+                <div key={`${shop.x}:${shop.y}`} className="venue-row">
+                  <button
+                    type="button"
+                    className="venue-open"
+                    onClick={() => {
+                      cancelPlacement();
+                      setMenu(null);
+                      setOverlay({ type: 'venue', shop });
+                    }}
+                  >
+                    {catalog[shop.kind].name}{!preview && <small>Ур. {shop.level} · клетка {shop.x}, {shop.y}</small>}
+                  </button>
+                  {!preview && <button
+                    type="button"
+                    className="venue-upgrade"
+                    aria-label={`Улучшить «${catalog[shop.kind].name}» до уровня ${shop.level + 1} за ${100 * shop.level} CR`}
+                    disabled={controlsDisabled || game.cash < 100 * shop.level}
+                    onClick={() => set({
+                      ...game,
+                      cash: game.cash - 100 * shop.level,
+                      shops: game.shops.map((item, i) => i === index ? { ...item, level: item.level + 1 } : item)
+                    })}
+                  >↑ {100 * shop.level} CR</button>}
+                </div>
+              ))}
+            </div>
+          </section>
+          <section className="control-section" hidden={menu !== 'settings'}>
+            <h2>Настройки</h2>
+            <div className="modes" role="group" aria-label="Режим просмотра">
+              <button type="button" aria-pressed={!preview && !sandbox} disabled={!ready || running || resetting} onClick={() => showMode('game')}>Игра</button>
+              <button type="button" aria-pressed={preview} disabled={!ready || running || resetting} onClick={() => showMode('preview')}>Арт-превью</button>
+              <button type="button" aria-pressed={sandbox} disabled={!ready || running || resetting} onClick={() => showMode('sandbox')}>Тестовый режим</button>
+            </div>
+            <button type="button" className="grid-toggle" aria-pressed={interiorGrid} onClick={() => {
+              const next = !interiorGrid;
+              showInteriorGrid(next);
+              tower.current?.setInteriorGrid(next);
+              setMenu(null);
+            }}>Сетка интерьера</button>
+            {!preview && <button type="button" className="reset-progress" disabled={controlsDisabled} onClick={() => {
+              setMenu(null);
+              setOverlay({ type: 'reset' });
+            }}>Сбросить прогресс</button>}
+          </section>
+        </aside>}
+
+      <dialog
+        ref={dialog}
+        className={overlay?.type === 'venue' ? 'game-dialog venue-dialog' : 'game-dialog'}
+        aria-labelledby="dialog-title"
+        onCancel={event => {
+          if (resetting) {
+            event.preventDefault();
+          }
+        }}
+        onClose={() => setOverlay(null)}
+      >
+        {inspected && interior && (
+          <>
+            <header className="dialog-heading">
+              <div>
+                <h2 id="dialog-title">{catalog[inspected.kind].name}</h2>
+                {!preview && <span>Уровень {inspected.level} · клетка {inspected.x}, {inspected.y}</span>}
+              </div>
+              <button type="button" className="dialog-close" aria-label="Закрыть" onClick={() => setOverlay(null)}>×</button>
+            </header>
+            <div className="venue-view">
+              <div className={`venue-image ${shopColors[inspected.kind]}`}>
+                <img src={interior.image} alt={`${catalog[inspected.kind].name}. ${interior.zones.join(', ')}.`} />
+              </div>
+              <div className="venue-facts">
+                <h3>Интерьер</h3>
+                <ul>{interior.zones.map(zone => <li key={zone}>{zone}</li>)}</ul>
+                {!preview && <button type="button" className="dialog-primary" disabled={controlsDisabled} onClick={() => {
+                  startMove(inspected);
+                  setOverlay(null);
+                }}>Переместить</button>}
+              </div>
+            </div>
+          </>
+        )}
+        {overlay?.type === 'reset' && (
+          <>
+            <h2 id="dialog-title">{sandbox ? 'Сбросить тестовый квартал?' : 'Сбросить прогресс?'}</h2>
+            <p>{sandbox
+              ? 'Вернётся исходная тестовая планировка и 10 000 CR.'
+              : 'Текущее сохранение будет заменено стартовым. Ты начнёшь с одной лапшичной, 350 CR и нулём Traffic.'}</p>
+            {error && <p className="storage-error" role="alert">{error}</p>}
+            <div className="dialog-actions">
+              <button type="button" className="dialog-neutral" disabled={resetting} onClick={() => setOverlay(null)}>Отмена</button>
+              <button type="button" className="dialog-danger" disabled={resetting} onClick={() => void resetProgress()}>
+                {resetting ? 'Сбрасываю…' : 'Сбросить прогресс'}
+              </button>
+            </div>
+          </>
+        )}
+      </dialog>
+    </main>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(<App />);

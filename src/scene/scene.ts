@@ -1,0 +1,769 @@
+import Phaser from 'phaser';
+import { drawCity } from './city-art';
+import { canOpenRoom, catalog, earn, firstBlock, groupRooms, landFor, quarterLots, sameCell, type Cell, type Game, type Shop } from '../game/engine';
+import { corridorMaterial, drawCorridor, drawCorridorBench, drawQuarterWalkways, drawRoomAnchors, drawRoomFloor, drawRoomInterior, drawRoomWall, floorMaterial } from './room-art';
+import { materialImage, preloadRoomMaterials, type MaterialLayer } from './room-materials';
+import { box, cellAt, drawCellOutline, drawPlatform, glow, groundAt, iso, line, polygon, sceneHeight, sceneWidth, top, type Point } from './scene-art';
+import { groundBounds, occlusion, orderByOcclusion, type GroundBounds } from './scene-depth';
+import { canPlace, placementSpec, projectPlacement, useGame } from '../game/store';
+import { previewShops, venues } from './venues';
+import { interiorAtlases, interiorFrames, interiorSpriteFit, type Furniture } from './interior-sprites';
+import { corridorFurniture, floorCells, floorHeight, roomPoint, type Footprint } from './room-grid';
+import { chooseVisit, visitorPlan, type Entry, type Visit } from './visitor-routes';
+import { visitorAnimation, visitorAtlases, visitorKey, visitorMotions } from './visitor-sprites';
+
+const people = [0x73cadd, 0xe9a67c, 0xc98cec, 0x7eceb5];
+const plazaView = { ...iso(2.5, 2.5), zoom: 2.4 };
+const emptyCells: Cell[] = [];
+const activities = [
+  { mark: 'Ест лапшу', duration: 1500, theme: 'ramen' },
+  { mark: 'Играет', duration: 2100, theme: 'arcade' },
+  { mark: 'Выбирает', duration: 1750, theme: 'market' }
+];
+const sceneryDepth = 200;
+type Visitor = { visit: Visit; paid: boolean };
+type VisitorVisual = { actor: Phaser.GameObjects.Container; body: Phaser.GameObjects.Sprite | Phaser.GameObjects.Graphics };
+type ScenePart = Phaser.GameObjects.Image | Phaser.GameObjects.Container | Phaser.GameObjects.Graphics;
+type Scenery = { bounds: GroundBounds; object: ScenePart };
+type SceneLabel = Point & { element: HTMLElement; width: number; height: number; alpha: number };
+
+function drawEntry(g: Phaser.GameObjects.Graphics, entry: Entry, open: boolean) {
+  const { at: { x, y }, direction: [dx, dy] } = entry;
+  const edge = (offset: number, height: number) => iso(x + dy * offset, y + dx * offset, height);
+  const threshold = edge(0, floorHeight);
+  glow(g, threshold.x, threshold.y, 22, 0x79efd1, 0.25);
+  polygon(g, [edge(-0.15, 3.2), edge(0.15, 3.2), iso(x + dx * 0.25 + dy * 0.15, y + dy * 0.25 + dx * 0.15, 0),
+    iso(x + dx * 0.25 - dy * 0.15, y + dy * 0.25 - dx * 0.15, 0)], 0x4d6371);
+  const width = dx ? 0.12 : 0.36;
+  const depth = dx ? 0.36 : 0.12;
+  box(g, x - width / 2, y - depth / 2, width, depth, 0, floorHeight + 0.3, [0x537a83, 0x243b52, 0x32475c]);
+  line(g, edge(-0.15, 3.5), edge(0.15, 3.5), 0x89eac9, 0.95, 1.2);
+  if (!open) {
+    polygon(g, [edge(-0.15, 3.5), edge(0.15, 3.5), edge(0.15, 22), edge(-0.15, 22)], 0x5c9eac, 0.38);
+    line(g, edge(0, 4), edge(0, 22), 0x9ac4c3, 0.85, 0.8);
+    line(g, edge(-0.10, 12), edge(0.10, 12), 0xc3e6e2, 0.55, 1);
+  }
+  for (const offset of [-0.17, 0.17]) {
+    const [postX, postY] = [x + dy * offset, y + dx * offset];
+    box(g, postX - 0.036, postY - 0.036, 0.072, 0.072, 3, 24, [0x759696, 0x304356, 0x4a6975]);
+    line(g, edge(offset, 13), edge(offset, 20), 0xaafce0, 0.85, 1.2);
+  }
+  box(g, x - width / 2, y - depth / 2, width, depth, 21, 25, [0x78979c, 0x304356, 0x4a6975]);
+  line(g, edge(-0.12, 23), edge(0.12, 23), open ? 0x8ef9d7 : 0xe7be87, 1, 1.45);
+}
+
+function drawPerson(g: Phaser.GameObjects.Graphics, x: number, y: number, coat: number, time: number) {
+  const stride = Math.round(Math.sin(time * 0.021));
+  g.fillStyle(0x000b1a, 0.5).fillEllipse(x, y, 7, 3);
+  g.fillStyle(0x11192d).fillRect(x - 1.6, y - 3, 1.5, 3 + stride).fillRect(x + 0.3, y - 3, 1.5, 3 - stride);
+  g.fillStyle(coat).fillRect(x - 2.4, y - 6.8, 4.8, 4);
+  g.fillStyle(0xd6ac91).fillRect(x - 1.4, y - 8.6, 2.8, 2.5);
+  g.fillStyle(0x1c2440).fillRect(x - 1.7, y - 9.4, 3.4, 1.45);
+}
+
+export class Tower extends Phaser.Scene {
+  private shopLights!: Phaser.GameObjects.Graphics;
+  private roomFloors!: Phaser.GameObjects.Graphics;
+  private landFloor!: Phaser.GameObjects.Graphics;
+  private floorMaterials!: Phaser.GameObjects.Container;
+  private roomAnchors!: Phaser.GameObjects.Graphics;
+  private interiorGridVisible = false;
+  private shopSprites: { shop: Shop; image: Phaser.GameObjects.Image | Phaser.GameObjects.Container; parts: ScenePart[] }[] = [];
+  private scenery: Scenery[] = [];
+  private grid!: Phaser.GameObjects.Graphics;
+  private cursor!: Phaser.GameObjects.Graphics;
+  private atmosphere!: Phaser.GameObjects.Graphics;
+  private rain!: Phaser.GameObjects.Graphics;
+  private displayedShops?: Shop[];
+  private displayedLand?: Cell[];
+  private displayedCorridors?: Cell[];
+  private displayedPlacement: Cell | null = null;
+  private drag?: { id: number; x: number; y: number; moved: boolean; left: boolean };
+  private pinchDistance?: number;
+  private entryFrame!: Phaser.GameObjects.Graphics;
+  private entryOpen?: boolean;
+  private visitorLayout: ReturnType<typeof visitorPlan> = null;
+  private readonly visitors = new Map<number, Visitor>();
+  private readonly labels = new Set<SceneLabel>();
+  private readonly labelOrigin = new Phaser.Math.Vector2();
+  private previewVisitors: VisitorVisual[] = [];
+  private arrivalAt = 0;
+  private visitorSequence = 0;
+  private targetZoom = plazaView.zoom;
+  private focusX = plazaView.x;
+  private focusY = plazaView.y;
+
+  constructor(
+    private readonly preview: { current: boolean },
+    private readonly labelLayer: HTMLElement,
+    private readonly onInspect: (shop: Shop) => void
+  ) {
+    super('Tower');
+  }
+
+  preload() {
+    preloadRoomMaterials(this);
+    for (const motion of visitorMotions) {
+      this.load.image(`visitor-atlas-${motion}`, visitorAtlases[motion].url);
+    }
+    for (const [atlas, url] of Object.entries(interiorAtlases)) {
+      this.load.image(`interior-${atlas}`, url);
+    }
+    for (const venue of venues) {
+      this.load.image(venue.key, venue.image);
+    }
+  }
+
+  create() {
+    const camera = this.cameras.main;
+    this.resetZoom();
+    camera.setZoom(this.targetZoom).centerOn(this.focusX, this.focusY);
+    this.displayedShops = undefined;
+    this.displayedLand = undefined;
+    this.displayedCorridors = undefined;
+    this.displayedPlacement = null;
+    this.shopSprites = [];
+    this.scenery = [];
+    this.drag = undefined;
+    this.visitors.clear();
+    this.previewVisitors = [];
+    this.arrivalAt = 0;
+    this.visitorSequence = 0;
+    this.pinchDistance = undefined;
+    let viewportWidth = this.scale.gameSize.width;
+    const resize = (size: Phaser.Structs.Size) => {
+      if (size.width !== viewportWidth) {
+        viewportWidth = size.width;
+        this.resetZoom();
+      }
+    };
+    this.scale.on('resize', resize);
+    camera.on(Phaser.Cameras.Scene2D.Events.POST_RENDER, this.positionLabels, this);
+    this.events.once('shutdown', () => {
+      this.scale.off('resize', resize);
+      camera.off(Phaser.Cameras.Scene2D.Events.POST_RENDER, this.positionLabels, this);
+      this.labels.forEach(label => label.element.remove());
+      this.labels.clear();
+    });
+
+    drawCity(this.add.graphics().setDepth(-10));
+    drawPlatform(this.add.graphics());
+    const parcel = this.add.graphics().setDepth(2);
+    drawQuarterWalkways(parcel);
+    polygon(parcel, top(1.43, 1.43, 2.14, 2.14, 0), 0x182439);
+    polygon(parcel, top(1.5, 1.5, 2, 2, 1), 0x536477);
+    for (const cell of firstBlock) {
+      polygon(parcel, top(cell.x - 0.48, cell.y - 0.48, 0.96, 0.96, 2), 0x313d4d);
+    }
+    for (const venue of venues) {
+      const { x, y, width, height } = venue.frame;
+      const source = this.textures.get(venue.key).getSourceImage();
+      const key = `${venue.key}-board`;
+      if (source instanceof HTMLImageElement && !this.textures.exists(key)) {
+        const spriteWidth = venue.tileWidth * 3;
+        const spriteHeight = Math.round(height * spriteWidth / width);
+        const texture = this.textures.createCanvas(key, spriteWidth, spriteHeight);
+        if (texture) {
+          const context = texture.getContext();
+          context.imageSmoothingEnabled = true;
+          context.imageSmoothingQuality = 'high';
+          context.drawImage(source, x, y, width, height, 0, 0, spriteWidth, spriteHeight);
+          texture.refresh().setFilter(Phaser.Textures.FilterMode.LINEAR);
+        }
+      }
+    }
+    this.grid = this.add.graphics().setDepth(4);
+    this.landFloor = this.add.graphics().setDepth(3);
+    this.cursor = this.add.graphics().setDepth(95);
+    this.shopLights = this.add.graphics().setDepth(6);
+    this.roomFloors = this.add.graphics().setDepth(90);
+    this.floorMaterials = this.add.container().setDepth(91);
+    this.roomAnchors = this.add.graphics().setDepth(750).setVisible(this.interiorGridVisible);
+    this.atmosphere = this.add.graphics().setDepth(180);
+    this.entryFrame = this.add.graphics();
+    this.rain = this.add.graphics().setDepth(1400);
+    this.prepareInteriorSprites();
+    this.prepareVisitorSprites();
+
+    this.input.on('wheel', (pointer: Phaser.Input.Pointer, _objects: unknown, _x: number, y: number) => {
+      this.zoomBy(-y * 0.0007, pointer.x, pointer.y);
+    });
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (this.updatePinch()) {
+        return;
+      }
+      if (pointer.button === 0 || pointer.button === 1) {
+        this.drag = { id: pointer.id, x: pointer.x, y: pointer.y, moved: false, left: pointer.button === 0 };
+      }
+    });
+    this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
+      if (this.updatePinch()) {
+        return;
+      }
+      const drag = this.drag;
+      if (!drag || drag.id !== pointer.id || !pointer.isDown) {
+        return;
+      }
+      const dx = pointer.x - drag.x;
+      const dy = pointer.y - drag.y;
+      if (drag.moved || Math.hypot(dx, dy) >= 7) {
+        this.moveFocus(this.focusX - dx / camera.zoom, this.focusY - dy / camera.zoom);
+        drag.x = pointer.x;
+        drag.y = pointer.y;
+        drag.moved = true;
+      }
+    });
+    this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+      this.pinchDistance = undefined;
+      const drag = this.drag;
+      this.drag = undefined;
+      if (drag?.id !== pointer.id || !drag.left || drag.moved) {
+        return;
+      }
+      const point = camera.getWorldPoint(pointer.x, pointer.y);
+      const state = useGame.getState();
+      if (state.order && !this.preview.current) {
+        state.planPlacement(cellAt(point));
+      } else {
+        const shop = this.clickedShop(point);
+        if (shop) {
+          this.onInspect(shop);
+        }
+      }
+    });
+    this.input.on('pointerupoutside', () => {
+      this.pinchDistance = undefined;
+      this.drag = undefined;
+    });
+  }
+
+  private updatePinch() {
+    const { pointer1, pointer2 } = this.input;
+    if (!pointer1.isDown || !pointer2.isDown) {
+      return false;
+    }
+    this.drag = undefined;
+    const distance = Math.hypot(pointer1.x - pointer2.x, pointer1.y - pointer2.y);
+    if (this.pinchDistance && distance > 0) {
+      this.zoomBy(this.targetZoom * (distance / this.pinchDistance - 1), (pointer1.x + pointer2.x) / 2, (pointer1.y + pointer2.y) / 2);
+    }
+    this.pinchDistance = distance || undefined;
+    return true;
+  }
+
+  private moveFocus(x: number, y: number) {
+    this.focusX = Phaser.Math.Clamp(x, plazaView.x - 240, plazaView.x + 240);
+    this.focusY = Phaser.Math.Clamp(y, plazaView.y - 150, plazaView.y + 150);
+  }
+
+  zoomBy(amount: number, x = this.cameras.main.width / 2, y = this.cameras.main.height / 2) {
+    const { width, height } = this.cameras.main;
+    const zoom = Phaser.Math.Clamp(this.targetZoom + amount, this.overviewZoom() * 0.50, 3.25);
+    const shift = 1 / this.targetZoom - 1 / zoom;
+    this.moveFocus(this.focusX + (x - width / 2) * shift, this.focusY + (y - height / 2) * shift);
+    this.targetZoom = zoom;
+  }
+
+  private overviewZoom() {
+    const { width, height } = this.scale.gameSize;
+    const land = this.preview.current ? firstBlock : landFor(useGame.getState().game);
+    const minX = Math.min(...land.map(cell => cell.x - cell.y));
+    const maxX = Math.max(...land.map(cell => cell.x - cell.y));
+    const minY = Math.min(...land.map(cell => cell.x + cell.y));
+    const maxY = Math.max(...land.map(cell => cell.x + cell.y));
+    return Phaser.Math.Clamp(Math.min(width / (132 + (maxX - minX) * 49), height / (137 + (maxY - minY) * 24)), 0.59, plazaView.zoom);
+  }
+
+  resetZoom() {
+    this.targetZoom = this.overviewZoom();
+    const land = this.preview.current ? firstBlock : landFor(useGame.getState().game);
+    const points = land.map(cell => iso(cell.x, cell.y));
+    const x = points.map(point => point.x);
+    const y = points.map(point => point.y);
+    this.moveFocus((Math.min(...x) + Math.max(...x)) / 2, (Math.min(...y) + Math.max(...y)) / 2);
+  }
+
+  setInteriorGrid(visible: boolean) {
+    this.interiorGridVisible = visible;
+    this.roomAnchors?.setVisible(visible);
+  }
+
+  flashPlacement({ x, y, color }: { x: number; y: number; color: number }) {
+    const pulse = this.add.graphics().setDepth(96);
+    drawCellOutline(pulse, x, y, color, 1);
+    this.tweens.add({ targets: pulse, alpha: 0, duration: 720, onComplete: () => pulse.destroy() });
+  }
+
+  private addRoom(cell: Cell, kind: number) {
+    const art = venues[kind];
+    const point = iso(cell.x, cell.y);
+    const image = this.add.image(point.x, point.y, `${art.key}-board`);
+    return image.setOrigin(0.5, art.frame.anchorY).setScale(art.tileWidth / image.width);
+  }
+
+  private prepareInteriorSprites() {
+    for (const [name, { atlas, crop: [left, top, width, height] }] of Object.entries(interiorFrames)) {
+      const key = `interior-sprite-${name}`;
+      const sourceKey = `interior-${atlas}`;
+      if (this.textures.exists(key) || !this.textures.exists(sourceKey)) {
+        continue;
+      }
+      const source = this.textures.get(sourceKey).getSourceImage();
+      if (!(source instanceof HTMLImageElement)) {
+        continue;
+      }
+      const factor = 192 / width;
+      const texture = this.textures.createCanvas(key, 192, Math.ceil(height * factor));
+      if (texture) {
+        const context = texture.getContext();
+        context.imageSmoothingEnabled = true;
+        context.imageSmoothingQuality = 'high';
+        context.drawImage(source, left, top, width, height, 0, 0, texture.width, texture.height);
+        texture.refresh().setFilter(Phaser.Textures.FilterMode.LINEAR);
+      }
+    }
+  }
+
+  private addInteriorSprite(name: Furniture, room: Cell, footprint: Footprint) {
+    const key = `interior-sprite-${name}`;
+    if (!this.textures.exists(key)) {
+      return null;
+    }
+    const [u, v, w, d] = footprint;
+    const [centerU, centerV] = [u + w / 2, v + d / 2];
+    const point = roomPoint(room, centerU, centerV);
+    const fit = interiorSpriteFit(interiorFrames[name], footprint);
+    const sprite = this.add.image(point.x, point.y, key)
+      .setOrigin(fit.originX, fit.originY).setDisplaySize(fit.width, fit.height);
+    this.scenery.push({ object: sprite, bounds: groundBounds(room, [
+      centerU - fit.groundWidth / 2, centerV - fit.groundDepth / 2, fit.groundWidth, fit.groundDepth
+    ]) });
+    return sprite;
+  }
+
+  private artLayer(group: Phaser.GameObjects.Container) {
+    const base = this.add.graphics();
+    group.add(base);
+    const material: MaterialLayer = (graphics, material, face, opacity) => {
+      const texture = materialImage(this, material, face, opacity);
+      if (!texture) {
+        return graphics;
+      }
+      const next = this.add.graphics();
+      group.add([texture, next]);
+      return next;
+    };
+    return { base, material };
+  }
+
+  private prepareVisitorSprites() {
+    for (const motion of visitorMotions) {
+      const sourceKey = `visitor-atlas-${motion}`;
+      if (!this.textures.exists(sourceKey)) {
+        continue;
+      }
+      const source = this.textures.get(sourceKey).getSourceImage();
+      if (!(source instanceof HTMLImageElement)) {
+        continue;
+      }
+      visitorAtlases[motion].frames.forEach((frames, style) => {
+        const key = visitorAnimation(motion, style);
+        const animationFrames = frames.flatMap(([left, top, width, height], step) => {
+          const frameKey = visitorKey(motion, style, step);
+          if (!this.textures.exists(frameKey)) {
+            const texture = this.textures.createCanvas(frameKey, Math.round(width * 60 / height), 60);
+            if (!texture) {
+              return [];
+            }
+            const context = texture.getContext();
+            context.imageSmoothingQuality = 'high';
+            context.drawImage(source, left, top, width, height, 0, 0, texture.width, texture.height);
+            texture.refresh().setFilter(Phaser.Textures.FilterMode.LINEAR);
+          }
+          return [{ key: frameKey, duration: motion === 'idle' && step === 0 ? 760 : 0 }];
+        });
+        if (animationFrames.length && !this.anims.exists(key)) {
+          this.anims.create({
+            key, frames: animationFrames, frameRate: 1000 / (motion === 'walk' ? 195 : 120), repeat: -1
+          });
+        }
+      });
+    }
+  }
+
+  private renderShops(shops: Shop[], land: Cell[], corridors: Cell[]) {
+    this.shopLights.clear();
+    this.roomFloors.clear();
+    this.floorMaterials.removeAll(true);
+    this.landFloor.clear();
+    this.roomAnchors.clear();
+    this.entryFrame.clear();
+    this.entryOpen = undefined;
+    this.visitorLayout = visitorPlan({ shops, corridors });
+    for (const { object } of this.scenery) {
+      if (object !== this.entryFrame) {
+        object.destroy();
+      }
+    }
+    this.scenery = [];
+    // The flat interior decals are outside the volume sorting.
+    for (const { image } of this.shopSprites) {
+      if (image instanceof Phaser.GameObjects.Container) {
+        image.destroy();
+      }
+    }
+    if (this.visitorLayout) {
+      const { at: { x, y }, direction: [dx] } = this.visitorLayout.entry;
+      const [halfWidth, halfDepth] = dx ? [0.05, 0.2] : [0.2, 0.05];
+      this.scenery.push({ object: this.entryFrame, bounds: {
+        minX: x - halfWidth, minY: y - halfDepth, maxX: x + halfWidth, maxY: y + halfDepth
+      } });
+    }
+    const groups = groupRooms(shops);
+    const neighbors = [...shops, ...corridors];
+    for (const cell of land) {
+      polygon(this.landFloor, top(cell.x - 0.495, cell.y - 0.495, 0.99, 0.99, 1), 0x536477);
+      polygon(this.landFloor, top(cell.x - 0.472, cell.y - 0.472, 0.944, 0.944, 2), 0x313d4d);
+    }
+    for (const cell of corridors) {
+      drawCorridor(this.roomFloors, cell, neighbors);
+      const finish = materialImage(this, 'corridorStone', corridorMaterial(cell), 0.26);
+      if (finish) {
+        this.floorMaterials.add(finish);
+      }
+      const { bench, planter } = corridorFurniture(cell, neighbors);
+      if (bench) {
+        const detail = this.add.graphics();
+        drawCorridorBench(detail, cell, bench.bench, bench.lip);
+        this.scenery.push({ object: detail, bounds: groundBounds(cell, bench.bench) });
+      }
+      this.addInteriorSprite('planter', cell, planter);
+    }
+    const ordered = [...shops].sort((a, b) => a.x + a.y - b.x - b.y);
+    const cutaways = new Set(shops.filter(shop => land.some(cell => sameCell(cell, shop))));
+    for (const group of groups) {
+      if (group.length > 1) {
+        group.forEach(shop => cutaways.add(shop));
+      }
+    }
+    const floors = ordered.filter(shop => cutaways.has(shop));
+    for (const shop of floors) {
+      drawRoomFloor(this.roomFloors, shop, [...floors, ...corridors]);
+      const { material, face } = floorMaterial(shop);
+      const floor = materialImage(this, material, face, 0.68);
+      if (floor) {
+        this.floorMaterials.add(floor);
+      }
+    }
+    this.shopSprites = ordered.map(shop => {
+      const point = iso(shop.x, shop.y);
+      const group = groups.find(rooms => rooms.includes(shop)) ?? [shop];
+      const image = cutaways.has(shop) ? this.add.container() : this.addRoom(shop, shop.kind);
+      const parts: ScenePart[] = [image];
+      if (image instanceof Phaser.GameObjects.Container) {
+        for (const axis of ['x', 'y'] as const) {
+          const wall = this.add.container();
+          const { base, material } = this.artLayer(wall);
+          drawRoomWall(base, shop, axis, group, neighbors, material);
+          const footprint: Footprint = axis === 'x' ? [0, 0, floorCells, 0] : [0, 0, 0, floorCells];
+          this.scenery.push({ object: wall, bounds: groundBounds(shop, footprint) });
+          parts.push(wall);
+        }
+        image.setDepth(97);
+        const { base, material } = this.artLayer(image);
+        drawRoomInterior(base, shop, group, material, (name, room, footprint) => {
+          const sprite = this.addInteriorSprite(name, room, footprint);
+          if (!sprite) {
+            return null;
+          }
+          parts.push(sprite);
+          return base;
+        });
+        drawRoomAnchors(this.roomAnchors, shop, group, neighbors);
+      } else {
+        glow(this.shopLights, point.x, point.y + 6, 70, catalog[shop.kind].color, 0.11);
+        this.scenery.push({ object: image, bounds: groundBounds(shop, [0, 0, floorCells, floorCells]) });
+      }
+      return { shop, image, parts };
+    });
+    this.scenery = orderByOcclusion(this.scenery);
+    this.scenery.forEach(({ object }, index) => object.setDepth(sceneryDepth + 2 * index));
+    this.previewVisitors.forEach(visitor => {
+      this.tweens.killTweensOf(visitor.actor);
+      visitor.actor.destroy();
+    });
+    this.previewVisitors = [];
+    if (this.preview.current && this.visitorLayout) {
+      const visits = this.visitorLayout.visits;
+      const first = chooseVisit(visits, new Set(), 0);
+      const second = first && chooseVisit(visits, new Set([first.id]), 1);
+      [first, second].forEach((visit, style) => {
+        if (visit) {
+          const points = visit.path.map(point => iso(point.x, point.y, floorHeight));
+          const actor = this.addVisitor(points[0], style);
+          this.previewVisitors.push(actor);
+          this.walkVisitor(actor, style, [...points, ...points.slice(0, -1).reverse()], undefined, -1, style * 860);
+        }
+      });
+    }
+  }
+
+  private clickedShop(point: Point) {
+    for (let i = this.shopSprites.length - 1; i >= 0; i--) {
+      const { shop, image } = this.shopSprites[i];
+      if (image instanceof Phaser.GameObjects.Container) {
+        if (sameCell(shop, cellAt(point)) || sameCell(shop, cellAt({ ...point, y: point.y + 13 }))) {
+          return shop;
+        }
+        continue;
+      }
+      const x = Math.floor((point.x - image.x) / image.scaleX + image.displayOriginX);
+      const y = Math.floor((point.y - image.y) / image.scaleY + image.displayOriginY);
+      if (this.textures.getPixelAlpha(x, y, image.texture.key) > 45) {
+        return shop;
+      }
+    }
+    return undefined;
+  }
+
+  private drawAtmosphere(time: number, corridors: Cell[]) {
+    this.atmosphere.clear();
+    for (const cell of corridors) {
+      const marker = roomPoint(cell, 3.795, 1.205, 0.02);
+      const pulse = (Math.sin(time / 650 + cell.x * 0.72 + cell.y * 0.53) + 1) / 2;
+      this.atmosphere.fillStyle(0x82ead4, 0.09 + pulse * 0.15).fillEllipse(marker.x, marker.y, 6, 3);
+    }
+    this.rain.clear();
+    for (let i = 0; i < 113; i++) {
+      const x = ((i * 197 + time * 0.043) % (sceneWidth + 540)) - 270;
+      const y = ((i * 139 + time * (0.18 + i % 4 * 0.025)) % (sceneHeight + 410)) - 205;
+      const length = 5 + i % 9;
+      this.rain.lineStyle(1, i % 5 ? 0x9dbee0 : 0x7bdfdc, 0.09 + i % 5 * 0.025);
+      this.rain.lineBetween(x, y, x + 2, y + length);
+    }
+  }
+
+  update(time: number, delta: number) {
+    const { game, running, order } = useGame.getState();
+    const shops = this.preview.current ? previewShops : game.shops;
+    const land = this.preview.current ? firstBlock : landFor(game);
+    const corridors = this.preview.current ? emptyCells : game.corridors ?? emptyCells;
+    const camera = this.cameras.main;
+    const ease = 1 - Math.exp(-delta / 85);
+    camera.setZoom(Phaser.Math.Linear(camera.zoom, this.targetZoom, ease));
+    camera.centerOn(
+      Phaser.Math.Linear(camera.scrollX + camera.width / 2, this.focusX, ease),
+      Phaser.Math.Linear(camera.scrollY + camera.height / 2, this.focusY, ease)
+    );
+
+    this.cursor.clear();
+    const activeOrder = !running && !this.preview.current ? order : null;
+    const spec = placementSpec(game, activeOrder);
+    const planned = activeOrder?.destination ?? null;
+    if (shops !== this.displayedShops || land !== this.displayedLand || corridors !== this.displayedCorridors || planned !== this.displayedPlacement) {
+      this.displayedShops = shops;
+      this.displayedLand = land;
+      this.displayedCorridors = corridors;
+      this.displayedPlacement = planned;
+      if (activeOrder && planned) {
+        const next = projectPlacement(game, activeOrder, planned);
+        this.renderShops(next.shops, landFor(next), next.corridors ?? emptyCells);
+      } else {
+        this.renderShops(shops, land, corridors);
+      }
+    }
+    this.grid.clear();
+    if (!running && !this.preview.current) {
+      for (const slot of activeOrder?.type === 'expand' ? quarterLots : land) {
+        const available = activeOrder ? canPlace(game, activeOrder, slot) : canOpenRoom(game, slot);
+        if (available) {
+          drawCellOutline(this.grid, slot.x, slot.y, spec?.color ?? 0x829cac, activeOrder ? 0.52 : 0.28);
+        }
+      }
+    }
+    const moving = activeOrder?.type === 'move' ? activeOrder.from : null;
+    for (const { shop, parts } of this.shopSprites) {
+      const alpha = moving?.x === shop.x && moving.y === shop.y ? 0.42 : 1;
+      parts.forEach(part => part.setAlpha(alpha));
+    }
+    if (activeOrder && spec && !this.drag?.moved) {
+      const pointer = this.input.activePointer;
+      const { x, y } = cellAt(camera.getWorldPoint(pointer.x, pointer.y));
+      if (canPlace(game, activeOrder, { x, y })) {
+        drawCellOutline(this.cursor, x, y, spec.color, 0.72);
+      }
+    }
+    if (planned && activeOrder && spec) {
+      const tint = canPlace(game, activeOrder, planned) ? spec.color : 0xd57386;
+      drawCellOutline(this.cursor, planned.x, planned.y, tint, 1);
+    }
+    this.drawAtmosphere(time, corridors);
+    const entryOpen = this.preview.current || running;
+    if (this.visitorLayout && this.entryOpen !== entryOpen) {
+      this.entryOpen = entryOpen;
+      this.entryFrame.clear();
+      drawEntry(this.entryFrame, this.visitorLayout.entry, entryOpen);
+    }
+    if (!this.preview.current) {
+      this.updateVisits(time, game, running);
+    }
+  }
+
+  private updateVisits(time: number, game: Game, running: boolean) {
+    if (!running) {
+      this.arrivalAt = 0;
+      return;
+    }
+    const active = [...this.visitors.values()];
+    if (!this.visitorLayout || (!game.traffic && !active.length)) {
+      useGame.getState().run(false);
+      return;
+    }
+    const pending = active.filter(visitor => !visitor.paid).length;
+    if (active.length >= 6 || game.traffic <= pending || time < this.arrivalAt) {
+      return;
+    }
+    const visit = chooseVisit(this.visitorLayout.visits, new Set(active.map(visitor => visitor.visit.id)), this.visitorSequence);
+    if (visit) {
+      const sequence = this.visitorSequence++;
+      this.arrivalAt = time + 470 + (sequence % 3) * 90;
+      this.startVisit(visit, sequence);
+    }
+  }
+
+  private addVisitor(point: Point, style: number): VisitorVisual {
+    const actor = this.add.container(point.x, point.y);
+    const key = visitorKey('walk', style, 0);
+    const body = this.textures.exists(key) ? this.add.sprite(0, 0, key).setScale(14 / 60) : this.add.graphics();
+    if (body instanceof Phaser.GameObjects.Sprite) {
+      actor.add(this.add.ellipse(0, 0, 7, 3, 0x081119, 0.55));
+    }
+    actor.add(body);
+    const visual = { actor, body };
+    this.poseVisitor(visual, style, 0);
+    return visual;
+  }
+
+  private poseVisitor({ actor, body }: VisitorVisual, style: number, time: number, direction = 0) {
+    const { x, y } = groundAt({ x: actor.x, y: actor.y + floorHeight });
+    const bounds = { minX: x, maxX: x, minY: y, maxY: y };
+    let behind = -1;
+    let ahead = this.scenery.length;
+    this.scenery.forEach((item, index) => {
+      const order = occlusion(item.bounds, bounds);
+      if (order < 0) {
+        behind = index;
+      } else if (order > 0) {
+        ahead = Math.min(ahead, index);
+      }
+    });
+    const position = Math.min(behind + 1, ahead);
+    actor.setDepth(sceneryDepth + 2 * position - 1 + actor.y / 2000);
+    if (body instanceof Phaser.GameObjects.Sprite) {
+      const key = visitorAnimation(direction ? 'walk' : 'idle', style);
+      if (body.anims.currentAnim?.key !== key && this.anims.exists(key)) {
+        body.play(key).setOrigin(0.5, 0.985);
+      }
+      if (direction) {
+        body.setFlipX(direction < 0);
+      }
+    } else {
+      body.clear();
+      drawPerson(body, 0, 0, people[style], time);
+    }
+  }
+
+  private walkVisitor(visitor: VisitorVisual, style: number, points: Point[], onComplete?: () => void, loop = 0, delay = 0) {
+    this.tweens.chain({
+      targets: visitor.actor,
+      delay,
+      loop,
+      tweens: points.slice(1).map((point, index) => {
+        const from = points[index];
+        const direction = point.x - from.x;
+        return {
+          ...point,
+          duration: Math.max(95, Math.hypot(direction, point.y - from.y) * 16),
+          onUpdate: () => this.poseVisitor(visitor, style, this.time.now, direction)
+        };
+      }),
+      onComplete
+    });
+  }
+
+  private startVisit(visit: Visit, sequence: number) {
+    const { shop, path } = visit;
+    const ticket = { visit, paid: false };
+    this.visitors.set(sequence, ticket);
+    const points = path.map(point => iso(point.x, point.y, floorHeight));
+    const destination = points[points.length - 1];
+    const style = Math.floor(sequence / 3 + sequence % 3) % visitorAtlases.walk.frames.length;
+    const visual = this.addVisitor(points[0], style);
+    this.walkVisitor(visual, style, points, () => {
+      this.poseVisitor(visual, style, 0);
+      const label = this.showActivity(destination, shop.kind);
+      this.time.delayedCall(activities[shop.kind].duration, () => {
+        this.removeLabel(label);
+        const current = useGame.getState();
+        if (current.game.traffic > 0) {
+          ticket.paid = true;
+          current.set(earn({ ...current.game, traffic: current.game.traffic - 1 }, shop));
+          this.showRevenue(destination, catalog[shop.kind].price * shop.level);
+        }
+        this.walkVisitor(visual, style, [...points].reverse(), () => {
+          visual.actor.destroy();
+          this.visitors.delete(sequence);
+        });
+      });
+    });
+  }
+
+  private showActivity(point: Point, kind: number) {
+    const { mark, theme } = activities[kind];
+    const element = document.createElement('div');
+    element.className = `scene-label visitor-label visitor-label--${theme}`;
+    const icon = document.createElement('span');
+    icon.className = 'visitor-label-icon';
+    element.append(icon, mark);
+    return this.addLabel(element, { x: point.x, y: point.y - 15 });
+  }
+
+  private showRevenue(point: Point, amount: number) {
+    const element = document.createElement('div');
+    element.className = 'scene-label revenue-label';
+    element.textContent = `+${amount} CR`;
+    const label = this.addLabel(element, { x: point.x, y: point.y - 23 });
+    this.tweens.add({
+      targets: label, y: label.y - 16, alpha: 0, duration: 850,
+      onComplete: () => this.removeLabel(label)
+    });
+  }
+
+  private addLabel(element: HTMLElement, point: Point) {
+    this.labelLayer.append(element);
+    const label = { ...point, element, width: element.offsetWidth, height: element.offsetHeight, alpha: 1 };
+    this.labels.add(label);
+    return label;
+  }
+
+  private removeLabel(label: SceneLabel) {
+    label.element.remove();
+    this.labels.delete(label);
+  }
+
+  private positionLabels(camera: Phaser.Cameras.Scene2D.Camera) {
+    if (!this.labels.size) {
+      return;
+    }
+    // The tower camera only pans and zooms. Anchor the screen-space labels
+    // using the camera's rendered top-left so they track the canvas exactly.
+    const origin = camera.getWorldPoint(0, 0, this.labelOrigin);
+    for (const { element, x, y, width, height, alpha } of this.labels) {
+      const screenX = (x - origin.x) * camera.zoomX;
+      const screenY = (y - origin.y) * camera.zoomY;
+      element.style.left = `${Math.round(screenX - width / 2)}px`;
+      element.style.top = `${Math.round(screenY - height - 4)}px`;
+      element.style.opacity = String(alpha);
+    }
+  }
+}
