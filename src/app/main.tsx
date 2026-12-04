@@ -11,7 +11,11 @@ import './style.css';
 const activities = [
   { name: 'Тренировка', traffic: 20 },
   { name: 'Прогулка', traffic: 10 },
-  { name: 'Чтение', traffic: 8 }
+  { name: 'Чтение', traffic: 8 },
+  { name: 'Учёба', traffic: 8 },
+  { name: 'Работа над проектом', traffic: 8 },
+  { name: 'Уборка', traffic: 5 },
+  { name: 'Готовка', traffic: 5 }
 ];
 
 const shopColors = ['shop-amber', 'shop-violet', 'shop-mint'];
@@ -236,7 +240,14 @@ function App() {
               <h2>Внешний трафик</h2>
               <span>День {game.day}</span>
             </div>
-            <div className="activity-list">
+            <button type="button" className="open-button" disabled={controlsDisabled || !game.traffic} onClick={() => {
+              run(true);
+              setMenu(null);
+            }}>
+              {running ? 'Башня открыта…' : 'Открыть башню'}<span aria-hidden="true">↗</span>
+            </button>
+            <p className="traffic-hint">Отмечай выполненные дела. Каждое даёт трафик раз за игровой день.</p>
+            <div className="activity-list traffic-activities">
               {activities.map(({ name, traffic }) => {
                 const done = game.done.includes(name);
                 return (
@@ -252,12 +263,6 @@ function App() {
                 );
               })}
             </div>
-            <button type="button" className="open-button" disabled={controlsDisabled || !game.traffic} onClick={() => {
-              run(true);
-              setMenu(null);
-            }}>
-              {running ? 'Башня открыта…' : 'Открыть башню'}<span aria-hidden="true">↗</span>
-            </button>
             <button
               type="button"
               className="next-day"

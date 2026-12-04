@@ -259,6 +259,8 @@ h1 span { color: var(--mint); font: 10px var(--mono); white-space: nowrap; }
 .shop-mint .shop-icon i { width: 4px; left: 6px; box-shadow: 7px 0 var(--shop), 14px 0 var(--shop); }
 
 .activity-list { display: grid; gap: 5px; }
+.traffic-hint { margin: 10px 0 7px; color: var(--muted); font-size: 12px; }
+.traffic-activities { grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); }
 .activity-button {
   display: flex;
   align-items: center;
