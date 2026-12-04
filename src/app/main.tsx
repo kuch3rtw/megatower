@@ -26,6 +26,12 @@ const menus = [
   { id: 'venues', label: 'Заведения', icon: '▤' }
 ] as const;
 type Menu = typeof menus[number]['id'] | 'settings';
+const menuTitles: Record<Menu, string> = {
+  build: 'Строительство',
+  traffic: 'Внешний трафик',
+  venues: 'Заведения',
+  settings: 'Настройки'
+};
 
 function App() {
   const parent = useRef<HTMLDivElement>(null);
@@ -164,11 +170,11 @@ function App() {
           </dl>
 
             <div className="field-actions">
-              <div className="camera-controls" role="group" aria-label="Камера площадки">
+              {!menu && <div className="camera-controls" role="group" aria-label="Камера площадки">
                 <button type="button" aria-label="Уменьшить масштаб" disabled={!ready} onClick={() => tower.current?.zoomBy(-0.15)}>−</button>
                 <button type="button" aria-label="Вернуть обзор площадки" title="Вернуть обзор площадки" disabled={!ready} onClick={() => tower.current?.resetZoom()}>⌂</button>
                 <button type="button" aria-label="Увеличить масштаб" disabled={!ready} onClick={() => tower.current?.zoomBy(0.15)}>+</button>
-              </div>
+              </div>}
             {activeShop && !preview && !menu && <div className="world-footer">
                   <>
                     <span aria-live="polite">
@@ -198,9 +204,12 @@ function App() {
         </nav>
 
         {menu && <aside className="control-panel" aria-label="Управление башней">
-          <button type="button" className="dialog-close sheet-close" aria-label="Закрыть меню" onClick={() => setMenu(null)}>×</button>
+          <header className="control-heading">
+            <h2>{menuTitles[menu]}</h2>
+            {menu === 'traffic' && <span>День {game.day}</span>}
+            <button type="button" className="dialog-close" aria-label="Закрыть меню" onClick={() => setMenu(null)}>×</button>
+          </header>
           <section className="control-section" hidden={menu !== 'build'}>
-            <h2>Строительство</h2>
             <div className="shop-grid">
               {catalog.map((shop, index) => (
                 <button
@@ -236,10 +245,6 @@ function App() {
           </section>
 
           <section className="control-section" hidden={menu !== 'traffic'}>
-            <div className="section-title">
-              <h2>Внешний трафик</h2>
-              <span>День {game.day}</span>
-            </div>
             <button type="button" className="open-button" disabled={controlsDisabled || !game.traffic} onClick={() => {
               run(true);
               setMenu(null);
@@ -258,7 +263,7 @@ function App() {
                     disabled={controlsDisabled || done}
                     onClick={() => set({ ...game, traffic: game.traffic + traffic, done: [...game.done, name] })}
                   >
-                    {name}<span>{done ? 'Готово ✓' : `+${traffic}`}</span>
+                    <span>{name}</span><span>{done ? 'Готово ✓' : `+${traffic}`}</span>
                   </button>
                 );
               })}
@@ -272,7 +277,6 @@ function App() {
           </section>
 
           <section className="control-section" hidden={menu !== 'venues'}>
-            <h2>Заведения</h2>
             <div className="activity-list">
               {(preview ? previewShops : game.shops).map((shop, index) => (
                 <div key={`${shop.x}:${shop.y}`} className="venue-row">
@@ -303,22 +307,23 @@ function App() {
             </div>
           </section>
           <section className="control-section" hidden={menu !== 'settings'}>
-            <h2>Настройки</h2>
             <div className="modes" role="group" aria-label="Режим просмотра">
               <button type="button" aria-pressed={!preview && !sandbox} disabled={!ready || running || resetting} onClick={() => showMode('game')}>Игра</button>
               <button type="button" aria-pressed={preview} disabled={!ready || running || resetting} onClick={() => showMode('preview')}>Арт-превью</button>
               <button type="button" aria-pressed={sandbox} disabled={!ready || running || resetting} onClick={() => showMode('sandbox')}>Тестовый режим</button>
             </div>
-            <button type="button" className="grid-toggle" aria-pressed={interiorGrid} onClick={() => {
-              const next = !interiorGrid;
-              showInteriorGrid(next);
-              tower.current?.setInteriorGrid(next);
-              setMenu(null);
-            }}>Сетка интерьера</button>
-            {!preview && <button type="button" className="reset-progress" disabled={controlsDisabled} onClick={() => {
-              setMenu(null);
-              setOverlay({ type: 'reset' });
-            }}>Сбросить прогресс</button>}
+            <div className="settings-actions">
+              <button type="button" className="grid-toggle" aria-pressed={interiorGrid} onClick={() => {
+                const next = !interiorGrid;
+                showInteriorGrid(next);
+                tower.current?.setInteriorGrid(next);
+                setMenu(null);
+              }}>Сетка интерьера</button>
+              {!preview && <button type="button" className="reset-progress" disabled={controlsDisabled} onClick={() => {
+                setMenu(null);
+                setOverlay({ type: 'reset' });
+              }}>Сбросить прогресс</button>}
+            </div>
           </section>
         </aside>}
 
