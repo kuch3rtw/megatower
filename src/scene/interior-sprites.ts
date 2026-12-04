@@ -92,7 +92,7 @@ export function interiorSpriteFit({ crop, feet, maxHeight }: Frame, footprint: F
   const centerU = (minU + maxU) / 2;
   const centerV = (minV + maxV) / 2;
   const [left, top, width, height] = crop;
-  const floorScale = 0.94 * Math.min(footprint[2] / (maxU - minU), footprint[3] / (maxV - minV));
+  const floorScale = Math.min(footprint[2] / (maxU - minU), footprint[3] / (maxV - minV));
   const scale = maxHeight === undefined ? floorScale : Math.min(floorScale, maxHeight / height);
   return {
     originX: (a * centerU + c * centerV - left) / width,

@@ -22,6 +22,7 @@ export const interiors = {
     furnished: [0, 1, 3, 3]
   },
   booths: [[0, 1, 2, 2], [3, 1, 2, 2]],
+  boothPlanter: [4, 4, 1, 1],
   communal: { table: [1, 3, 3, 1], furnished: [1, 3, 3, 2], planter: [0, 0, 1, 1] },
   arcade: { cabinets: [[1, 0, 1, 1], [3, 0, 1, 1]], stage: [2, 3, 2, 2] },
   market: { shelf: [0, 1, 1, 3], display: [3, 2, 2, 2], planter: [0, 4, 1, 1] }

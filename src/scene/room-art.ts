@@ -253,7 +253,7 @@ function dining(g: Graphics, room: Cell, communal: boolean, layer: MaterialLayer
     piece(g, room, seat, 0, 0.31, teal);
     g = texturedTop(g, layer, room, seat, 0.31, 'seatVinyl', 0.68);
   }
-  addPlanter(g, room, [4, 4, 1, 1], furniture);
+  addPlanter(g, room, interiors.boothPlanter, furniture);
 }
 
 function arcade(g: Graphics, room: Cell, layer: MaterialLayer, furniture: FurnitureLayer) {

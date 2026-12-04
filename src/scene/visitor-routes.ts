@@ -34,7 +34,7 @@ function floorPlan(shop: Shop, rank: number): { obstacles: Footprint[]; stops: C
         };
       }
       return {
-        obstacles: [[0.10, 1.13, 1.8, 1.74], [3.1, 1.13, 1.8, 1.74], [4, 4, 1, 1]],
+        obstacles: [...interiors.booths, interiors.boothPlanter],
         stops: [{ x: 2.25, y: 1.75 }, { x: 2.75, y: 2.75 }]
       };
     case 1:

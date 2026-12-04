@@ -24,8 +24,10 @@ test.each([
   ['planter', interiors.market.planter]
 ] as const)('the %s illustration fits its floor cells without changing proportions', (name: Furniture, footprint: Footprint) => {
   const frame = interiorFrames[name];
-  const { width, height, originX, originY } = interiorSpriteFit(frame, footprint);
+  const { width, height, originX, originY, groundWidth, groundDepth } = interiorSpriteFit(frame, footprint);
   expect(width / height).toBeCloseTo(frame.crop[2] / frame.crop[3]);
+  const heightFill = frame.maxHeight === undefined ? 0 : height / frame.maxHeight;
+  expect(Math.max(groundWidth / footprint[2], groundDepth / footprint[3], heightFill)).toBeCloseTo(1, 9);
   const origin = roomPoint(room, 0, 0);
   const right = roomPoint(room, 1, 0);
   const down = roomPoint(room, 0, 1);
@@ -37,8 +39,8 @@ test.each([
   for (const [x, y] of frame.feet) {
     const pointX = ((x - frame.crop[0]) / frame.crop[2] - originX) * width;
     const pointY = ((y - frame.crop[1]) / frame.crop[3] - originY) * height;
-    expect(Math.abs((by * pointX - bx * pointY) / determinant)).toBeLessThan(footprint[2] / 2);
-    expect(Math.abs((ax * pointY - ay * pointX) / determinant)).toBeLessThan(footprint[3] / 2);
+    expect(Math.abs((by * pointX - bx * pointY) / determinant)).toBeLessThanOrEqual(footprint[2] / 2 + 1e-9);
+    expect(Math.abs((ax * pointY - ay * pointX) / determinant)).toBeLessThanOrEqual(footprint[3] / 2 + 1e-9);
   }
 });
 
@@ -57,7 +59,8 @@ test('wall nodes rise straight from the matching floor grid on both axes', () =>
 test('furniture footprints begin and end at floor nodes inside their room', () => {
   const footprints: Footprint[] = [
     interiors.kitchen.range, interiors.kitchen.counter, ...interiors.kitchen.seats,
-    ...interiors.booths, interiors.communal.table, interiors.communal.planter,
+    interiors.kitchen.furnished, ...interiors.booths, interiors.boothPlanter,
+    interiors.communal.table, interiors.communal.furnished, interiors.communal.planter,
     ...interiors.arcade.cabinets, interiors.arcade.stage,
     interiors.market.shelf, interiors.market.display, interiors.market.planter
   ];
