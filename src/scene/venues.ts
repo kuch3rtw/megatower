@@ -23,7 +23,7 @@ export function towerPreviewStructure(activeFloor: number, fixtures: ReadonlyMap
 }
 
 export function withTowerSupports(levels: TowerCell[][]): TowerCell[][] {
-  const cellsAbove = new Map<number, Cell>();
+  const cellsAbove = new Map<string, Cell>();
   return levels.map((_, offset) => {
     const floor = levels.length - 1 - offset;
     const cells = levels[floor];
@@ -33,7 +33,7 @@ export function withTowerSupports(levels: TowerCell[][]): TowerCell[][] {
         .map(cell => ({ ...cell, kind: 'support' as const }))
     ];
     for (const { x, y } of cells) {
-      cellsAbove.set(x * 100 + y, { x, y });
+      cellsAbove.set(`${x}:${y}`, { x, y });
     }
     return supported;
   }).reverse();

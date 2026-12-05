@@ -1,6 +1,6 @@
 import type { Cell, Shop } from '../game/engine';
 import { box, front, glow, iso, line, polygon, side, top, type Graphics } from './scene-art';
-import { corridorSideIsOpen, corridorSides, floorCells, floorHeight, groupCounter, interiors, roomPoint, roomWorld, tableOutline, wallLevels, type Footprint, type Wall } from './room-grid';
+import { corridorSideIsOpen, corridorSides, floorCells, floorHeight, groupCounter, interiors, roomFurniture, roomPoint, roomWorld, tableOutline, wallLevels, type Footprint, type Wall } from './room-grid';
 import type { Material, MaterialLayer } from './room-materials';
 import type { FurnitureLayer } from './interior-sprites';
 import { roomWallHeight, type RoomEdge } from './room-edges';
@@ -409,6 +409,16 @@ export function drawWallAnchors(g: Graphics, edge: RoomEdge) {
 }
 
 export function drawRoomInterior(g: Graphics, room: Shop, group: Shop[], layer: MaterialLayer, furniture: FurnitureLayer) {
+  if (room.zone === 'service') {
+    for (const { name, base } of roomFurniture({ ...room, transferredFurniture: undefined }, group.indexOf(room))) {
+      if (name === 'shelf' || name === 'planter') furniture(name, room, base);
+    }
+    if (room.kind === 0) {
+      const counter = groupCounter(group);
+      if (counter.shop === room) furniture('counter', room, counter.footprint, counter.placement.rotated);
+    }
+    return;
+  }
   if (room.kind === 0) {
     const position = group.indexOf(room);
     if (position !== 0) {

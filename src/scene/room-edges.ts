@@ -1,4 +1,4 @@
-import { groupRooms, type Cell, type Game, type Shop } from '../game/engine';
+import { groupRooms, wallEdgeKey, type Cell, type Game, type Shop, type WallTool } from '../game/engine';
 import { doorway, wallLevels, type Wall } from './room-grid';
 
 export type RoomEdge = {
@@ -10,6 +10,8 @@ export type RoomEdge = {
   exterior: boolean;
   front: boolean;
   open: boolean;
+  override?: WallTool;
+  serviceEntrance?: boolean;
   opening?: { start: number; end: number };
 };
 
@@ -17,14 +19,11 @@ export function roomWallHeight(edge: Pick<RoomEdge, 'exterior' | 'front' | 'open
   return edge.exterior && !edge.front && !edge.opening ? wallLevels : 0.56;
 }
 
-export function roomEdgeKey(a: Cell, b: Cell) {
-  const axis = a.x === b.x ? 'x' : 'y';
-  return `${axis}:${Math.max(a.x, b.x)}:${Math.max(a.y, b.y)}`;
-}
+export const roomEdgeKey = wallEdgeKey;
 
-type Quarter = Pick<Game, 'shops' | 'corridors' | 'roomDoors'>;
+type Quarter = Pick<Game, 'shops' | 'corridors' | 'roomDoors' | 'roomWalls'>;
 
-export function roomEdges({ shops, corridors = [], roomDoors = [] }: Quarter) {
+export function roomEdges({ shops, corridors = [], roomDoors = [], roomWalls = {} }: Quarter) {
   const groups = groupRooms(shops);
   const cellKey = ({ x, y }: Cell) => `${x}:${y}`;
   const byCell = new Map(shops.map(shop => [cellKey(shop), shop]));
@@ -45,12 +44,17 @@ export function roomEdges({ shops, corridors = [], roomDoors = [] }: Quarter) {
       const positiveSpace = occupied.get(cellKey(positiveCell));
       const negativeSpace = occupied.get(cellKey(negativeCell));
       const exterior = !positiveSpace || !negativeSpace;
-      const open = !exterior && (!positive && !negative || Boolean(positive && negative
-        && groups.some(group => group.includes(positive) && group.includes(negative))));
-      const hasDoor = !exterior && !open && (!positive || !negative || doors.has(key));
+      const joined = Boolean(positive && negative
+        && groups.some(group => group.includes(positive) && group.includes(negative)));
+      const serviceEntrance = joined && (positive?.zone === 'service' || negative?.zone === 'service');
+      const open = !exterior && (!positive && !negative || joined && !serviceEntrance);
+      const hasDoor = !exterior && !open && (serviceEntrance || !positive || !negative || doors.has(key));
+      const override = exterior || serviceEntrance ? undefined : roomWalls[key];
       edges.set(key, {
         anchor: positiveCell, axis: dx ? 'y' : 'x', owner: positive ?? negative ?? positiveSpace ?? negativeSpace ?? cell,
-        positive, negative, exterior, front: !positiveSpace, open, opening: hasDoor ? doorway : undefined
+        positive, negative, exterior, front: !positiveSpace, override, serviceEntrance,
+        open: override ? override === 'remove' : open,
+        opening: (override ? override === 'door' : hasDoor) ? doorway : undefined
       });
     }
   }

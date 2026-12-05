@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import Phaser from 'phaser';
-import { canExpand, catalog, FLOOR_COST, gameOnFloor, groupRooms, landFor, quarterLots, roomLimit, sameCell, type FurnitureSprite, type Shop } from '../game/engine';
+import { businessExpansion, businessLevel, businessUpgradeCost, upgradeBusiness, catalog, expansionLots, serviceRoomNames, gridFor, resizeFloorGrid, FLOOR_COST, gameOnFloor, groupRooms, landFor, roomLimit, sameCell, type FurnitureSprite, type Shop, type WallTool } from '../game/engine';
 import { sceneHeight, sceneWidth, type TowerFixture } from '../scene/scene-art';
 import { furnitureNames, roomFurniture, type Footprint } from '../scene/room-grid';
+import { furnitureOffers } from '../game/furniture-products';
+import { projectFurnitureSale, resaleValue } from '../scene/furniture-catalog';
 import { Tower } from '../scene/scene';
 import { canPlace, keepsPlacementConnected, developmentTools, load, placementSpec, projectPlacement, useGame } from '../game/store';
 import { previewShops, towerPreviewFloors, venues } from '../scene/venues';
@@ -19,6 +21,7 @@ const activities = [
   { name: 'Готовка', traffic: 5 }
 ];
 
+const wallTools = { wall: 'Стена', door: 'Дверь', remove: 'Снос стены' } as const;
 const shopColors = ['shop-amber', 'shop-violet', 'shop-mint'];
 type Overlay = { type: 'venue'; shop: Shop }
   | { type: 'furniture'; shop: Shop; id: string; name: FurnitureSprite; footprint: Footprint; image: string; flipped: boolean }
@@ -45,11 +48,15 @@ function App() {
   const [preview, showPreview] = useState(false);
   const [towerFloor, setTowerFloor] = useState<number | null>(null);
   const [towerTool, setTowerTool] = useState<TowerFixture | 'remove' | null>(null);
+  const [wallTool, setWallTool] = useState<WallTool | null>(null);
+  const [wallChoice, setWallChoice] = useState({ valid: false, selected: false });
   const [interiorGrid, showInteriorGrid] = useState(false);
   const [furnitureValid, setFurnitureValid] = useState(false);
   const [furnitureBlocked, setFurnitureBlocked] = useState('');
+  const [buyingFurniture, setBuyingFurniture] = useState(false);
   const [editingFurniture, setEditingFurniture] = useState('');
   const [overlay, setOverlay] = useState<Overlay | null>(null);
+  const [gridError, setGridError] = useState('');
   const [menu, setMenu] = useState<Menu | null>(null);
   const {
     game: savedGame, floor, order, running, reservedEntrance, ready, resetting, sandbox, error, setViewedFloorGame: set,
@@ -57,6 +64,7 @@ function App() {
     startMove, confirmPlacement, cancelPlacement, run, reset
   } = useGame();
   const game = gameOnFloor(savedGame, floor);
+  const grid = gridFor(game);
   const floorCount = 1 + (savedGame.upperFloors?.length ?? 0);
   const controlsDisabled = !ready || preview || resetting;
   const layoutEditingDisabled = controlsDisabled || (running && floor === 0);
@@ -68,6 +76,8 @@ function App() {
         useGame.getState().cancelPlacement();
         tower.current?.cancelFurniturePlacement();
         setEditingFurniture('');
+        tower.current?.setWallTool(null);
+        setWallTool(null);
       }
     };
     window.addEventListener('keydown', handleKey);
@@ -82,6 +92,18 @@ function App() {
   }, [editingFurniture, menu, order, layoutEditingDisabled]);
 
   useEffect(() => {
+    if (wallTool && (order || editingFurniture)) {
+      tower.current?.setWallTool(null);
+      setWallTool(null);
+    }
+  }, [wallTool, order, editingFurniture]);
+
+  useEffect(() => {
+    tower.current?.setWallTool(null);
+    setWallTool(null);
+  }, [floor, preview, running, sandbox]);
+
+  useEffect(() => {
     if (!ready || !parent.current || !sceneLabels.current) {
       return;
     }
@@ -89,7 +111,8 @@ function App() {
     const scene = new Tower(previewMode, sceneLabels.current, shop => setOverlay({ type: 'venue', shop }), (valid, reason) => {
       setFurnitureValid(valid);
       setFurnitureBlocked(reason ?? '');
-    }, (shop, id, name, footprint, image, flipped) => setOverlay({ type: 'furniture', shop, id, name, footprint, image, flipped }));
+    }, (shop, id, name, footprint, image, flipped) => setOverlay({ type: 'furniture', shop, id, name, footprint, image, flipped }),
+    (valid, selected) => setWallChoice({ valid, selected }));
     tower.current = scene;
     const phaser = new Phaser.Game({
       type: Phaser.AUTO,
@@ -164,9 +187,11 @@ function App() {
     || keepsPlacementConnected(game, order, destination, useGame.getState().shift?.entry);
   const placeable = order && destination && connected
     && canPlace(game, order, destination, floor === 0 ? reservedEntrance : undefined);
-  const plannedRoomCount = order && (order.type === 'build' || order.type === 'move') && destination && placeable
-    ? groupRooms(projectPlacement(game, order, destination).shops).find(rooms => rooms.some(room => sameCell(room, destination)))?.length
+  const plannedBusiness = order && (order.type === 'build' || order.type === 'move') && destination && placeable
+    ? groupRooms(projectPlacement(game, order, destination).shops).find(rooms => rooms.some(room => sameCell(room, destination)))
     : undefined;
+  const plannedRoomCount = plannedBusiness?.length;
+  const plannedService = plannedBusiness?.find(room => destination && sameCell(room, destination) && room.zone === 'service');
   const moving = order?.type === 'move';
   const expanding = order?.type === 'expand';
   const layingCorridor = order?.type === 'corridor';
@@ -176,6 +201,7 @@ function App() {
       : !game.shops.length && !game.corridors?.length ? 'Выбери стартовую клетку этажа'
         : layingCorridor ? 'Выбери клетку рядом с помещением или коридором' : 'Выбери соседнее помещение';
   function startFurnitureEdit(shop: Shop, id: string, label: string) {
+    setBuyingFurniture(false);
     cancelPlacement();
     if (tower.current?.beginFurniturePlacement(shop, id)) {
       setEditingFurniture(label);
@@ -183,15 +209,53 @@ function App() {
     }
   }
 
-  const inspected = overlay?.type === 'venue' ? overlay.shop : null;
+  const viewedRoom = overlay?.type === 'venue' ? overlay.shop : null;
+  function buyFurniture(shop: Shop, name: FurnitureSprite, price: number) {
+    cancelPlacement();
+    if (tower.current?.beginFurniturePurchase(shop, name)) {
+      setBuyingFurniture(true);
+      setEditingFurniture(`${furnitureNames[name]} · ${price} CR`);
+      setOverlay(null);
+    }
+  }
+
+  function sellFurniture(room: Shop, id: string) {
+    const state = useGame.getState();
+    if (!state.ready || state.resetting || (state.running && state.floor === 0) || previewMode.current) return;
+    const next = projectFurnitureSale(gameOnFloor(state.game, state.floor), room, id);
+    if (next) {
+      state.setViewedFloorGame(next);
+      setOverlay(null);
+    }
+  }
+
+  const inspected = viewedRoom && (preview ? viewedRoom : game.shops.find(room => sameCell(room, viewedRoom)));
   const selectedFurniture = overlay?.type === 'furniture' ? overlay : null;
   const inspectedGroup = inspected && groupRooms(game.shops).find(group => group.some(shop => sameCell(shop, inspected)));
+  const level = inspectedGroup ? businessLevel(inspectedGroup) : inspected?.level;
+  const upgradeCost = level === undefined ? undefined : businessUpgradeCost(level);
+
+  function applyBusinessUpgrade(room: Shop) {
+    const state = useGame.getState();
+    if (!state.ready || state.resetting || previewMode.current) return;
+    const viewed = gameOnFloor(state.game, state.floor);
+    const upgraded = upgradeBusiness(viewed, room);
+    if (!upgraded) return;
+    state.setViewedFloorGame(upgraded);
+    const updatedRooms = upgraded.shops.filter((shop, index) => shop !== viewed.shops[index]);
+    tower.current?.animateConstruction(updatedRooms, catalog[room.kind].color, 1200);
+  }
+
+  const roomInventory = inspected && inspectedGroup
+    ? roomFurniture(inspected, inspectedGroup.findIndex(shop => sameCell(shop, inspected))) : [];
   const furnitureChoices = inspected && inspectedGroup ? [
     ...(inspected.kind === 0 ? [{ id: 'counter', label: furnitureNames.counter }] : []),
-    ...roomFurniture(inspected, inspectedGroup.findIndex(shop => sameCell(shop, inspected))).map((item, index) => ({
+    ...roomInventory.map((item, index) => ({
       id: item.id, label: item.name === 'booth' ? `${furnitureNames.booth} ${index + 1}` : furnitureNames[item.name]
     }))
   ] : [];
+  const saleRoom = selectedFurniture && game.shops.find(room => sameCell(room, selectedFurniture.shop));
+  const refund = selectedFurniture && saleRoom ? resaleValue(saleRoom, selectedFurniture.id) : 0;
   const interior = inspected ? venues[inspected.kind] : null;
   const floorPreview = towerFloor === null ? null : towerPreviewFloors[towerFloor];
   const status = floorPreview ? floorPreview.name : preview ? 'Арт-превью'
@@ -232,7 +296,7 @@ function App() {
             <div className="field-actions">
               {!menu && <div className="camera-controls" role="group" aria-label="Камера площадки">
                 <button type="button" aria-label="Уменьшить масштаб" disabled={!ready} onClick={() => tower.current?.zoomBy(-0.15)}>−</button>
-                <button type="button" aria-label="Вернуть обзор площадки" title="Вернуть обзор площадки" disabled={!ready} onClick={() => tower.current?.resetZoom()}>⌂</button>
+                <button type="button" aria-label="Вернуть обзор площадки" title="Вернуть обзор площадки" disabled={!ready} onClick={() => tower.current?.resetZoom(true)}>⌂</button>
                 <button type="button" aria-label="Увеличить масштаб" disabled={!ready} onClick={() => tower.current?.zoomBy(0.15)}>+</button>
               </div>}
             {floorPreview && !menu && <>
@@ -268,14 +332,25 @@ function App() {
                   if (tower.current?.confirmFurniturePlacement()) {
                     setEditingFurniture('');
                   }
-                }}>Поставить</button>
+                }}>{buyingFurniture ? 'Купить и поставить' : 'Поставить'}</button>
+              </div>
+            </div>}
+            {wallTool && !menu && <div className="world-footer">
+              <span aria-live="polite"><strong>{wallTools[wallTool]}.</strong> {wallChoice.selected
+                ? wallChoice.valid ? 'Подтверди изменение.' : 'Здесь изменение недоступно.'
+                : 'Коснись границы между помещениями.'}</span>
+              <div className="placement-actions">
+                <button type="button" onClick={() => { tower.current?.setWallTool(null); setWallTool(null); }}>Отмена</button>
+                <button type="button" className="confirm-build" disabled={!wallChoice.valid || layoutEditingDisabled} onClick={() => {
+                  if (tower.current?.confirmWallEdit()) setWallTool(null);
+                }}>Применить</button>
               </div>
             </div>}
             {activeShop && !preview && !menu && <div className="world-footer">
                   <>
                     <span aria-live="polite">
                       {destination
-                        ? <><strong>{activeShop.name}</strong> · {moving ? 'бесплатный перенос' : `${activeShop.cost} CR`}{plannedRoomCount !== undefined && <small className="placement-note">{plannedRoomCount > 1 ? `Общий интерьер · ${plannedRoomCount}/${roomLimit} комнаты` : 'Отдельное заведение'}</small>}</>
+                        ? <><strong>{activeShop.name}</strong> · {moving ? 'бесплатный перенос' : `${activeShop.cost} CR`}{plannedRoomCount !== undefined && <small className="placement-note">{plannedRoomCount > 1 ? plannedService ? serviceRoomNames[plannedService.kind] : `Общий интерьер · ${plannedRoomCount}/${roomLimit} комнаты` : 'Отдельное заведение'}</small>}</>
                         : <>{placementHint} · <strong>{activeShop.name}</strong></>}
                     </span>
                     <div className="placement-actions">
@@ -328,11 +403,20 @@ function App() {
               ))}
             </div>
             <div className="development-actions">
+              {(Object.keys(wallTools) as WallTool[]).map(tool => <button key={tool} type="button"
+                className="activity-button" disabled={layoutEditingDisabled} onClick={() => {
+                  cancelPlacement();
+                  tower.current?.cancelFurniturePlacement();
+                  setEditingFurniture('');
+                  tower.current?.setWallTool(tool);
+                  setWallTool(tool);
+                  setMenu(null);
+                }}>{wallTools[tool]}</button>)}
               <button type="button" className="activity-button" disabled={controlsDisabled || game.cash < developmentTools.corridor.cost} onClick={() => {
                 selectDevelopment('corridor');
                 setMenu(null);
               }}>Коридор <span>{developmentTools.corridor.cost} CR</span></button>
-              <button type="button" className="activity-button" disabled={controlsDisabled || game.cash < developmentTools.expand.cost || !quarterLots.some(lot => canExpand(game, lot))} onClick={() => {
+              <button type="button" className="activity-button" disabled={controlsDisabled || game.cash < developmentTools.expand.cost || !expansionLots(game).length} onClick={() => {
                 selectDevelopment('expand');
                 setMenu(null);
               }}>Расширить участок <span>{developmentTools.expand.cost} CR</span></button>
@@ -343,7 +427,11 @@ function App() {
                 }
               }}>Построить {floorCount + 1}-й этаж <span>{FLOOR_COST} CR</span></button>
             </div>
-            <p className="development-count">Открыто клеток {landFor(game).length} из {quarterLots.length}</p>
+            {groupRooms(game.shops).some(group => group.length === 2
+              && !group.some(room => room.level >= businessExpansion.serviceUnlockLevel)) && <p className="development-count">
+              Третья комната открывается на ур. {businessExpansion.serviceUnlockLevel}.
+            </p>}
+            <p className="development-count">Открыто клеток {landFor(game).length} из {grid.width * grid.height}</p>
           </section>
 
           <section className="control-section" hidden={menu !== 'traffic'}>
@@ -380,7 +468,7 @@ function App() {
 
           <section className="control-section" hidden={menu !== 'venues'}>
             <div className="activity-list">
-              {(floorPreview?.shops ?? (preview ? previewShops : game.shops)).map((shop, index) => (
+              {(floorPreview?.shops ?? (preview ? previewShops : game.shops)).map(shop => (
                 <div key={`${shop.x}:${shop.y}`} className="venue-row">
                   <button
                     type="button"
@@ -391,22 +479,9 @@ function App() {
                       setOverlay({ type: 'venue', shop });
                     }}
                   >
-                    {catalog[shop.kind].name}{!preview && <small>Ур. {shop.level} · клетка {shop.x}, {shop.y}</small>}
+                    {shop.zone === 'service' ? serviceRoomNames[shop.kind] : catalog[shop.kind].name}{!preview && <small>Клетка {shop.x}, {shop.y}</small>}
                   </button>
-                  {!preview && <button
-                    type="button"
-                    className="venue-upgrade"
-                    aria-label={`Улучшить «${catalog[shop.kind].name}» до уровня ${shop.level + 1} за ${100 * shop.level} CR`}
-                    disabled={controlsDisabled || game.cash < 100 * shop.level}
-                    onClick={() => {
-                      set({
-                        ...game,
-                        cash: game.cash - 100 * shop.level,
-                        shops: game.shops.map((item, i) => i === index ? { ...item, level: item.level + 1 } : item)
-                      });
-                      tower.current?.animateConstruction([shop], catalog[shop.kind].color, 1200);
-                    }}
-                  >↑ {100 * shop.level} CR</button>}
+
                 </div>
               ))}
             </div>
@@ -418,6 +493,27 @@ function App() {
               <button type="button" aria-pressed={Boolean(floorPreview)} disabled={!ready || running || resetting} onClick={() => showMode('tower')}>Превью башни</button>
               <button type="button" aria-pressed={sandbox} disabled={!ready || running || resetting} onClick={() => showMode('sandbox')}>Тестовый режим</button>
             </div>
+            {!preview && <form className="floor-grid-form" key={`${floor}:${grid.width}:${grid.height}`} onSubmit={event => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              const edited = resizeFloorGrid(game, { width: Number(data.get('width')), height: Number(data.get('height')) });
+              if (edited) {
+                cancelPlacement();
+                set(edited);
+                setGridError('');
+                setMenu(null);
+              } else {
+                setGridError('Размер должен вмещать все открытые клетки этажа.');
+              }
+            }}>
+              <fieldset disabled={layoutEditingDisabled} onChange={() => setGridError('')}>
+                <legend>Сетка {floor + 1}-го этажа</legend>
+                <label>Ширина<input name="width" type="number" step="1" min="1" required defaultValue={grid.width} /></label>
+                <label>Глубина<input name="height" type="number" step="1" min="1" required defaultValue={grid.height} /></label>
+                <button type="submit">Применить</button>
+              </fieldset>
+              {gridError && <small role="alert">{gridError}</small>}
+            </form>}
             <div className="settings-actions">
               <button type="button" className="grid-toggle" aria-pressed={interiorGrid} onClick={() => {
                 const next = !interiorGrid;
@@ -448,8 +544,8 @@ function App() {
           <>
             <header className="dialog-heading">
               <div>
-                <h2 id="dialog-title">{catalog[inspected.kind].name}</h2>
-                {!preview && <span>Уровень {inspected.level} · клетка {inspected.x}, {inspected.y}</span>}
+                <h2 id="dialog-title">{inspected.zone === 'service' ? serviceRoomNames[inspected.kind] : catalog[inspected.kind].name}</h2>
+                {!preview && <span>Уровень {level} · клетка {inspected.x}, {inspected.y}</span>}
               </div>
               <button type="button" className="dialog-close" aria-label="Закрыть" onClick={() => setOverlay(null)}>×</button>
             </header>
@@ -460,6 +556,22 @@ function App() {
               <div className="venue-facts">
                 <h3>Интерьер</h3>
                 <ul>{interior.zones.map(zone => <li key={zone}>{zone}</li>)}</ul>
+                {!preview && level !== undefined && upgradeCost !== undefined && <button type="button" className="dialog-primary"
+                  disabled={controlsDisabled || game.cash < upgradeCost} onClick={() => applyBusinessUpgrade(inspected)}>
+                  Улучшить заведение до ур. {level + 1} · {upgradeCost} CR
+                </button>}
+                {!preview && <details className="furniture-catalog">
+                  <summary>Каталог мебели</summary>
+                  {furnitureOffers(inspected).map(offer => {
+                    const owned = roomInventory.filter(item => item.name === offer.name).length;
+                    return <button key={offer.name} type="button" className="dialog-neutral dialog-primary"
+                      disabled={layoutEditingDisabled || owned >= offer.limit || game.cash < offer.price}
+                      onClick={() => buyFurniture(inspected, offer.name, offer.price)}>
+                      {furnitureNames[offer.name]} · {offer.price} CR
+                      <small>{offer.base[2]}×{offer.base[3]} · {offer.role} · {owned}/{offer.limit}</small>
+                    </button>;
+                  })}
+                </details>}
                 {!preview && furnitureChoices.map(({ id, label }) => <button key={id} type="button" className="dialog-neutral dialog-primary" disabled={layoutEditingDisabled}
                   onClick={() => startFurnitureEdit(inspected, id, label)}>{label}</button>)}
                 {!preview && <button type="button" className="dialog-primary" disabled={layoutEditingDisabled} onClick={() => {
@@ -487,6 +599,10 @@ function App() {
             {!preview && <div className="dialog-actions">
               <button type="button" className="dialog-primary" disabled={layoutEditingDisabled}
                 onClick={() => startFurnitureEdit(selectedFurniture.shop, selectedFurniture.id, furnitureNames[selectedFurniture.name])}>Переставить</button>
+              {selectedFurniture.id !== 'counter' && <button type="button" className="dialog-neutral" disabled={layoutEditingDisabled}
+                onClick={() => sellFurniture(selectedFurniture.shop, selectedFurniture.id)}>
+                {refund ? `Продать за ${refund} CR` : 'Убрать'}
+              </button>}
             </div>}
           </>
         )}

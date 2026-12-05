@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import Dexie, { type Table } from 'dexie';
 import {
   build, buildCorridor, buildFloor, canBuild, canExpand, canMove, canOpenRoom, catalog, CORRIDOR_COST, expand,
-  gameOnFloor, initial, landFor, LAND_COST, migrateRoomDoors, moveShop, sameCell, sandboxGame, saveFloorLayout, shopAt, type Cell, type Game
+  gameOnFloor, initial, LAND_COST, migrateBusinessZones, migrateFloorGrids, migrateRoomDoors, moveShop, sameCell, sandboxGame, saveFloorLayout, shopAt, type Cell, type Game
 } from './engine';
 import { campaignVisitorPlan, preservesPublicAccess, visitorPlan, type Entry } from '../scene/visitor-routes';
 
@@ -195,7 +195,7 @@ export const useGame = create<GameStore>((set, get) => {
       }
       const saved = saveFloorLayout(game, floor, next);
       const refreshed = floor === 0 && shift && order.type !== 'expand'
-        ? visitorPlan(saved, shift.entry, true) : shift;
+        ? campaignVisitorPlan(saved, shift.entry) : shift;
       set({ game: saved, shift: refreshed, order: null });
       save(saved);
       return { ...destination, color: spec.color };
@@ -214,7 +214,7 @@ export const useGame = create<GameStore>((set, get) => {
         return;
       }
       const shift = campaignVisitorPlan(state.game);
-      if (shift) {
+      if (shift?.visits.length) {
         const { x, y } = shift.entry.outside;
         set({ running: true, shift, order: null, reservedEntrance: { x: Math.round(x), y: Math.round(y) } });
       }
@@ -248,10 +248,7 @@ export async function load() {
   try {
     const saved = await db.saves.get(1);
     if (saved) {
-      const game = migrateRoomDoors(saved.game);
-      const land = landFor(game);
-      const existing = game.shops.filter(shop => !land.some(slot => sameCell(slot, shop)));
-      useGame.setState({ game: existing.length ? { ...game, land: [...land, ...existing.map(({ x, y }) => ({ x, y }))] } : game });
+      useGame.setState({ game: migrateBusinessZones(migrateFloorGrids(migrateRoomDoors(saved.game))) });
     }
   } catch {
     useGame.setState({ error: 'Хранилище недоступно' });

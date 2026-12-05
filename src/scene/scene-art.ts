@@ -14,6 +14,18 @@ export function iso(x: number, y: number, z = 0): Point {
   return { x: originX + (x - y) * tileWidth, y: originY + (x + y) * tileHeight - z };
 }
 
+export function floorViewBounds(cells: readonly { x: number; y: number }[], lift = 0) {
+  const bounds = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+  for (const cell of cells.length ? cells : [{ x: 2.5, y: 2.5 }]) {
+    const point = iso(cell.x, cell.y);
+    bounds.minX = Math.min(bounds.minX, point.x);
+    bounds.maxX = Math.max(bounds.maxX, point.x);
+    bounds.minY = Math.min(bounds.minY, point.y);
+    bounds.maxY = Math.max(bounds.maxY, point.y + lift);
+  }
+  return bounds;
+}
+
 export function groundAt(point: Point) {
   const a = (point.x - originX) / tileWidth;
   const b = (point.y - originY) / tileHeight;
@@ -190,16 +202,16 @@ function utility(g: Graphics, x: number, y: number) {
   front(g, x + 0.06, y + 0.411, 0.12, 4, 6, 0xf3a164);
 }
 
-export function drawPlatform(g: Graphics) {
-  box(g, -0.5, -0.5, 7, 7, -34, 0, [0x283244, 0x131b2f, 0x192139]);
-  front(g, -0.5, 6.5, 7, -5, -3, 0x66728c, 0.68);
-  side(g, 6.5, -0.5, 7, -5, -3, 0x7f91ac, 0.78);
-  front(g, -0.47, 6.5, 6.92, -30, -28, 0x253550);
-  side(g, 6.5, -0.47, 6.92, -30, -28, 0x2a3656);
+export function drawPlatform(g: Graphics, width = 7, depth = 7) {
+  box(g, -0.5, -0.5, width, depth, -34, 0, [0x283244, 0x131b2f, 0x192139]);
+  front(g, -0.5, depth - 0.5, width, -5, -3, 0x66728c, 0.68);
+  side(g, width - 0.5, -0.5, depth, -5, -3, 0x7f91ac, 0.78);
+  front(g, -0.47, depth - 0.5, width - 0.08, -30, -28, 0x253550);
+  side(g, width - 0.5, -0.47, depth - 0.08, -30, -28, 0x2a3656);
 
   for (let x = 0; x < 7; x++) {
     for (let y = 0; y < 7; y++) {
-      const street = x === 0 || y === 0 || x === 6 || y === 6;
+      const street = x === 0 || y === 0 || x === width - 1 || y === depth - 1;
       const shade = (x * 7 + y * 3) % 4;
       const shades = street ? [0x343e4c, 0x394252, 0x333e4d, 0x354050] : [0x384454, 0x394656, 0x374354, 0x394453];
       const tile = top(x - 0.5, y - 0.5, 1, 1, 0);
@@ -214,16 +226,16 @@ export function drawPlatform(g: Graphics) {
       }
 
       if (street) {
-        const dx = y === 0 || y === 6 ? 0.25 : 0;
+        const dx = y === 0 || y === depth - 1 ? 0.25 : 0;
         const dy = dx ? 0 : 0.25;
         line(g, iso(x - dx, y - dy), iso(x + dx, y + dy), 0x72829b, 0.55, 2);
       }
     }
 
-    front(g, x - 0.31, 6.501, 0.56, -19, -11, 0x0d1528);
-    side(g, 6.501, x - 0.31, 0.56, -19, -11, 0x101829);
-    front(g, x - 0.22, 6.502, 0.21, -16, -14, x % 2 ? 0x667bd5 : 0x54dbc6);
-    side(g, 6.502, x - 0.22, 0.21, -16, -14, x % 2 ? 0x54dbc6 : 0x667bd5);
+    front(g, x - 0.31, depth - 0.499, 0.56, -19, -11, 0x0d1528);
+    side(g, width - 0.499, x - 0.31, 0.56, -19, -11, 0x101829);
+    front(g, x - 0.22, depth - 0.498, 0.21, -16, -14, x % 2 ? 0x667bd5 : 0x54dbc6);
+    side(g, width - 0.498, x - 0.22, 0.21, -16, -14, x % 2 ? 0x54dbc6 : 0x667bd5);
   }
 
   for (let stripe = 0; stripe < 5; stripe++) {

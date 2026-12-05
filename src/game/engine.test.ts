@@ -1,5 +1,5 @@
 import {expect,test} from 'vitest';
-import {initial,build,buildFloor,earn,moveShop,groupRooms,roomRoute,buildCorridor,expand,gameOnFloor,landFor,migrateRoomDoors,saveFloorLayout,CORRIDOR_COST,FLOOR_COST,LAND_COST} from './engine';
+import {initial,build,buildFloor,earn,moveShop,groupRooms,roomRoute,buildCorridor,expand,gameOnFloor,landFor,migrateBusinessZones,migrateRoomDoors,upgradeBusiness,businessExpansion,saveFloorLayout,CORRIDOR_COST,FLOOR_COST,LAND_COST} from './engine';
 test('construction costs credits and rejects occupied cells',()=>{const g=build(initial(),3,2,1);expect(g.cash).toBe(170);expect(build(g,3,2,0)).toBe(g);});
 test('service earns credits',()=>{const g=initial();expect(earn(g,g.shops[0]).cash).toBe(359);});
 
@@ -33,7 +33,7 @@ test('moving an upgraded shop preserves its kind, level, order and the balance',
   game.shops[1].level = 3;
   const moved = moveShop(game, { x: 3, y: 2 }, { x: 3, y: 3 });
   expect(moved.cash).toBe(game.cash);
-  expect(moved.shops).toEqual([game.shops[0], { x: 3, y: 3, kind: 1, level: 3 }]);
+  expect(moved.shops).toEqual([game.shops[0], { ...game.shops[1], x: 3, y: 3 }]);
   expect(game.shops[1]).toMatchObject({ x: 3, y: 2 });
 });
 
@@ -51,17 +51,19 @@ test('building starts from a neighboring slot and stops at the parcel boundary',
   expect(build(game, 3, 3, 0)).toBe(game);
   expect(build(game, 2, 1, 0)).toBe(game);
   const expanded = build(game, 3, 2, 0);
-  expect(build(expanded, 3, 3, 0).shops).toHaveLength(3);
+  expect(build(expanded, 3, 3, 0)).toBe(expanded);
 });
 
 test('a corner expansion joins three rooms and keeps the fourth separate', () => {
-  const start = { ...initial(), cash: 700 };
+  const start = initial();
+  start.cash = 700;
+  start.shops[0].level = businessExpansion.serviceUnlockLevel;
   const corner = build(build(start, 3, 2, 0), 2, 3, 0);
   const arcade = build(corner, 3, 3, 1);
   expect(groupRooms(arcade.shops).map(group => group.map(room => room.kind))).toEqual([[0, 0, 0], [1]]);
   const fourthRamen = build(corner, 3, 3, 0);
   expect(groupRooms(fourthRamen.shops).map(group => group.length)).toEqual([3, 1]);
-  expect(groupRooms([arcade.shops[1], arcade.shops[2]])).toHaveLength(2);
+  expect(arcade.shops[2].zone).toBe('service');
   expect(roomRoute(arcade.shops, arcade.shops[0], arcade.shops[3])).toEqual([arcade.shops[0], arcade.shops[1], arcade.shops[3]]);
 });
 
@@ -85,4 +87,32 @@ test('the corridor connects rooms for routing without joining their businesses',
   const [start, end] = completed.shops;
   expect(groupRooms(completed.shops)).toHaveLength(2);
   expect(roomRoute([...completed.shops, ...(completed.corridors ?? [])], start, end)).toEqual([start, mid, end]);
+});
+
+test('migration locks in a former three-room layout and preserves its furniture order', () => {
+  const oldest = { x: 2, y: 2, kind: 0, level: 1 };
+  const detached = { x: 4, y: 2, kind: 0, level: 1, counterPlacement: { column: 0, row: 1, rotated: false } };
+  const bridge = { x: 3, y: 2, kind: 0, level: 2 };
+  const prior = { ...initial(), shops: [oldest, detached, bridge] };
+  const saved = migrateBusinessZones(prior);
+  expect(groupRooms(saved.shops)[0].map(room => room.x)).toEqual([2, 3, 4]);
+  expect(groupRooms(saved.shops)[0].map(room => room.zone)).toEqual(['common', 'common', 'legacy']);
+  expect(saved.shops[1].counterPlacement).toEqual(detached.counterPlacement);
+  expect(migrateBusinessZones(saved).shops).toBe(saved.shops);
+});
+
+test('upgrading any room raises the entire business once using its highest existing level', () => {
+  const start = { ...initial(), cash: 1000 };
+  const shared = build(start, 3, 2, 0);
+  const unlocked = upgradeBusiness(shared, shared.shops[1])!;
+  const service = build(unlocked, 2, 3, 0);
+  expect(service.shops[2].level).toBe(2);
+
+  const other = build(service, 3, 3, 1);
+  const uneven = { ...other, shops: other.shops.map((room, index) => index === 1 ? { ...room, level: 3 } : room) };
+  const upgraded = upgradeBusiness(uneven, uneven.shops[2])!;
+  expect(upgraded.cash).toBe(uneven.cash - 300);
+  expect(upgraded.shops.map(room => room.level)).toEqual([4, 4, 4, 1]);
+  expect(upgraded.shops[3]).toBe(uneven.shops[3]);
+  expect(upgradeBusiness({ ...uneven, cash: 299 }, uneven.shops[0])).toBeNull();
 });

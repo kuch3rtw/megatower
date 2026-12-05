@@ -71,12 +71,14 @@ export function placedFurniture(id: string, { name, base, baseStops, placement }
   return { id, name, base, baseStops, placement, footprint, slots, stops: slots.map(slot => slot.approach) };
 }
 
-function roomFurnitureDefaults(shop: Pick<Shop, 'kind' | 'furniture'>, rank: number) {
+function roomFurnitureDefaults(shop: Pick<Shop, 'kind' | 'furniture' | 'zone' | 'bare'>, rank: number) {
+  if (shop.bare) return [];
   const item = (name: Furniture, base: Footprint, baseStops: Cell[] = []) => {
     const id = furnitureId(name, base);
     const placement = shop.furniture?.[id] ?? { column: base[0], row: base[1], rotated: false };
     return placedFurniture(id, { name, base, baseStops, placement });
   };
+  if (shop.zone === 'service') return [item('shelf', [2, 2, 1, 1]), item('planter', [4, 4, 1, 1])];
   if (shop.kind === 0) {
     if (rank === 0) return [];
     if (rank === 2) return [item('communal', interiors.communal.furnished, [{ x: 1.75, y: 2.75 }, { x: 3.25, y: 2.75 }]),
@@ -91,7 +93,7 @@ function roomFurnitureDefaults(shop: Pick<Shop, 'kind' | 'furniture'>, rank: num
     item('display', interiors.market.display, [{ x: 2.75, y: 3.25 }]), item('planter', interiors.market.planter)];
 }
 
-export function roomFurniture(shop: Pick<Shop, 'kind' | 'furniture' | 'transferredFurniture'>, rank: number) {
+export function roomFurniture(shop: Pick<Shop, 'kind' | 'furniture' | 'transferredFurniture' | 'zone' | 'bare'>, rank: number) {
   return [...roomFurnitureDefaults(shop, rank).filter(item => shop.furniture?.[item.id] !== null),
     ...Object.entries(shop.transferredFurniture ?? {}).map(([id, item]) => placedFurniture(id, item))];
 }

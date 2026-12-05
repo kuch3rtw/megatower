@@ -220,6 +220,13 @@ h1 span { color: var(--mint); font: 10px var(--mono); white-space: nowrap; }
 .modes, .settings-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .modes { margin-bottom: 12px; }
 .development-actions { display: grid; gap: 5px; margin-top: 9px; }
+.floor-grid-form { margin: 12px 0; }
+.floor-grid-form fieldset { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 8px; border: 1px solid #354354; border-radius: 8px; }
+.floor-grid-form legend, .floor-grid-form label { font-size: 11px; }
+.floor-grid-form label { display: grid; gap: 4px; flex: 1 1 52px; }
+.floor-grid-form input { width: 100%; min-width: 0; font: inherit; color: inherit; background: #192330; border: 1px solid #46566a; border-radius: 4px; padding: 6px; }
+.floor-grid-form button { padding: 6px 9px; }
+.floor-grid-form small { color: #ff9a9e; }
 .development-count { margin: 8px 0 0; color: var(--muted); font: 11px var(--mono); }
 .modes button, .reset-progress, .grid-toggle { min-height: 44px; padding: 7px 12px; border: 1px solid #43536b; border-radius: 6px; color: #dbe8f9; background: #1d2b40; font-size: 13px; }
 .modes button[aria-pressed="true"], .grid-toggle[aria-pressed="true"] { border-color: #77aa9d; background: #274047; }
@@ -296,7 +303,6 @@ h1 span { color: var(--mint); font: 10px var(--mono); white-space: nowrap; }
 .venue-row button:disabled { opacity: 0.53; }
 .venue-open { flex: 1; min-width: 0; padding: 7px 9px; text-align: left; }
 .venue-open small { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; }
-.venue-row .venue-upgrade { padding: 6px; white-space: nowrap; color: var(--mint); font: 10px var(--mono); }
 
 .open-button {
   display: flex;
@@ -379,3 +385,7 @@ h1 span { color: var(--mint); font: 10px var(--mono); white-space: nowrap; }
   .venue-view { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .venue-image { aspect-ratio: 1.35; }
 }
+
+.furniture-catalog summary { cursor: pointer; margin: 8px 0; }
+.furniture-catalog button { width: 100%; margin-top: 5px; text-align: left; }
+.furniture-catalog small { display: block; opacity: 0.75; margin-top: 2px; }

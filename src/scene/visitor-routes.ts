@@ -1,7 +1,8 @@
+import { furnitureOffers } from '../game/furniture-products';
 import { groupRooms, sameCell, type Cell, type CounterPlacement, type Game, type Shop } from '../game/engine';
 import { canFitFurniture, corridorFurniture, counterFootprint, counterSlots, floorCells, groupCounter, placedFurniture, roomFurniture, type Footprint } from './room-grid';
 import type { InteractionSlot } from './interaction-slots';
-import { roomEdgeKey, roomEdges } from './room-edges';
+import { roomEdgeKey, roomEdges, type RoomEdge } from './room-edges';
 
 const subdivisions = 2;
 const steps = floorCells * subdivisions;
@@ -10,9 +11,9 @@ const directions = [...fronts, [-1, 0], [0, -1]] as const;
 type Node = { x: number; y: number; room: Cell; group: Shop[] | undefined };
 export type Entry = { at: Cell; outside: Cell; direction: typeof fronts[number] };
 export type Visit = { id: string; shop: Shop; path: Cell[]; slot: InteractionSlot };
-type Plan = { entry: Entry; visits: Visit[]; approaches: Set<string> };
+type Plan = { entry: Entry; visits: Visit[]; approaches: Set<string>; reachableRooms: Set<string> };
 type FloorPlan = { obstacles: Footprint[]; slots: InteractionSlot[] };
-type Quarter = Pick<Game, 'shops' | 'corridors' | 'roomDoors'>;
+type Quarter = Pick<Game, 'shops' | 'corridors' | 'roomDoors' | 'roomWalls'>;
 
 function key(x: number, y: number) {
   return `${x}:${y}`;
@@ -25,6 +26,47 @@ function inside([u, v, w, d]: Footprint, column: number, row: number) {
 function floorPlan(shop: Shop, rank: number): FloorPlan {
   const furniture = roomFurniture(shop, rank);
   return { obstacles: furniture.map(item => item.footprint), slots: furniture.flatMap(item => item.slots) };
+}
+
+function roomNavigation(room: Cell, groups: Shop[][], rooms: Cell[]) {
+  const group = groups.find(shops => shops.some(shop => shop === room));
+  const shop = group?.find(item => item === room);
+  const layout = shop && group ? floorPlan(shop, group.indexOf(shop)) : { obstacles: [], slots: [] };
+  if (shop?.kind === 0 && group) {
+    const counter = groupCounter(group);
+    if (counter.shop === shop) {
+      layout.obstacles.push(counter.footprint);
+      layout.slots.push(...counterSlots(counter.placement));
+    }
+  }
+  if (!shop) {
+    const { bench, planter } = corridorFurniture(room, rooms);
+    layout.obstacles.push(planter);
+    if (bench) {
+      layout.obstacles.push(bench.bench);
+    }
+  }
+  return { group, shop, layout };
+}
+
+export function hasClearOpening(game: Quarter, edge: RoomEdge) {
+  const groups = groupRooms(game.shops);
+  const rooms = [...game.shops, ...(game.corridors ?? [])];
+  const { axis, anchor, opening } = edge;
+  if (!opening) return true;
+  const previous = { x: anchor.x - Number(axis === 'y'), y: anchor.y - Number(axis === 'x') };
+  const walls = [previous, anchor].map(cell => rooms.find(room => sameCell(room, cell))!);
+  const obstacles = walls.map(room => roomNavigation(room, groups, rooms).layout.obstacles);
+  for (let i = 0; i < steps; i++) {
+    const along = (i + 0.5) / subdivisions;
+    if (along < opening.start || along >= opening.end) continue;
+    const free = obstacles.every((items, side) => {
+      const across = side ? 0.25 : floorCells - 0.25;
+      return !items.some(item => axis === 'x' ? inside(item, along, across) : inside(item, across, along));
+    });
+    if (free) return true;
+  }
+  return false;
 }
 
 function world(node: Node): Cell {
@@ -42,7 +84,7 @@ function compactPath(path: Cell[]): Cell[] {
   });
 }
 
-export function visitorPlan(game: Quarter, currentEntry?: Entry, publicOnly = false): Plan | null {
+export function visitorPlan(game: Quarter, currentEntry?: Entry, publicOnly = false, editedPassages = false): Plan | null {
   if (!game.shops.length) {
     return null;
   }
@@ -53,23 +95,7 @@ export function visitorPlan(game: Quarter, currentEntry?: Entry, publicOnly = fa
   const destinations: { shop: Shop; node: Node; slot: InteractionSlot }[] = [];
 
   for (const room of rooms) {
-    const group = groups.find(shops => shops.some(shop => shop === room));
-    const shop = group?.find(item => item === room);
-    const layout = shop && group ? floorPlan(shop, group.indexOf(shop)) : { obstacles: [], slots: [] };
-    if (shop?.kind === 0 && group) {
-      const counter = groupCounter(group);
-      if (counter.shop === shop) {
-        layout.obstacles.push(counter.footprint);
-        layout.slots.push(...counterSlots(counter.placement));
-      }
-    }
-    if (!shop) {
-      const { bench, planter } = corridorFurniture(room, rooms);
-      layout.obstacles.push(planter);
-      if (bench) {
-        layout.obstacles.push(bench.bench);
-      }
-    }
+    const { group, shop, layout } = roomNavigation(room, groups, rooms);
     for (let x = 0; x < steps; x++) {
       for (let y = 0; y < steps; y++) {
         if (layout.obstacles.some(obstacle => inside(obstacle, (x + 0.5) / subdivisions, (y + 0.5) / subdivisions))) {
@@ -123,11 +149,12 @@ export function visitorPlan(game: Quarter, currentEntry?: Entry, publicOnly = fa
           continue;
         }
         if (next.room !== current.room) {
+          const edge = edges.get(roomEdgeKey(current.room, next.room));
+          const editedPassage = editedPassages && next.group && (edge?.override === 'door' || edge?.override === 'remove');
           if (publicOnly && current.group && current.group !== next.group
-            && (current.group !== node.group || next.group)) {
+            && (current.group !== node.group || next.group) && !editedPassage) {
             continue;
           }
-          const edge = edges.get(roomEdgeKey(current.room, next.room));
           const along = ((dx ? current.y - current.room.y * steps : current.x - current.room.x * steps) + 0.5) / subdivisions;
           if (!edge?.open && (!edge?.opening || along < edge.opening.start || along >= edge.opening.end)) {
             continue;
@@ -146,20 +173,24 @@ export function visitorPlan(game: Quarter, currentEntry?: Entry, publicOnly = fa
       }
       return { id: key(target.x, target.y), shop, slot: { ...slot, id: `${key(shop.x, shop.y)}:${slot.id}` }, path: compactPath([entry.outside, at, ...path.reverse()]) };
     });
-    const coverage = groups.filter(group => visits.some(visit => group.includes(visit.shop))).length;
+    const reachableRooms = new Set(queue.map(({ room }) => key(room.x, room.y)));
+    const coverage = groups.filter(group => group.some(room => reachableRooms.has(key(room.x, room.y)))).length;
     if (!best || coverage > bestCoverage || (coverage === bestCoverage && visits.length > best.visits.length)) {
       bestCoverage = coverage;
-      best = { entry, visits, approaches: new Set(accessible.map(({ node }) => key(node.x, node.y))) };
+      best = {
+        entry, visits, approaches: new Set(accessible.map(({ node }) => key(node.x, node.y))),
+        reachableRooms
+      };
     }
-    if (accessible.length === destinations.length) {
+    if (coverage === groups.length && accessible.length === destinations.length) {
       break;
     }
   }
-  return best?.visits.length ? best : null;
+  return best;
 }
 
 export function campaignVisitorPlan(game: Quarter, entry?: Entry) {
-  return visitorPlan(game, entry, true) ?? visitorPlan(game, entry);
+  return visitorPlan(game, entry, true, true) ?? visitorPlan(game, entry);
 }
 
 export function preservesPublicAccess(previous: Quarter, next: Quarter, entry?: Entry) {
@@ -169,9 +200,10 @@ export function preservesPublicAccess(previous: Quarter, next: Quarter, entry?: 
     return false;
   }
   const groups = groupRooms(next.shops);
-  return groups.every(group => candidate.visits.some(visit => group.includes(visit.shop))
+  const reachableServices = next.shops.every(shop => shop.zone !== 'service' || candidate.reachableRooms.has(key(shop.x, shop.y)));
+  return reachableServices && groups.every(group => group.some(room => candidate.reachableRooms.has(key(room.x, room.y)))
     || group.every(shop => previous.shops.some(old => sameCell(old, shop) && old.kind === shop.kind)
-      && !prior?.visits.some(visit => sameCell(visit.shop, shop))));
+      && !prior?.reachableRooms.has(key(shop.x, shop.y))));
 }
 
 export function sameVisitRoute(a: Visit, b: Visit) {
@@ -202,7 +234,8 @@ export function projectCounterPlacement<T extends Quarter>(game: T, current: Pla
   const stopId = (shop: Shop, { x, y }: Cell) => key(shop.x * steps + Math.floor(x * subdivisions), shop.y * steps + Math.floor(y * subdivisions));
   const source = groupCounter(group);
   const oldStops = new Set(counterSlots(source.placement).map(slot => stopId(source.shop, slot.approach)));
-  return stops.every(stop => reachable.has(stopId(target, stop)))
+  return next.shops.every(shop => shop.zone !== 'service' || candidate.reachableRooms.has(key(shop.x, shop.y)))
+    && stops.every(stop => reachable.has(stopId(target, stop)))
     && [...current.approaches].every(id => oldStops.has(id) || reachable.has(id)) ? next : null;
 }
 
@@ -219,7 +252,15 @@ export function projectFurniturePlacement<T extends Quarter>(game: T, current: P
     return null;
   }
   const { name, base, baseStops } = previous;
-  const transfer = { name, base, baseStops, placement };
+  const paid = shop.transferredFurniture?.[id]?.paid;
+  if (paid !== undefined && target !== shop) {
+    const offer = furnitureOffers(target).find(item => item.name === name);
+    if (!offer || roomFurniture(target, targetGroup.indexOf(target)).filter(item => item.name === name).length >= offer.limit) {
+      onBlocked?.('Для этой комнаты предмет недоступен или достигнут лимит.');
+      return null;
+    }
+  }
+  const transfer = { name, base, baseStops, placement, paid };
   const moved = placedFurniture(id, transfer);
   const obstacles = roomFurniture(target, targetGroup.indexOf(target))
     .filter(item => target !== shop || item.id !== id).map(item => item.footprint);
@@ -261,7 +302,7 @@ export function projectFurniturePlacement<T extends Quarter>(game: T, current: P
     const incoming = { ...target.transferredFurniture };
     let number = Object.keys(incoming).length + 1;
     while (incoming[`moved:${number}`]) number++;
-    incoming[`moved:${number}`] = transfer;
+    incoming[paid === undefined ? `moved:${number}` : id] = transfer;
     destination = { ...target, transferredFurniture: incoming };
   }
   const next = { ...game, shops: game.shops.map(item => item === shop ? edited : item === target ? destination : item) };
@@ -277,11 +318,16 @@ export function projectFurniturePlacement<T extends Quarter>(game: T, current: P
     onBlocked?.('Посетители не смогут подойти к предмету.');
     return null;
   }
-  if ([...current.approaches].some(id => !replaced.has(id) && !reachable.has(id))) {
+  if (next.shops.some(room => room.zone === 'service' && !candidate.reachableRooms.has(key(room.x, room.y)))
+    || [...current.approaches].some(id => !replaced.has(id) && !reachable.has(id))) {
     onBlocked?.('Предмет перекрывает проход к другому месту обслуживания.');
     return null;
   }
   return next;
+}
+
+export function furnitureApproachId(room: Cell, { x, y }: Cell) {
+  return key(room.x * steps + Math.floor(x * subdivisions), room.y * steps + Math.floor(y * subdivisions));
 }
 
 export function chooseVisit(visits: Visit[], occupied: ReadonlySet<string>, sequence: number) {

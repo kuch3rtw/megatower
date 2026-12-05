@@ -6,6 +6,8 @@ export function boothPlacement(room: Cell, footprint: Footprint, mirrored: boole
   const fit = interiorSpritePlacement(interiorFrames.booth, room, footprint, mirrored);
   return { ...fit, booth: {
     cushion: fit.projectPixel([217, 353]),
-    tabletop: fit.projectPixel([252, 345])
+    tabletop: fit.projectPixel([252, 345]),
+    nearCushion: fit.projectPixel([322, 437]),
+    nearTabletop: fit.projectPixel([298, 362])
   } };
 }

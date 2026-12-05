@@ -46,7 +46,8 @@ test('revenue unlocks construction during a shift, keeping the entrance and upda
   planPlacement(lot);
   expect(confirmPlacement()).not.toBeNull();
   expect(useGame.getState()).toMatchObject({ running: true, shift: { entry: shift!.entry }, reservedEntrance });
-  expect(useGame.getState().shift?.visits.length).toBeGreaterThan(shift!.visits.length);
+  expect(useGame.getState().shift?.reachableRooms.size).toBeGreaterThan(shift!.reachableRooms.size);
+  expect(useGame.getState().shift?.visits).toHaveLength(shift!.visits.length);
   expect(useGame.getState().game.cash).toBe(4);
   expect(useGame.getState().game.shops).toHaveLength(2);
 });

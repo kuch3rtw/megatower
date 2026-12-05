@@ -1,7 +1,7 @@
 import { previewCorridors, previewShops } from './venues';
 import { campaignVisitorPlan } from './visitor-routes';
 import { describe, expect, it } from 'vitest';
-import { initial, sandboxGame } from '../game/engine';
+import { demoBooth, initial, sandboxGame } from '../game/engine';
 import { chooseVisit, preservesPublicAccess, sameVisitRoute, projectCounterPlacement, projectFurniturePlacement, visitorPlan } from './visitor-routes';
 import { roomFurniture } from './room-grid';
 
@@ -107,4 +107,17 @@ it('connects both art preview venues to one public entrance', () => {
   expect(new Set(plan.visits.map(({ shop }) => shop.kind))).toEqual(new Set([0, 1]));
   expect(previewCorridors.some(room => Math.abs(room.x - plan.entry.at.x) <= 0.5
     && Math.abs(room.y - plan.entry.at.y) <= 0.5)).toBe(true);
+});
+
+it('makes two distinct approaches to the demonstration booth through the public entrance', () => {
+  const state = sandboxGame();
+  const plan = campaignVisitorPlan(state)!;
+  const demo = (visits: typeof plan.visits) => visits.filter(({ slot }) => slot.id.includes(`:${demoBooth}:`));
+  expect(demo(plan.visits)).toHaveLength(2);
+  expect(new Set(demo(plan.visits).map(visit => visit.id)).size).toBe(2);
+
+  const room = state.shops[1];
+  const rotated = projectFurniturePlacement(state, plan, room, demoBooth, { column: 0, row: 1, rotated: true });
+  expect(rotated).not.toBeNull();
+  expect(demo(campaignVisitorPlan(rotated!, plan.entry)!.visits)).toHaveLength(2);
 });
