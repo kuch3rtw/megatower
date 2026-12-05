@@ -1,15 +1,16 @@
 import Phaser from 'phaser';
 import { drawCity } from './city-art';
-import { canOpenRoom, catalog, earn, firstBlock, gameOnFloor, groupRooms, landFor, quarterLots, sameCell, type Cell, type Game, type Shop } from '../game/engine';
-import { corridorMaterial, drawCorridor, drawCorridorBench, drawQuarterWalkways, drawRoomAnchors, drawRoomFloor, drawRoomInterior, drawRoomWall, floorMaterial } from './room-art';
+import { canOpenRoom, catalog, earn, firstBlock, gameOnFloor, groupRooms, landFor, quarterLots, sameCell, type Cell, type Game, type RoomDoor, type Shop } from '../game/engine';
+import { corridorMaterial, drawCorridor, drawCorridorBench, drawQuarterWalkways, drawRoomAnchors, drawRoomFloor, drawRoomInterior, drawRoomWall, drawWallAnchors, floorMaterial } from './room-art';
 import { materialImage, preloadRoomMaterials, type MaterialLayer } from './room-materials';
-import { box, cellAt, drawCellOutline, drawInteriorWork, drawPlatform, drawTowerFacade, drawTowerFixture, glow, groundAt, iso, line, polygon, sceneHeight, sceneWidth, top, towerFloorHeight, type Point, type TowerFixture } from './scene-art';
+import { box, cellAt, drawCellOutline, drawInteriorWork, drawPlatform, drawTowerFacade, drawTowerFixture, glow, groundAt, iso, line, polygon, sceneHeight, sceneWidth, tileHeight, tileWidth, top, towerFloorHeight, type Point, type TowerFixture } from './scene-art';
 import { groundBounds, occlusion, orderByOcclusion, type GroundBounds } from './scene-depth';
 import { canPlace, placementSpec, projectPlacement, useGame } from '../game/store';
 import { previewShops, towerPreviewFloors, towerPreviewLand, towerPreviewStructure, venues, withTowerSupports } from './venues';
-import { interiorAtlases, interiorFrames, interiorSpriteFit, type Furniture } from './interior-sprites';
-import { corridorFurniture, furnitureId, floorCells, floorHeight, groupCounter, interiors, placedFootprint, roomFurniture, roomPoint, roomWallMode, type Footprint } from './room-grid';
-import { chooseVisit, projectCounterPlacement, projectFurniturePlacement, visitorPlan, type Entry, type Visit } from './visitor-routes';
+import { interiorAtlases, interiorFrames, interiorSpritePlacement, type Furniture } from './interior-sprites';
+import { corridorFurniture, footprintCorners, furnitureId, floorCells, floorHeight, groupCounter, interiors, placedFootprint, roomFurniture, roomPoint, type Footprint } from './room-grid';
+import { roomEdgeKey, roomEdges, type RoomEdge } from './room-edges';
+import { campaignVisitorPlan, chooseVisit, projectCounterPlacement, projectFurniturePlacement, sameVisitRoute, visitorPlan, type Entry, type Visit } from './visitor-routes';
 import { visitorAnimation, visitorAtlases, visitorKey, visitorMotions } from './visitor-sprites';
 
 const people = [0x73cadd, 0xe9a67c, 0xc98cec, 0x7eceb5];
@@ -25,7 +26,7 @@ const interiorWorkStart = 0.31;
 const interiorWorkEnd = 0.84;
 const towerGroundEntry: Entry = { at: { x: 3.05, y: 3.5 }, outside: { x: 3.05, y: 3.76 }, direction: [0, 1] };
 type TowerTool = TowerFixture | 'remove';
-type Visitor = { visit: Visit; paid: boolean; actor: Phaser.GameObjects.Container };
+type Visitor = { visit: Visit; paid: boolean; actor: Phaser.GameObjects.Container; label?: SceneLabel };
 type VisitorVisual = { actor: Phaser.GameObjects.Container; body: Phaser.GameObjects.Sprite | Phaser.GameObjects.Graphics };
 type ScenePart = Phaser.GameObjects.Image | Phaser.GameObjects.Container | Phaser.GameObjects.Graphics;
 type Construction = { cells: Cell[]; floor: number; sandbox: boolean; preview: boolean; color: number;
@@ -102,6 +103,7 @@ export class Tower extends Phaser.Scene {
   private displayedShops?: Shop[];
   private displayedLand?: Cell[];
   private displayedCorridors?: Cell[];
+  private displayedDoors?: RoomDoor[];
   private displayedPlacement: Cell | null = null;
   private drag?: { id: number; x: number; y: number; moved: boolean; left: boolean; furniture: boolean };
   private pinchDistance?: number;
@@ -322,7 +324,8 @@ export class Tower extends Phaser.Scene {
     const minY = Math.min(...land.map(cell => cell.x + cell.y));
     const maxY = Math.max(...land.map(cell => cell.x + cell.y));
     const towerHeight = (this.towerFloor ?? (this.preview.current ? 0 : state.floor)) * towerFloorHeight;
-    return Phaser.Math.Clamp(Math.min(width / (132 + (maxX - minX) * 49), height / (137 + (maxY - minY) * 24 + towerHeight)), 0.59, plazaView.zoom);
+    return Phaser.Math.Clamp(Math.min(width / (132 + (maxX - minX) * tileWidth),
+      height / (137 + (maxY - minY) * tileHeight + towerHeight)), 0.59, plazaView.zoom);
   }
 
   resetZoom() {
@@ -377,7 +380,7 @@ export class Tower extends Phaser.Scene {
       return index === floor ? [...built, ...landFor(layout).filter(cell => !built.some(room => sameCell(room, cell)))
         .map(cell => ({ ...cell, kind: 'fixture' as const }))] : built;
     });
-    const entry = (useGame.getState().shift ?? visitorPlan(game))?.entry;
+    const entry = (useGame.getState().shift ?? campaignVisitorPlan(game))?.entry;
     drawTowerFacade(this.towerFacade, withTowerSupports(levels), entry?.at ?? { x: Infinity, y: Infinity });
     if (entry) {
       this.towerEntry.setY(floor * towerFloorHeight);
@@ -532,10 +535,8 @@ export class Tower extends Phaser.Scene {
     const { room, column, row } = this.furnitureTarget;
     const target = this.shopSprites.find(({ shop }) => sameCell(shop, room));
     const placement = { column, row, rotated: this.furnitureRotated };
-    const [, , w, d] = placedFootprint(item.base, placement);
-    const endColumn = column + w;
-    const endRow = row + d;
-    const quarter = this.displayedShops && { shops: this.displayedShops, corridors: this.displayedCorridors };
+    const footprint = placedFootprint(item.base, placement);
+    const quarter = this.displayedShops && { shops: this.displayedShops, corridors: this.displayedCorridors, roomDoors: this.displayedDoors };
     const source = quarter?.shops.find(shop => sameCell(shop, item.source));
     const allowedRoom = target?.image instanceof Phaser.GameObjects.Container && this.furnitureGroup?.some(shop => sameCell(shop, room));
     let reason = allowedRoom ? 'Для этого положения нет доступного прохода.' : 'Выбери комнату того же типа.';
@@ -545,18 +546,16 @@ export class Tower extends Phaser.Scene {
       : projectFurniturePlacement(quarter, this.visitorLayout, source, item.id, placement, target.shop, message => { reason = message; })));
     this.onFurnitureValidity(accessible, accessible ? undefined : reason);
     const color = accessible ? 0x78ebcc : 0xff8292;
-    const corners = [roomPoint(room, column, row), roomPoint(room, endColumn, row),
-      roomPoint(room, endColumn, endRow), roomPoint(room, column, endRow)];
+    const corners = footprintCorners(room, footprint);
     polygon(g, corners, color, 0.28);
     g.lineStyle(2, color, 1).strokePoints(corners, true);
     const texture = `interior-sprite-${item.name}`;
     if (this.textures.exists(texture)) {
       this.furnitureGhost ??= this.add.image(0, 0, texture).setDepth(752).setAlpha(0.65);
       this.furnitureGhost.setTexture(texture);
-      const fit = interiorSpriteFit(interiorFrames[item.name], item.base);
-      const center = roomPoint(room, column + w / 2, row + d / 2);
-      this.furnitureGhost.setPosition(center.x, center.y).setVisible(true).setFlipX(this.furnitureRotated)
-        .setOrigin(this.furnitureRotated ? 1 - fit.originX : fit.originX, fit.originY).setDisplaySize(fit.width, fit.height);
+      const fit = interiorSpritePlacement(interiorFrames[item.name], room, footprint, this.furnitureRotated);
+      this.furnitureGhost.setPosition(fit.point.x, fit.point.y).setVisible(true).setFlipX(this.furnitureRotated)
+        .setOrigin(fit.originX, fit.originY).setDisplaySize(fit.width, fit.height);
     }
   }
 
@@ -635,31 +634,15 @@ export class Tower extends Phaser.Scene {
     if (!this.textures.exists(key)) {
       return null;
     }
-    const [u, v, w, d] = footprint;
-    const [centerU, centerV] = [u + w / 2, v + d / 2];
-    const point = roomPoint(room, centerU, centerV);
-    const frame = interiorFrames[name];
-    const fit = interiorSpriteFit(frame, rotated ? [u, v, d, w] : footprint);
-    const originX = rotated ? 1 - fit.originX : fit.originX;
-    const sprite = this.add.image(point.x, point.y, key)
-      .setOrigin(originX, fit.originY).setDisplaySize(fit.width, fit.height).setFlipX(rotated);
-    this.roomAnchors.lineStyle(1, 0xffc475, 0.95).strokePoints([
-      roomPoint(room, u, v), roomPoint(room, u + w, v),
-      roomPoint(room, u + w, v + d), roomPoint(room, u, v + d)
-    ], true);
-    const [left, top, width, height] = frame.crop;
+    const fit = interiorSpritePlacement(interiorFrames[name], room, footprint, rotated);
+    const sprite = this.add.image(fit.point.x, fit.point.y, key)
+      .setOrigin(fit.originX, fit.originY).setDisplaySize(fit.width, fit.height).setFlipX(rotated);
+    this.roomAnchors.lineStyle(1, 0xffc475, 0.95).strokePoints(footprintCorners(room, footprint), true);
     this.roomAnchors.fillStyle(0xff84cb, 1);
-    for (const [x, y] of frame.feet) {
-      this.roomAnchors.fillCircle(
-        point.x + ((rotated ? 1 - (x - left) / width : (x - left) / width) - originX) * fit.width,
-        point.y + ((y - top) / height - fit.originY) * fit.height,
-        1.5
-      );
+    for (const { x, y } of fit.feet) {
+      this.roomAnchors.fillCircle(x, y, 1.5);
     }
-    const [groundWidth, groundDepth] = rotated ? [fit.groundDepth, fit.groundWidth] : [fit.groundWidth, fit.groundDepth];
-    this.scenery.push({ object: sprite, bounds: groundBounds(room, [
-      centerU - groundWidth / 2, centerV - groundDepth / 2, groundWidth, groundDepth
-    ]) });
+    this.scenery.push({ object: sprite, bounds: groundBounds(room, fit.ground) });
     return sprite;
   }
 
@@ -713,7 +696,7 @@ export class Tower extends Phaser.Scene {
     }
   }
 
-  private renderShops(shops: Shop[], land: Cell[], corridors: Cell[]) {
+  private renderShops(shops: Shop[], land: Cell[], corridors: Cell[], roomDoors?: RoomDoor[]) {
     this.furnitureHits.clear();
     this.shopLights.clear();
     this.roomFloors.clear();
@@ -725,7 +708,7 @@ export class Tower extends Phaser.Scene {
     const state = useGame.getState();
     this.visitorLayout = this.towerFloor !== null && this.towerFloor > 0 ? null
       : (!this.preview.current && state.floor === 0 ? state.shift : null)
-        ?? visitorPlan({ shops, corridors }, this.towerFloor === 0 ? towerGroundEntry : undefined);
+        ?? campaignVisitorPlan({ shops, corridors, roomDoors }, this.towerFloor === 0 ? towerGroundEntry : undefined);
     for (const { object } of this.scenery) {
       if (object !== this.entryFrame) {
         object.destroy();
@@ -747,11 +730,39 @@ export class Tower extends Phaser.Scene {
     }
     const groups = groupRooms(shops);
     const neighbors = [...shops, ...corridors];
+    const edges = roomEdges({ shops, corridors, roomDoors });
+    const streetEntry = this.preview.current || state.floor === 0 ? this.visitorLayout?.entry : undefined;
+    if (streetEntry) {
+      const { at, outside, direction: [dx, dy] } = streetEntry;
+      const inside = { x: Math.round(at.x - dx * 0.1), y: Math.round(at.y - dy * 0.1) };
+      const edge = edges.get(roomEdgeKey(inside, { x: Math.round(outside.x), y: Math.round(outside.y) }));
+      if (edge?.exterior) {
+        const center = (dx ? at.y - edge.anchor.y + 0.5 : at.x - edge.anchor.x + 0.5) * floorCells;
+        edge.opening = { start: center - 0.92, end: center + 0.92 };
+      }
+    }
+    const edgesByOwner = new Map<Cell, RoomEdge[]>();
+    for (const edge of edges.values()) {
+      if (edge.open) continue;
+      const owned = edgesByOwner.get(edge.owner) ?? [];
+      owned.push(edge);
+      edgesByOwner.set(edge.owner, owned);
+    }
+    const addWall = (edge: RoomEdge) => {
+      const wall = this.add.container();
+      const { base, material } = this.artLayer(wall);
+      drawRoomWall(base, edge, material);
+      drawWallAnchors(this.roomAnchors, edge);
+      const footprint: Footprint = edge.axis === 'x' ? [0, 0, floorCells, 0] : [0, 0, 0, floorCells];
+      this.scenery.push({ object: wall, bounds: groundBounds(edge.anchor, footprint) });
+      return wall;
+    };
     for (const cell of this.towerFloor === null ? land : emptyCells) {
       polygon(this.landFloor, top(cell.x - 0.495, cell.y - 0.495, 0.99, 0.99, 1), 0x536477);
       polygon(this.landFloor, top(cell.x - 0.472, cell.y - 0.472, 0.944, 0.944, 2), 0x313d4d);
     }
     for (const cell of corridors) {
+      (edgesByOwner.get(cell) ?? []).forEach(addWall);
       drawCorridor(this.roomFloors, cell, neighbors);
       const finish = materialImage(this, 'corridorStone', corridorMaterial(cell), 0.26);
       if (finish) {
@@ -788,19 +799,8 @@ export class Tower extends Phaser.Scene {
       const parts: ScenePart[] = [image];
       const walls: Phaser.GameObjects.Container[] = [];
       if (image instanceof Phaser.GameObjects.Container) {
-        for (const axis of ['x', 'y'] as const) {
-          const mode = roomWallMode(shop, axis, group, neighbors);
-          if (mode === 'open') {
-            continue;
-          }
-          const wall = this.add.container();
-          const { base, material } = this.artLayer(wall);
-          drawRoomWall(base, shop, axis, mode, material);
-          const footprint: Footprint = axis === 'x' ? [0, 0, floorCells, 0] : [0, 0, 0, floorCells];
-          this.scenery.push({ object: wall, bounds: groundBounds(shop, footprint) });
-          parts.push(wall);
-          walls.push(wall);
-        }
+        walls.push(...(edgesByOwner.get(shop) ?? []).map(addWall));
+        parts.push(...walls);
         image.setDepth(97);
         const { base, material } = this.artLayer(image);
         drawRoomInterior(base, shop, group, material, (name, room, footprint, rotated) => {
@@ -826,7 +826,7 @@ export class Tower extends Phaser.Scene {
             parts.push(sprite);
           }
         }
-        drawRoomAnchors(this.roomAnchors, shop, group, neighbors);
+        drawRoomAnchors(this.roomAnchors, shop);
       } else {
         glow(this.shopLights, point.x, point.y + 6, 70, catalog[shop.kind].color, 0.11);
         this.scenery.push({ object: image, bounds: groundBounds(shop, [0, 0, floorCells, floorCells]) });
@@ -920,6 +920,7 @@ export class Tower extends Phaser.Scene {
     const shops = floor?.shops ?? (this.preview.current ? previewShops : game.shops);
     const land = floor ? towerPreviewLand : this.preview.current ? firstBlock : landFor(game);
     const corridors = floor?.corridors ?? (this.preview.current ? emptyCells : game.corridors ?? emptyCells);
+    const roomDoors = this.preview.current ? undefined : game.roomDoors;
     if (!this.preview.current && (currentFloor !== this.displayedCampaignFloor
       || (currentFloor > 0 && saved !== this.displayedTowerGame))) {
       this.drawCampaignTower(saved, currentFloor);
@@ -942,17 +943,28 @@ export class Tower extends Phaser.Scene {
     const entrance = currentFloor === 0 ? reservedEntrance : undefined;
     const spec = placementSpec(game, activeOrder);
     const planned = activeOrder?.destination ?? null;
-    if (shops !== this.displayedShops || land !== this.displayedLand || corridors !== this.displayedCorridors || planned !== this.displayedPlacement || shift !== this.displayedShift) {
+    if (shops !== this.displayedShops || land !== this.displayedLand || corridors !== this.displayedCorridors || planned !== this.displayedPlacement || shift !== this.displayedShift || roomDoors !== this.displayedDoors) {
+      if (shift !== this.displayedShift) {
+        for (const [sequence, ticket] of this.visitors) {
+          if (!shift?.visits.some(visit => sameVisitRoute(ticket.visit, visit))) {
+            this.visitors.delete(sequence);
+            this.tweens.killTweensOf(ticket.actor);
+            if (ticket.label) this.removeLabel(ticket.label);
+            ticket.actor.destroy();
+          }
+        }
+      }
       this.displayedShift = shift;
       this.displayedShops = shops;
       this.displayedLand = land;
       this.displayedCorridors = corridors;
+      this.displayedDoors = roomDoors;
       this.displayedPlacement = planned;
       if (activeOrder && planned) {
         const next = projectPlacement(game, activeOrder, planned);
-        this.renderShops(next.shops, landFor(next), next.corridors ?? emptyCells);
+        this.renderShops(next.shops, landFor(next), next.corridors ?? emptyCells, next.roomDoors);
       } else {
-        this.renderShops(shops, land, corridors);
+        this.renderShops(shops, land, corridors, roomDoors);
       }
     }
     this.grid.clear();
@@ -1092,13 +1104,18 @@ export class Tower extends Phaser.Scene {
     const destination = points[points.length - 1];
     const style = Math.floor(sequence / 3 + sequence % 3) % visitorAtlases.walk.frames.length;
     const visual = this.addVisitor(points[0], style);
-    const ticket = { visit, paid: false, actor: visual.actor };
+    const ticket: Visitor = { visit, paid: false, actor: visual.actor };
     this.visitors.set(sequence, ticket);
     this.walkVisitor(visual, style, points, () => {
+      if (!this.visitors.has(sequence)) return;
       this.poseVisitor(visual, style, 0);
+      if (!this.visitors.has(sequence)) return;
       const label = this.showActivity(destination, shop.kind);
+      ticket.label = label;
       this.time.delayedCall(activities[shop.kind].duration, () => {
+        if (!this.visitors.has(sequence)) return;
         this.removeLabel(label);
+        ticket.label = undefined;
         const current = useGame.getState();
         if (current.game.traffic > 0) {
           ticket.paid = true;

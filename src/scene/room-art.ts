@@ -1,8 +1,9 @@
 import type { Cell, Shop } from '../game/engine';
 import { box, front, glow, iso, line, polygon, side, top, type Graphics } from './scene-art';
-import { corridorSideIsOpen, corridorSides, doorway, floorCells, floorHeight, groupCounter, interiors, roomPoint, roomWallMode, roomWorld, tableOutline, wallLevels, wallPoint, type Footprint, type Wall } from './room-grid';
+import { corridorSideIsOpen, corridorSides, floorCells, floorHeight, groupCounter, interiors, roomPoint, roomWorld, tableOutline, wallLevels, type Footprint, type Wall } from './room-grid';
 import type { Material, MaterialLayer } from './room-materials';
 import type { FurnitureLayer } from './interior-sprites';
+import type { RoomEdge } from './room-edges';
 
 const palettes = [
   { floor: 0x704638, trim: 0x3e2730, wall: 0x854d38, light: 0xffc187, floorMap: 'ramenFloor', wallMap: 'ramenWall' },
@@ -334,42 +335,59 @@ export function drawRoomFloor(g: Graphics, room: Shop, rooms: Cell[]) {
   }
 }
 
-export function drawRoomWall(g: Graphics, room: Shop, axis: Wall, mode: Exclude<ReturnType<typeof roomWallMode>, 'open'>, layer: MaterialLayer) {
-  const p = palettes[room.kind];
-  const strip = (start: number, size: number, low: number, high: number, color: number) => {
-    face(g, room, axis, axis === 'x' ? start : 0, axis === 'y' ? start : 0, size, low, high, color);
+export function drawRoomWall(g: Graphics, edge: RoomEdge, layer: MaterialLayer) {
+  const { anchor, axis, front: cut, positive, negative, opening } = edge;
+  const neutral = { floor: 0x384a57, trim: 0x263645, wall: 0x495f6f, light: 0x8dd9cd, wallMap: 'corridorStone' } as const;
+  const inside = positive ? palettes[positive.kind] : neutral;
+  const outside = negative ? palettes[negative.kind] : neutral;
+  const height = cut || opening ? 0.42 : wallLevels;
+  const thickness = 0.10;
+  const point = (along: number, across: number, level: number) => axis === 'x'
+    ? roomPoint(anchor, along, across, level) : roomPoint(anchor, across, along, level);
+  const strip = (start: number, end: number, low: number, high: number, color: number) => {
+    polygon(g, [point(start, thickness, high), point(end, thickness, high),
+      point(end, thickness, low), point(start, thickness, low)], color);
   };
-  if (mode === 'door') {
-    strip(0, doorway.start, 0, 0.38, p.wall);
-    strip(doorway.end, floorCells - doorway.end, 0, 0.38, p.wall);
-    strip(doorway.start - 0.14, 0.14, 0.38, 0.83, p.light);
-    strip(doorway.end, 0.14, 0.38, 0.83, p.light);
-    strip(doorway.start, doorway.end - doorway.start, 0, 0.105, p.light);
-  } else if (mode === 'cut') {
-    strip(0, floorCells, 0, 0.32, p.wall);
-    strip(0, floorCells, 0.32, 0.39, p.light);
-  } else if (mode === 'full') {
-    strip(0, floorCells, 0, 1, p.wall);
-    strip(0, floorCells, 1, wallLevels, p.wall);
-    g = layer(g, p.wallMap, [
-      wallPoint(room, axis, 0, wallLevels),
-      wallPoint(room, axis, floorCells, wallLevels),
-      wallPoint(room, axis, 0, 0)
-    ], axis === 'x' ? 0.57 : 0.47);
-    strip(0, floorCells, 0, 0.25, p.trim);
-    strip(0, floorCells, 0.96, 1, warmRim[room.kind]);
-    strip(0, floorCells, wallLevels - 0.12, wallLevels, p.trim);
-    strip(0, floorCells, wallLevels - 0.23, wallLevels - 0.16, p.light);
-    for (let i = 0; i < floorCells; i++) {
-      strip(i, 0.045, 0.25, wallLevels - 0.24, p.trim);
-      strip(i + 0.18, 0.64, 0.57, 1.42, p.trim);
-      strip(i + 0.22, 0.56, 0.63, 1.36, p.floor);
-      if (i % 2 === 0) {
-        strip(i + 0.31, 0.37, 1.21, 1.27, p.light);
+  const segment = (start: number, end: number) => {
+    if (end <= start) return;
+    polygon(g, [point(start, -thickness, height), point(end, -thickness, height),
+      point(end, -thickness, 0), point(start, -thickness, 0)], outside.wall);
+    strip(start, end, 0, height, inside.wall);
+    if (!cut && !opening) {
+      g = layer(g, inside.wallMap, [point(start, thickness, height), point(end, thickness, height),
+        point(start, thickness, 0)], axis === 'x' ? 0.57 : 0.47);
+      strip(start, end, 0, 0.24, inside.trim);
+      for (let i = 0; i < floorCells; i++) {
+        strip(i + 0.18, i + 0.82, 0.58, 1.43, inside.trim);
+        strip(i + 0.22, i + 0.78, 0.64, 1.37, inside.floor);
+        if (i % 2 === 0) strip(i + 0.31, i + 0.68, 1.21, 1.27, inside.light);
       }
     }
+    const cap = positive ? inside.light : outside.light;
+    polygon(g, [point(start, -thickness, height), point(end, -thickness, height),
+      point(end, thickness, height), point(start, thickness, height)], cap, cut || opening ? 0.8 : 0.45);
+    polygon(g, [point(end, -thickness, height), point(end, thickness, height),
+      point(end, thickness, 0), point(end, -thickness, 0)], outside.trim);
+  };
+  if (opening) {
+    segment(0, opening.start);
+    segment(opening.end, floorCells);
+    line(g, point(opening.start, 0, 0.08), point(opening.end, 0, 0.08), inside.light, 0.8, 1.2);
+  } else {
+    segment(0, floorCells);
   }
   return g;
+}
+
+export function drawWallAnchors(g: Graphics, edge: RoomEdge) {
+  if (edge.front || edge.opening) return;
+  const color = 0x9bffe9;
+  for (let i = 0; i <= floorCells; i++) {
+    for (let level = 1; level <= wallLevels; level++) {
+      const point = edge.axis === 'x' ? roomPoint(edge.anchor, i, 0, level) : roomPoint(edge.anchor, 0, i, level);
+      g.fillStyle(color, 0.91).fillCircle(point.x, point.y, 0.9);
+    }
+  }
 }
 
 export function drawRoomInterior(g: Graphics, room: Shop, group: Shop[], layer: MaterialLayer, furniture: FurnitureLayer) {
@@ -390,7 +408,7 @@ export function drawRoomInterior(g: Graphics, room: Shop, group: Shop[], layer: 
   }
 }
 
-export function drawRoomAnchors(g: Graphics, room: Shop, group: Shop[], shops: Cell[]) {
+export function drawRoomAnchors(g: Graphics, room: Shop) {
   const color = 0x9bffe9;
   for (let i = 0; i <= floorCells; i++) {
     line(g, roomPoint(room, i, 0), roomPoint(room, i, floorCells), color, 0.38, 1);
@@ -400,20 +418,4 @@ export function drawRoomAnchors(g: Graphics, room: Shop, group: Shop[], shops: C
       g.fillStyle(color, 0.87).fillCircle(point.x, point.y, 0.9);
     }
   }
-  for (const axis of ['x', 'y'] as const) {
-    if (roomWallMode(room, axis, group, shops) !== 'full') {
-      continue;
-    }
-    for (let level = 1; level <= wallLevels; level++) {
-      line(g, wallPoint(room, axis, 0, level), wallPoint(room, axis, floorCells, level), color, 0.56, 1);
-    }
-    for (let i = 0; i <= floorCells; i++) {
-      line(g, wallPoint(room, axis, i, 0), wallPoint(room, axis, i, wallLevels), color, 0.39, 1);
-      for (let level = 1; level <= wallLevels; level++) {
-        const point = wallPoint(room, axis, i, level);
-        g.fillStyle(color, 0.91).fillCircle(point.x, point.y, 1);
-      }
-    }
-  }
 }
-

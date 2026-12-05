@@ -29,7 +29,7 @@ beforeEach(() => {
   });
 });
 
-test('revenue unlocks construction during a shift, keeping the entrance and visitor plan', () => {
+test('revenue unlocks construction during a shift, keeping the entrance and updating the visitor plan', () => {
   writeSave.mockResolvedValue(1);
   useGame.setState(({ game }) => ({ game: { ...game, cash: 115 } }));
   const { run, select, planPlacement, confirmPlacement, set } = useGame.getState();
@@ -45,7 +45,8 @@ test('revenue unlocks construction during a shift, keeping the entrance and visi
   expect(confirmPlacement()).toBeNull();
   planPlacement(lot);
   expect(confirmPlacement()).not.toBeNull();
-  expect(useGame.getState()).toMatchObject({ running: true, shift, reservedEntrance });
+  expect(useGame.getState()).toMatchObject({ running: true, shift: { entry: shift!.entry }, reservedEntrance });
+  expect(useGame.getState().shift?.visits.length).toBeGreaterThan(shift!.visits.length);
   expect(useGame.getState().game.cash).toBe(4);
   expect(useGame.getState().game.shops).toHaveLength(2);
 });

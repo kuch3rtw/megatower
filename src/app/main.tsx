@@ -5,7 +5,7 @@ import { canExpand, catalog, FLOOR_COST, gameOnFloor, groupRooms, landFor, quart
 import { sceneHeight, sceneWidth, type TowerFixture } from '../scene/scene-art';
 import { furnitureNames, roomFurniture, type Footprint } from '../scene/room-grid';
 import { Tower } from '../scene/scene';
-import { canPlace, developmentTools, load, placementSpec, projectPlacement, useGame } from '../game/store';
+import { canPlace, keepsPlacementConnected, developmentTools, load, placementSpec, projectPlacement, useGame } from '../game/store';
 import { previewShops, towerPreviewFloors, venues } from '../scene/venues';
 import './style.css';
 
@@ -160,7 +160,10 @@ function App() {
 
   const activeShop = placementSpec(game, order);
   const destination = order?.destination;
-  const placeable = order && destination && canPlace(game, order, destination, floor === 0 ? reservedEntrance : undefined);
+  const connected = !order || !destination || floor !== 0
+    || keepsPlacementConnected(game, order, destination, useGame.getState().shift?.entry);
+  const placeable = order && destination && connected
+    && canPlace(game, order, destination, floor === 0 ? reservedEntrance : undefined);
   const plannedRoomCount = order && (order.type === 'build' || order.type === 'move') && destination && placeable
     ? groupRooms(projectPlacement(game, order, destination).shops).find(rooms => rooms.some(room => sameCell(room, destination)))?.length
     : undefined;
@@ -278,7 +281,7 @@ function App() {
                     <div className="placement-actions">
                       <button type="button" onClick={cancelPlacement}>Отмена</button>
                       {destination && <button type="button" className="confirm-build" disabled={!placeable} onClick={applyPlacement}>
-                        {placeable ? confirmedLabel : 'Клетка недоступна'}
+                        {placeable ? confirmedLabel : connected ? 'Клетка недоступна' : 'Нужен проход от входа'}
                       </button>}
                     </div>
                   </>

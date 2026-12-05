@@ -12,17 +12,6 @@ const levelHeight = 13;
 export type Wall = 'x' | 'y';
 export type Footprint = readonly [column: number, row: number, width: number, depth: number];
 
-export function roomWallMode(room: Cell, axis: Wall, group: Cell[], neighbors: Cell[]) {
-  const neighbor = axis === 'x' ? { x: room.x, y: room.y - 1 } : { x: room.x - 1, y: room.y };
-  if (group.some(item => sameCell(item, neighbor))) {
-    return 'open';
-  }
-  if (neighbors.some(item => sameCell(item, neighbor))) {
-    return 'door';
-  }
-  return group.some(item => axis === 'x' ? item.y < room.y : item.x < room.x) ? 'cut' : 'full';
-}
-
 export const tableOutline = [
   [0.12, 0], [0.88, 0], [1, 0.16], [1, 0.84],
   [0.88, 1], [0.12, 1], [0, 0.84], [0, 0.16]
@@ -151,6 +140,11 @@ export function roomWorld(room: Cell, column: number, row: number, level = 0) {
 export function roomPoint(room: Cell, column: number, row: number, level = 0) {
   const { x, y, z } = roomWorld(room, column, row, level);
   return iso(x, y, z);
+}
+
+export function footprintCorners(room: Cell, [column, row, width, depth]: Footprint) {
+  return [roomPoint(room, column, row), roomPoint(room, column + width, row),
+    roomPoint(room, column + width, row + depth), roomPoint(room, column, row + depth)];
 }
 
 export function wallPoint(room: Cell, wall: Wall, along: number, level: number) {

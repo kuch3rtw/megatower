@@ -1,10 +1,20 @@
 import { expect, test } from 'vitest';
-import { canFitFurniture, corridorFurniture, floorCells, interiors, roomFurniture, roomPoint, roomWallMode, roomWorld, wallLevels, wallPoint, type Footprint } from './room-grid';
-import { iso } from './scene-art';
-import { interiorSpriteFit, interiorFrames, type Furniture } from './interior-sprites';
+import { canFitFurniture, corridorFurniture, floorCells, footprintCorners, interiors, placedFootprint, roomFurniture, roomPoint, roomWorld, wallLevels, wallPoint, type Footprint } from './room-grid';
+import { roomEdgeKey, roomEdges } from './room-edges';
+import { groundAt, iso } from './scene-art';
+import { interiorSpriteFit, interiorFrames, interiorSpritePlacement, type Furniture } from './interior-sprites';
 import { towerPreviewStructure } from './venues';
 
 const room = { x: 2, y: 3 };
+
+test('both floor axes use the same exact 2:1 projection', () => {
+  const origin = roomPoint(room, 0, 0);
+  for (const point of [roomPoint(room, 1, 0), roomPoint(room, 0, 1)]) {
+    expect(Math.abs(point.x - origin.x)).toBeCloseTo((point.y - origin.y) * 2, 9);
+    const world = groundAt({ x: point.x, y: point.y + roomWorld(room, 0, 0).z });
+    expect(world.x + world.y).toBeCloseTo(room.x + room.y - 1 + 1 / floorCells, 9);
+  }
+});
 
 test('only occupied upper cells add supports to empty lower cells', () => {
   const cell = { x: 4, y: 3 };
@@ -23,19 +33,20 @@ test('furniture can touch another footprint but cannot overlap it or leave the r
   expect(canFitFurniture([3, 0, 3, 2], [])).toBe(false);
 });
 
-test('an L-shaped venue opens shared walls and keeps doorways to a separate room', () => {
-  const corner = { x: 1, y: 1 };
-  const right = { x: 2, y: 1 };
-  const down = { x: 1, y: 2 };
-  const separate = { x: 2, y: 2 };
-  const group = [corner, right, down];
-  const rooms = [...group, separate];
-  expect(roomWallMode(right, 'y', group, rooms)).toBe('open');
-  expect(roomWallMode(down, 'x', group, rooms)).toBe('open');
-  expect(roomWallMode(separate, 'x', [separate], rooms)).toBe('door');
-  expect(roomWallMode(separate, 'y', [separate], rooms)).toBe('door');
-  expect(roomWallMode(corner, 'x', group, rooms)).toBe('full');
-  expect(roomWallMode(corner, 'y', group, rooms)).toBe('full');
+test('an L-shaped venue has open shared edges and a single closed partition with a different business', () => {
+  const corner = { x: 1, y: 1, kind: 0, level: 1 };
+  const right = { ...corner, x: 2 };
+  const down = { ...corner, y: 2 };
+  const separate = { ...corner, x: 2, y: 2, kind: 1 };
+  const shops = [corner, right, down, separate];
+  const edges = roomEdges({ shops });
+  expect(roomEdgeKey(right, separate)).toBe(roomEdgeKey(separate, right));
+  expect(edges.size).toBe(12);
+  expect(edges.get(roomEdgeKey(corner, right))?.open).toBe(true);
+  expect(edges.get(roomEdgeKey(corner, down))?.open).toBe(true);
+  expect(edges.get(roomEdgeKey(right, separate))).toMatchObject({ open: false, owner: separate, positive: separate, negative: right });
+  expect(edges.get(roomEdgeKey(right, separate))?.opening).toBeUndefined();
+  expect(roomEdges({ shops, roomDoors: [[right, separate]] }).get(roomEdgeKey(right, separate))?.opening).toBeDefined();
 });
 
 test.each([
@@ -83,6 +94,28 @@ test.each([
     const pointY = ((y - frame.crop[1]) / frame.crop[3] - originY) * height;
     expect(Math.abs((by * pointX - bx * pointY) / determinant)).toBeLessThanOrEqual(footprint[2] / 2 + 1e-9);
     expect(Math.abs((ax * pointY - ay * pointX) / determinant)).toBeLessThanOrEqual(footprint[3] / 2 + 1e-9);
+  }
+  const normal = interiorSpritePlacement(frame, room, footprint);
+  const turnedFootprint = placedFootprint(footprint, { column: 0, row: 0, rotated: true });
+  const turned = interiorSpritePlacement(frame, room, turnedFootprint, true);
+  expect(turned.width).toBeCloseTo(normal.width, 9);
+  expect(turned.height).toBeCloseTo(normal.height, 9);
+  expect(turned.ground[2]).toBeCloseTo(normal.ground[3], 9);
+  expect(turned.ground[3]).toBeCloseTo(normal.ground[2], 9);
+  expect(footprintCorners(room, turnedFootprint)).toEqual([
+    roomPoint(room, 0, 0), roomPoint(room, footprint[3], 0),
+    roomPoint(room, footprint[3], footprint[2]), roomPoint(room, 0, footprint[2])
+  ]);
+  for (const [index, foot] of turned.feet.entries()) {
+    expect(foot.x - turned.point.x).toBeCloseTo(normal.point.x - normal.feet[index].x, 9);
+    expect(foot.y - turned.point.y).toBeCloseTo(normal.feet[index].y - normal.point.y, 9);
+    const world = groundAt({ x: foot.x, y: foot.y + roomWorld(room, 0, 0).z });
+    const min = roomWorld(room, 0, 0);
+    const max = roomWorld(room, turnedFootprint[2], turnedFootprint[3]);
+    expect(world.x).toBeGreaterThanOrEqual(min.x - 1e-9);
+    expect(world.y).toBeGreaterThanOrEqual(min.y - 1e-9);
+    expect(world.x).toBeLessThanOrEqual(max.x + 1e-9);
+    expect(world.y).toBeLessThanOrEqual(max.y + 1e-9);
   }
 });
 

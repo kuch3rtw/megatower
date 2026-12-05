@@ -1,7 +1,18 @@
 import {expect,test} from 'vitest';
-import {initial,build,buildFloor,earn,moveShop,groupRooms,roomRoute,buildCorridor,expand,gameOnFloor,landFor,saveFloorLayout,CORRIDOR_COST,FLOOR_COST,LAND_COST} from './engine';
+import {initial,build,buildFloor,earn,moveShop,groupRooms,roomRoute,buildCorridor,expand,gameOnFloor,landFor,migrateRoomDoors,saveFloorLayout,CORRIDOR_COST,FLOOR_COST,LAND_COST} from './engine';
 test('construction costs credits and rejects occupied cells',()=>{const g=build(initial(),3,2,1);expect(g.cash).toBe(170);expect(build(g,3,2,0)).toBe(g);});
 test('service earns credits',()=>{const g=initial();expect(earn(g,g.shops[0]).cash).toBe(359);});
+
+test('legacy doors survive migration on their own floor and are removed when a room moves', () => {
+  const ground = build(initial(), 3, 2, 1);
+  const saved = { ...ground, wallVersion: undefined, upperFloors: [{ shops: [ground.shops[0]], corridors: [], land: landFor(ground) }] };
+  const migrated = migrateRoomDoors(saved);
+  expect(migrated.roomDoors).toEqual([[{ x: 2, y: 2 }, { x: 3, y: 2 }]]);
+  expect(gameOnFloor(migrated, 1).roomDoors).toEqual([]);
+  expect(migrateRoomDoors(migrated)).toBe(migrated);
+  const moved = moveShop(migrated, { x: 3, y: 2 }, { x: 2, y: 3 });
+  expect(moved.roomDoors).toEqual([]);
+});
 
 test('adding a floor spends shared cash and keeps its construction separate from the ground floor', () => {
   const original = initial();

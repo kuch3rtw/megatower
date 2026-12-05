@@ -4,7 +4,8 @@ import type { Graphics } from './scene-art';
 
 export const interiorAtlases = {
   tables: new URL('../assets/interiors/table-sprites.png', import.meta.url).href,
-  fixtures: new URL('../assets/interiors/interior-fixtures.png', import.meta.url).href
+  fixtures: new URL('../assets/interiors/interior-fixtures.png', import.meta.url).href,
+  displayCase: new URL('../assets/interiors/display-case-v2.png', import.meta.url).href
 };
 
 export type Furniture = FurnitureSprite;
@@ -51,10 +52,9 @@ export const interiorFrames: Record<Furniture, Frame> = {
     feet: [[61, 781], [257, 899], [460, 778], [258, 660]]
   },
   display: {
-    atlas: 'fixtures',
-    crop: [562, 557, 416, 410],
-    feet: [[572, 887], [697, 956], [967, 845], [842, 776]],
-    maxHeight: 24
+    atlas: 'displayCase',
+    crop: [376, 354, 786, 516],
+    feet: [[383, 691], [768, 864], [1154, 690], [769, 517]]
   },
   shelf: {
     atlas: 'fixtures',
@@ -101,5 +101,27 @@ export function interiorSpriteFit({ crop, feet, maxHeight }: Frame, footprint: F
     height: height * scale,
     groundWidth: (maxU - minU) * scale,
     groundDepth: (maxV - minV) * scale
+  };
+}
+
+export function interiorSpritePlacement(frame: Frame, room: Cell, footprint: Footprint, mirrored = false) {
+  const [column, row, width, depth] = footprint;
+  const centerColumn = column + width / 2;
+  const centerRow = row + depth / 2;
+  const point = roomPoint(room, centerColumn, centerRow);
+  const fit = interiorSpriteFit(frame, mirrored ? [column, row, depth, width] : footprint);
+  const originX = mirrored ? 1 - fit.originX : fit.originX;
+  const [groundWidth, groundDepth] = mirrored ? [fit.groundDepth, fit.groundWidth] : [fit.groundWidth, fit.groundDepth];
+  const [left, top, cropWidth, cropHeight] = frame.crop;
+  return {
+    ...fit, point, originX,
+    ground: [centerColumn - groundWidth / 2, centerRow - groundDepth / 2, groundWidth, groundDepth] as Footprint,
+    feet: frame.feet.map(([x, y]) => {
+      const localX = (x - left) / cropWidth;
+      return {
+        x: point.x + ((mirrored ? 1 - localX : localX) - originX) * fit.width,
+        y: point.y + ((y - top) / cropHeight - fit.originY) * fit.height
+      };
+    })
   };
 }

@@ -1,9 +1,37 @@
 import { describe, expect, it } from 'vitest';
 import { initial, sandboxGame } from '../game/engine';
-import { chooseVisit, projectCounterPlacement, projectFurniturePlacement, visitorPlan } from './visitor-routes';
+import { chooseVisit, preservesPublicAccess, sameVisitRoute, projectCounterPlacement, projectFurniturePlacement, visitorPlan } from './visitor-routes';
 import { roomFurniture } from './room-grid';
 
 describe('visitor routes', () => {
+  it('only crosses a partition between businesses when a doorway exists', () => {
+    const game = initial();
+    const ramen = game.shops[0];
+    const arcade = { x: 3, y: 2, kind: 1, level: 1 };
+    const shops = [ramen, arcade];
+    expect(new Set(visitorPlan({ shops })?.visits.map(visit => visit.shop.kind)).size).toBe(1);
+    expect(new Set(visitorPlan({ shops, roomDoors: [[ramen, arcade]] })?.visits.map(visit => visit.shop.kind))).toEqual(new Set([0, 1]));
+  });
+  it('requires a public route to a new business', () => {
+    const game = initial();
+    const ramen = game.shops[0];
+    const arcade = { x: 3, y: 2, kind: 1, level: 1 };
+    const next = { ...game, shops: [ramen, arcade] };
+    expect(preservesPublicAccess(game, next)).toBe(false);
+    expect(preservesPublicAccess(game, { ...next, roomDoors: [[ramen, arcade]] })).toBe(false);
+
+    const connected = { ...next, corridors: [{ x: 2, y: 3 }, { x: 3, y: 3 }] };
+    expect(preservesPublicAccess(game, connected)).toBe(true);
+    expect(preservesPublicAccess(connected, next)).toBe(false);
+  });
+
+  it('keeps an active itinerary only when its destination and every segment still match', () => {
+    const visit = visitorPlan(initial())!.visits[0];
+    expect(sameVisitRoute(visit, { ...visit, path: visit.path.map(point => ({ ...point })) })).toBe(true);
+    expect(sameVisitRoute(visit, { ...visit, path: visit.path.slice(1) })).toBe(false);
+    expect(sameVisitRoute(visit, { ...visit, shop: { ...visit.shop, kind: 1 } })).toBe(false);
+  });
+
   it('moves a single furnishing and rejects an occupied destination', () => {
     const game = sandboxGame();
     const plan = visitorPlan(game)!;

@@ -1,5 +1,6 @@
 import { groupRooms, sameCell, type Cell, type CounterPlacement, type Game, type Shop } from '../game/engine';
-import { canFitFurniture, corridorFurniture, counterFootprint, doorway, floorCells, groupCounter, placedFurniture, roomFurniture, type Footprint } from './room-grid';
+import { canFitFurniture, corridorFurniture, counterFootprint, floorCells, groupCounter, placedFurniture, roomFurniture, type Footprint } from './room-grid';
+import { roomEdgeKey, roomEdges } from './room-edges';
 
 const subdivisions = 2;
 const steps = floorCells * subdivisions;
@@ -10,7 +11,7 @@ export type Entry = { at: Cell; outside: Cell; direction: typeof fronts[number] 
 export type Visit = { id: string; shop: Shop; path: Cell[] };
 type Plan = { entry: Entry; visits: Visit[] };
 type FloorPlan = { obstacles: Footprint[]; stops: Cell[] };
-type Quarter = Pick<Game, 'shops' | 'corridors'>;
+type Quarter = Pick<Game, 'shops' | 'corridors' | 'roomDoors'>;
 
 function key(x: number, y: number) {
   return `${x}:${y}`;
@@ -46,13 +47,13 @@ function compactPath(path: Cell[]): Cell[] {
   });
 }
 
-export function visitorPlan(game: Quarter, currentEntry?: Entry): Plan | null {
+export function visitorPlan(game: Quarter, currentEntry?: Entry, publicOnly = false): Plan | null {
   if (!game.shops.length) {
     return null;
   }
   const groups = groupRooms(game.shops);
   const rooms = [...game.shops, ...(game.corridors ?? [])];
-  const occupiedCells = new Set(rooms.map(room => key(room.x, room.y)));
+  const edges = roomEdges(game);
   const nodes = new Map<string, Node>();
   const destinations: { shop: Shop; node: Node }[] = [];
 
@@ -96,7 +97,7 @@ export function visitorPlan(game: Quarter, currentEntry?: Entry): Plan | null {
       const [dx, dy] = direction;
       const along = dx ? localY : localX;
       if ((dx ? localX : localY) === steps - 1 && (along === 4 || along === 5)
-        && !occupiedCells.has(key(node.room.x + dx, node.room.y + dy))) {
+        && edges.get(roomEdgeKey(node.room, { x: node.room.x + dx, y: node.room.y + dy }))?.exterior) {
         const originPenalty = Math.abs(node.room.x - game.shops[0].x) + Math.abs(node.room.y - game.shops[0].y);
         const corridorPriority = node.group ? 0 : -20;
         entries.push({ node, direction, score: originPenalty * 10 + corridorPriority + (along === 5 ? 0 : 1) });
@@ -105,6 +106,7 @@ export function visitorPlan(game: Quarter, currentEntry?: Entry): Plan | null {
   }
   entries.sort((a, b) => a.score - b.score);
   let best: Plan | null = null;
+  let bestCoverage = 0;
   for (const { node, direction } of entries) {
     const [dx, dy] = direction;
     const inside = world(node);
@@ -121,9 +123,14 @@ export function visitorPlan(game: Quarter, currentEntry?: Entry): Plan | null {
         if (!next || routes.has(next)) {
           continue;
         }
-        if (next.room !== current.room && (!next.group || next.group !== current.group)) {
-          const along = dx ? current.y - current.room.y * steps : current.x - current.room.x * steps;
-          if (along < doorway.start * subdivisions || along >= doorway.end * subdivisions) {
+        if (next.room !== current.room) {
+          if (publicOnly && current.group && current.group !== next.group
+            && (current.group !== node.group || next.group)) {
+            continue;
+          }
+          const edge = edges.get(roomEdgeKey(current.room, next.room));
+          const along = ((dx ? current.y - current.room.y * steps : current.x - current.room.x * steps) + 0.5) / subdivisions;
+          if (!edge?.open && (!edge?.opening || along < edge.opening.start || along >= edge.opening.end)) {
             continue;
           }
         }
@@ -139,7 +146,9 @@ export function visitorPlan(game: Quarter, currentEntry?: Entry): Plan | null {
       }
       return { id: key(target.x, target.y), shop, path: compactPath([entry.outside, at, ...path.reverse()]) };
     });
-    if (!best || visits.length > best.visits.length) {
+    const coverage = groups.filter(group => visits.some(visit => group.includes(visit.shop))).length;
+    if (!best || coverage > bestCoverage || (coverage === bestCoverage && visits.length > best.visits.length)) {
+      bestCoverage = coverage;
       best = { entry, visits };
     }
     if (visits.length === destinations.length) {
@@ -147,6 +156,27 @@ export function visitorPlan(game: Quarter, currentEntry?: Entry): Plan | null {
     }
   }
   return best?.visits.length ? best : null;
+}
+
+export function campaignVisitorPlan(game: Quarter, entry?: Entry) {
+  return visitorPlan(game, entry, true) ?? visitorPlan(game, entry);
+}
+
+export function preservesPublicAccess(previous: Quarter, next: Quarter, entry?: Entry) {
+  const prior = visitorPlan(previous, entry, true);
+  const candidate = visitorPlan(next, entry, true);
+  if (!candidate) {
+    return false;
+  }
+  const groups = groupRooms(next.shops);
+  return groups.every(group => candidate.visits.some(visit => group.includes(visit.shop))
+    || group.every(shop => previous.shops.some(old => sameCell(old, shop) && old.kind === shop.kind)
+      && !prior?.visits.some(visit => sameCell(visit.shop, shop))));
+}
+
+export function sameVisitRoute(a: Visit, b: Visit) {
+  return a.id === b.id && sameCell(a.shop, b.shop) && a.shop.kind === b.shop.kind
+    && a.path.length === b.path.length && a.path.every((point, index) => sameCell(point, b.path[index]));
 }
 
 export function projectCounterPlacement<T extends Quarter>(game: T, current: Plan, target: Shop, placement: CounterPlacement): T | null {

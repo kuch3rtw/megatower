@@ -13,22 +13,24 @@ export type Shop = Cell & {
   furniture?: Record<string, CounterPlacement | null>;
   transferredFurniture?: Record<string, FurnitureTransfer>;
 };
-export type FloorLayout = { land: Cell[]; shops: Shop[]; corridors: Cell[] };
-export type Game = { cash: number; traffic: number; shops: Shop[]; served: number; day: number; done: string[]; land?: Cell[]; corridors?: Cell[]; upperFloors?: FloorLayout[] };
+export type RoomDoor = readonly [Cell, Cell];
+export type FloorLayout = { land: Cell[]; shops: Shop[]; corridors: Cell[]; roomDoors?: RoomDoor[] };
+export type Game = { cash: number; traffic: number; shops: Shop[]; served: number; day: number; done: string[];
+  land?: Cell[]; corridors?: Cell[]; upperFloors?: FloorLayout[]; roomDoors?: RoomDoor[]; wallVersion?: 1 };
 export const firstBlock: Cell[] = [{ x: 2, y: 2 }, { x: 3, y: 2 }, { x: 2, y: 3 }, { x: 3, y: 3 }];
 export const quarterLots = Array.from({ length: 25 }, (_, index) => ({ x: index % 5 + 1, y: Math.floor(index / 5) + 1 }));
 export const LAND_COST = 70;
 export const CORRIDOR_COST = 25;
 export const FLOOR_COST = 200;
 export const roomLimit = 3;
-export const initial = (): Game => ({ cash: 350, traffic: 0, shops: [{ x: 2, y: 2, kind: 0, level: 1 }], served: 0, day: 1, done: [] });
+export const initial = (): Game => ({ cash: 350, traffic: 0, shops: [{ x: 2, y: 2, kind: 0, level: 1 }], served: 0, day: 1, done: [], wallVersion: 1 });
 export const sameCell = (a: Cell, b: Cell) => a.x === b.x && a.y === b.y;
 export const adjacent = (a: Cell, b: Cell) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) === 1;
 export const landFor = (game: Game) => game.land ?? firstBlock;
 
 export function gameOnFloor(game: Game, floor: number): Game {
   const layout = game.upperFloors?.[floor - 1];
-  return layout ? { ...game, ...layout } : game;
+  return layout ? { ...game, ...layout, roomDoors: layout.roomDoors } : game;
 }
 
 export function saveFloorLayout(game: Game, floor: number, edited: Game): Game {
@@ -39,9 +41,9 @@ export function saveFloorLayout(game: Game, floor: number, edited: Game): Game {
     return game;
   }
   return {
-    ...edited, land: game.land, shops: game.shops, corridors: game.corridors,
+    ...edited, land: game.land, shops: game.shops, corridors: game.corridors, roomDoors: game.roomDoors,
     upperFloors: game.upperFloors.map((layout, index) => index === floor - 1
-      ? { land: landFor(edited), shops: edited.shops, corridors: edited.corridors ?? [] } : layout)
+      ? { land: landFor(edited), shops: edited.shops, corridors: edited.corridors ?? [], roomDoors: edited.roomDoors } : layout)
   };
 }
 
@@ -106,6 +108,20 @@ export function groupRooms(shops: Shop[]) {
   return groups;
 }
 
+export function migrateRoomDoors(game: Game): Game {
+  if (game.wallVersion === 1) {
+    return game;
+  }
+  function previousDoors(shops: Shop[]) {
+    const groups = groupRooms(shops);
+    return shops.flatMap((shop, index) => shops.slice(index + 1)
+      .filter(other => adjacent(shop, other) && !groups.some(group => group.includes(shop) && group.includes(other)))
+      .map(other => [{ x: shop.x, y: shop.y }, { x: other.x, y: other.y }] as const));
+  }
+  return { ...game, wallVersion: 1, roomDoors: previousDoors(game.shops),
+    upperFloors: game.upperFloors?.map(layout => ({ ...layout, roomDoors: previousDoors(layout.shops) })) };
+}
+
 export function roomRoute(rooms: Cell[], start: Cell, target: Cell): Cell[] {
   const queue = [[start]];
   const seen = new Set([start]);
@@ -167,7 +183,8 @@ export function moveShop(game: Game, from: Cell, to: Cell): Game {
     return game;
   }
   const shop = shopAt(game, from);
-  return { ...game, shops: game.shops.map(item => item === shop ? { ...item, x: to.x, y: to.y } : item) };
+  return { ...game, shops: game.shops.map(item => item === shop ? { ...item, x: to.x, y: to.y } : item),
+    roomDoors: game.roomDoors?.filter(edge => !edge.some(cell => sameCell(cell, from))) };
 }
 
 export function earn(g: Game, s: Shop): Game { return { ...g, cash: g.cash + catalog[s.kind].price * s.level, served: g.served + 1 }; }

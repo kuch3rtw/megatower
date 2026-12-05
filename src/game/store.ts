@@ -2,9 +2,9 @@ import { create } from 'zustand';
 import Dexie, { type Table } from 'dexie';
 import {
   build, buildCorridor, buildFloor, canBuild, canExpand, canMove, canOpenRoom, catalog, CORRIDOR_COST, expand,
-  gameOnFloor, initial, landFor, LAND_COST, moveShop, sameCell, sandboxGame, saveFloorLayout, shopAt, type Cell, type Game
+  gameOnFloor, initial, landFor, LAND_COST, migrateRoomDoors, moveShop, sameCell, sandboxGame, saveFloorLayout, shopAt, type Cell, type Game
 } from './engine';
-import { visitorPlan } from '../scene/visitor-routes';
+import { campaignVisitorPlan, preservesPublicAccess, visitorPlan, type Entry } from '../scene/visitor-routes';
 
 class SaveDB extends Dexie {
   saves!: Table<{ id: number; game: Game }, number>;
@@ -60,6 +60,10 @@ export function projectPlacement(game: Game, order: PlacementOrder, destination:
     case 'expand': return expand(game, destination);
     case 'corridor': return buildCorridor(game, destination);
   }
+}
+
+export function keepsPlacementConnected(game: Game, order: PlacementOrder, cell: Cell, entry?: Entry) {
+  return order.type === 'expand' || preservesPublicAccess(game, projectPlacement(game, order, cell), entry);
 }
 
 type GameStore = {
@@ -176,7 +180,7 @@ export const useGame = create<GameStore>((set, get) => {
       }
     },
     confirmPlacement: () => {
-      const { game, floor, order, ready, resetting, reservedEntrance } = get();
+      const { game, floor, order, ready, resetting, reservedEntrance, shift } = get();
       const viewed = gameOnFloor(game, floor);
       const destination = order?.destination;
       const spec = placementSpec(viewed, order);
@@ -185,11 +189,14 @@ export const useGame = create<GameStore>((set, get) => {
         return null;
       }
       const next = projectPlacement(viewed, order, destination);
-      if (next === viewed) {
+      if (next === viewed || (floor === 0 && order.type !== 'expand'
+        && !keepsPlacementConnected(viewed, order, destination, shift?.entry))) {
         return null;
       }
       const saved = saveFloorLayout(game, floor, next);
-      set({ game: saved, order: null });
+      const refreshed = floor === 0 && shift && order.type !== 'expand'
+        ? visitorPlan(saved, shift.entry, true) : shift;
+      set({ game: saved, shift: refreshed, order: null });
       save(saved);
       return { ...destination, color: spec.color };
     },
@@ -206,7 +213,7 @@ export const useGame = create<GameStore>((set, get) => {
       if (state.floor !== 0 || !state.game.traffic) {
         return;
       }
-      const shift = visitorPlan(state.game);
+      const shift = campaignVisitorPlan(state.game);
       if (shift) {
         const { x, y } = shift.entry.outside;
         set({ running: true, shift, order: null, reservedEntrance: { x: Math.round(x), y: Math.round(y) } });
@@ -241,9 +248,10 @@ export async function load() {
   try {
     const saved = await db.saves.get(1);
     if (saved) {
-      const land = landFor(saved.game);
-      const existing = saved.game.shops.filter(shop => !land.some(slot => sameCell(slot, shop)));
-      useGame.setState({ game: existing.length ? { ...saved.game, land: [...land, ...existing.map(({ x, y }) => ({ x, y }))] } : saved.game });
+      const game = migrateRoomDoors(saved.game);
+      const land = landFor(game);
+      const existing = game.shops.filter(shop => !land.some(slot => sameCell(slot, shop)));
+      useGame.setState({ game: existing.length ? { ...game, land: [...land, ...existing.map(({ x, y }) => ({ x, y }))] } : game });
     }
   } catch {
     useGame.setState({ error: 'Хранилище недоступно' });

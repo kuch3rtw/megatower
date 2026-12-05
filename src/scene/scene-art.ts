@@ -5,8 +5,8 @@ export type Point = { x: number; y: number };
 
 export const sceneWidth = 960;
 export const sceneHeight = 660;
-const tileWidth = 49;
-const tileHeight = 24;
+export const tileWidth = 49;
+export const tileHeight = tileWidth / 2;
 const originX = sceneWidth / 2;
 const originY = 119;
 
