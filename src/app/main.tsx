@@ -39,12 +39,28 @@ const menuTitles: Record<Menu, string> = {
   settings: 'Настройки'
 };
 
+function StartupScreen({ progress, savedGameReady }: { progress: number | null; savedGameReady: boolean }) {
+  const phase = !savedGameReady ? 'Читаем сохранение…'
+    : progress === 1 ? 'Подготавливаем сцену…' : 'Загружаем ресурсы…';
+  return (
+    <div className="startup-screen">
+      <div className="startup-panel">
+        <div className="startup-title">MEGATOWER <span>// 2099</span></div>
+        <p role="status">{phase} {progress !== null && progress < 1 && <span aria-hidden="true">{Math.floor(progress * 100)}%</span>}</p>
+        <progress aria-label="Загрузка игры" max={1} value={progress ?? undefined} />
+      </div>
+    </div>
+  );
+}
+
 function App() {
   const parent = useRef<HTMLDivElement>(null);
   const sceneLabels = useRef<HTMLDivElement>(null);
   const tower = useRef<Tower | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const previewMode = useRef(false);
+  const [loadingProgress, setLoadingProgress] = useState<number | null>(null);
+  const [firstFrame, setFirstFrame] = useState(false);
   const [preview, showPreview] = useState(false);
   const [towerFloor, setTowerFloor] = useState<number | null>(null);
   const [towerTool, setTowerTool] = useState<TowerFixture | 'remove' | null>(null);
@@ -108,11 +124,14 @@ function App() {
       return;
     }
 
+    let active = true;
     const scene = new Tower(previewMode, sceneLabels.current, shop => setOverlay({ type: 'venue', shop }), (valid, reason) => {
       setFurnitureValid(valid);
       setFurnitureBlocked(reason ?? '');
     }, (shop, id, name, footprint, image, flipped) => setOverlay({ type: 'furniture', shop, id, name, footprint, image, flipped }),
-    (valid, selected) => setWallChoice({ valid, selected }));
+    (valid, selected) => setWallChoice({ valid, selected }),
+    progress => { if (active) setLoadingProgress(progress); },
+    () => { if (active) setFirstFrame(true); });
     tower.current = scene;
     const phaser = new Phaser.Game({
       type: Phaser.AUTO,
@@ -127,6 +146,7 @@ function App() {
     });
 
     return () => {
+      active = false;
       tower.current = null;
       phaser.destroy(true);
     };
@@ -262,7 +282,9 @@ function App() {
     : running ? 'Приём посетителей' : floorCount > 1 ? `Этаж ${floor + 1}` : sandbox ? 'Тестовый квартал' : 'Подготовка';
 
   return (
-    <main className="shell">
+    <>
+    {!firstFrame && <StartupScreen progress={loadingProgress} savedGameReady={ready} />}
+    <main className="shell" aria-busy={!firstFrame} ref={node => { if (node) node.inert = !firstFrame; }}>
       <section className="stage" aria-label="Игровая площадка">
         <div className={activeShop ? 'scene is-building' : 'scene'} ref={parent} />
         <div className="scene-labels" ref={sceneLabels} aria-hidden="true" />
@@ -623,6 +645,7 @@ function App() {
         )}
       </dialog>
     </main>
+    </>
   );
 }
 

@@ -152,12 +152,20 @@ export class Tower extends Phaser.Scene {
     private readonly onInspect: (shop: Shop) => void,
     private readonly onFurnitureValidity: (valid: boolean, reason?: string) => void,
     private readonly onInspectFurniture: (shop: Shop, id: string, name: Furniture, footprint: Footprint, image: string, flipped: boolean) => void,
-    private readonly onWallSelection: (valid: boolean, selected: boolean) => void
+    private readonly onWallSelection: (valid: boolean, selected: boolean) => void,
+    private readonly onLoadingProgress: (progress: number) => void,
+    private readonly onFirstFrame: () => void
   ) {
     super('Tower');
   }
 
   preload() {
+    this.onLoadingProgress(0);
+    this.load.on(Phaser.Loader.Events.PROGRESS, this.onLoadingProgress);
+    this.load.once(Phaser.Loader.Events.COMPLETE, () => {
+      this.load.off(Phaser.Loader.Events.PROGRESS, this.onLoadingProgress);
+      this.onLoadingProgress(1);
+    });
     preloadRoomMaterials(this);
     for (const motion of visitorMotions) {
       this.load.image(`visitor-atlas-${motion}`, visitorAtlases[motion].url);
@@ -317,6 +325,9 @@ export class Tower extends Phaser.Scene {
     this.input.on('pointerupoutside', () => {
       this.pinchDistance = undefined;
       this.drag = undefined;
+    });
+    this.events.once(Phaser.Scenes.Events.POST_UPDATE, () => {
+      this.game.events.once(Phaser.Core.Events.POST_RENDER, this.onFirstFrame);
     });
   }
 
