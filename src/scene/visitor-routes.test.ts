@@ -1,3 +1,5 @@
+import { previewCorridors, previewShops } from './venues';
+import { campaignVisitorPlan } from './visitor-routes';
 import { describe, expect, it } from 'vitest';
 import { initial, sandboxGame } from '../game/engine';
 import { chooseVisit, preservesPublicAccess, sameVisitRoute, projectCounterPlacement, projectFurniturePlacement, visitorPlan } from './visitor-routes';
@@ -98,4 +100,11 @@ describe('visitor routes', () => {
     expect(kinds.size).toBe(3);
     expect(chooseVisit(visits, new Set(visits.map(visit => visit.id)), 3)).toBeUndefined();
   });
+});
+
+it('connects both art preview venues to one public entrance', () => {
+  const plan = campaignVisitorPlan({ shops: previewShops, corridors: previewCorridors })!;
+  expect(new Set(plan.visits.map(({ shop }) => shop.kind))).toEqual(new Set([0, 1]));
+  expect(previewCorridors.some(room => Math.abs(room.x - plan.entry.at.x) <= 0.5
+    && Math.abs(room.y - plan.entry.at.y) <= 0.5)).toBe(true);
 });

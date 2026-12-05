@@ -1,5 +1,5 @@
 import { groupRooms, type Cell, type Game, type Shop } from '../game/engine';
-import { doorway, type Wall } from './room-grid';
+import { doorway, wallLevels, type Wall } from './room-grid';
 
 export type RoomEdge = {
   anchor: Cell;
@@ -12,6 +12,10 @@ export type RoomEdge = {
   open: boolean;
   opening?: { start: number; end: number };
 };
+
+export function roomWallHeight(edge: Pick<RoomEdge, 'exterior' | 'front' | 'opening'>) {
+  return edge.exterior && !edge.front && !edge.opening ? wallLevels : 0.56;
+}
 
 export function roomEdgeKey(a: Cell, b: Cell) {
   const axis = a.x === b.x ? 'x' : 'y';

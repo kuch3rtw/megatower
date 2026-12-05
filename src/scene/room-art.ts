@@ -3,7 +3,7 @@ import { box, front, glow, iso, line, polygon, side, top, type Graphics } from '
 import { corridorSideIsOpen, corridorSides, floorCells, floorHeight, groupCounter, interiors, roomPoint, roomWorld, tableOutline, wallLevels, type Footprint, type Wall } from './room-grid';
 import type { Material, MaterialLayer } from './room-materials';
 import type { FurnitureLayer } from './interior-sprites';
-import type { RoomEdge } from './room-edges';
+import { roomWallHeight, type RoomEdge } from './room-edges';
 
 const palettes = [
   { floor: 0x704638, trim: 0x3e2730, wall: 0x854d38, light: 0xffc187, floorMap: 'ramenFloor', wallMap: 'ramenWall' },
@@ -336,43 +336,61 @@ export function drawRoomFloor(g: Graphics, room: Shop, rooms: Cell[]) {
 }
 
 export function drawRoomWall(g: Graphics, edge: RoomEdge, layer: MaterialLayer) {
-  const { anchor, axis, front: cut, positive, negative, opening } = edge;
+  const { anchor, axis, exterior, positive, negative, opening } = edge;
   const neutral = { floor: 0x384a57, trim: 0x263645, wall: 0x495f6f, light: 0x8dd9cd, wallMap: 'corridorStone' } as const;
-  const inside = positive ? palettes[positive.kind] : neutral;
-  const outside = negative ? palettes[negative.kind] : neutral;
-  const height = cut || opening ? 0.42 : wallLevels;
-  const thickness = 0.10;
+  const positiveKind = positive?.kind ?? (exterior ? negative?.kind : undefined);
+  const negativeKind = negative?.kind ?? (exterior ? positive?.kind : undefined);
+  const palette = (kind?: number) => kind === undefined ? neutral : palettes[kind];
+  const height = roomWallHeight(edge);
+  const thickness = 0.12;
   const point = (along: number, across: number, level: number) => axis === 'x'
     ? roomPoint(anchor, along, across, level) : roomPoint(anchor, across, along, level);
-  const strip = (start: number, end: number, low: number, high: number, color: number) => {
-    polygon(g, [point(start, thickness, high), point(end, thickness, high),
-      point(end, thickness, low), point(start, thickness, low)], color);
+  const drawFace = (start: number, end: number, across: number, kind?: number) => {
+    const p = palette(kind);
+    const strip = (from: number, to: number, low: number, high: number, color: number, alpha = 1) => {
+      const first = Math.max(start, from), last = Math.min(end, to);
+      if (first < last) polygon(g, [point(first, across, high), point(last, across, high),
+        point(last, across, low), point(first, across, low)], color, alpha);
+    };
+    strip(start, end, 0, height, p.wall);
+    if (height === wallLevels) {
+      g = layer(g, p.wallMap, [point(start, across, height), point(end, across, height),
+        point(start, across, 0)], axis === 'x' ? 0.64 : 0.53);
+    }
+    strip(start, end, 0, height * 0.19, p.trim);
+    strip(start, end, height * 0.80, height * 0.88, p.light, kind === 0 ? 0.62 : 0.72);
+    for (let i = 0; i < floorCells; i++) {
+      strip(i + 0.07, i + 0.93, height * 0.25, height * 0.73, p.trim);
+      strip(i + 0.12, i + 0.88, height * 0.30, height * 0.67, p.floor);
+      if (kind === 0) {
+        strip(i + 0.21, i + 0.79, height * 0.57, height * 0.61, p.light, 0.45);
+        strip(i + 0.32, i + 0.72, height * 0.37, height * 0.41, p.light, 0.24);
+      } else if (kind === 1) {
+        strip(i + 0.21, i + 0.37, height * 0.38, height * 0.59, p.light, 0.75);
+        strip(i + 0.43, i + 0.61, height * 0.45, height * 0.51, 0x86d3ff, 0.67);
+      } else {
+        strip(i + 0.22, i + 0.78, height * 0.42, height * 0.53, p.light, kind === 2 ? 0.72 : 0.40);
+        strip(i + 0.67, i + 0.75, height * 0.56, height * 0.63, p.light, 0.65);
+      }
+    }
   };
   const segment = (start: number, end: number) => {
     if (end <= start) return;
-    polygon(g, [point(start, -thickness, height), point(end, -thickness, height),
-      point(end, -thickness, 0), point(start, -thickness, 0)], outside.wall);
-    strip(start, end, 0, height, inside.wall);
-    if (!cut && !opening) {
-      g = layer(g, inside.wallMap, [point(start, thickness, height), point(end, thickness, height),
-        point(start, thickness, 0)], axis === 'x' ? 0.57 : 0.47);
-      strip(start, end, 0, 0.24, inside.trim);
-      for (let i = 0; i < floorCells; i++) {
-        strip(i + 0.18, i + 0.82, 0.58, 1.43, inside.trim);
-        strip(i + 0.22, i + 0.78, 0.64, 1.37, inside.floor);
-        if (i % 2 === 0) strip(i + 0.31, i + 0.68, 1.21, 1.27, inside.light);
-      }
-    }
-    const cap = positive ? inside.light : outside.light;
-    polygon(g, [point(start, -thickness, height), point(end, -thickness, height),
-      point(end, thickness, height), point(start, thickness, height)], cap, cut || opening ? 0.8 : 0.45);
+    drawFace(start, end, -thickness, negativeKind);
+    drawFace(start, end, thickness, positiveKind);
+    const cap = (from: number, to: number, kind?: number) => {
+      polygon(g, [point(start, from, height), point(end, from, height),
+        point(end, to, height), point(start, to, height)], palette(kind).light, 0.78);
+    };
+    cap(-thickness, 0, negativeKind);
+    cap(0, thickness, positiveKind);
     polygon(g, [point(end, -thickness, height), point(end, thickness, height),
-      point(end, thickness, 0), point(end, -thickness, 0)], outside.trim);
+      point(end, thickness, 0), point(end, -thickness, 0)], palette(positiveKind).trim);
   };
   if (opening) {
     segment(0, opening.start);
     segment(opening.end, floorCells);
-    line(g, point(opening.start, 0, 0.08), point(opening.end, 0, 0.08), inside.light, 0.8, 1.2);
+    line(g, point(opening.start, 0, 0.08), point(opening.end, 0, 0.08), palette(positiveKind ?? negativeKind).light, 0.8, 1.2);
   } else {
     segment(0, floorCells);
   }
@@ -380,7 +398,7 @@ export function drawRoomWall(g: Graphics, edge: RoomEdge, layer: MaterialLayer) 
 }
 
 export function drawWallAnchors(g: Graphics, edge: RoomEdge) {
-  if (edge.front || edge.opening) return;
+  if (roomWallHeight(edge) < wallLevels) return;
   const color = 0x9bffe9;
   for (let i = 0; i <= floorCells; i++) {
     for (let level = 1; level <= wallLevels; level++) {

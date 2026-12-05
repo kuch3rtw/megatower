@@ -1,5 +1,6 @@
 import { sameCell, type Cell, type CounterPlacement, type FurnitureTransfer, type Shop } from '../game/engine';
 import { ramenFurniture } from '../game/ramen-furniture';
+import { placeInteractionSlot, type InteractionSlot } from './interaction-slots';
 import { iso } from './scene-art';
 import type { Furniture } from './interior-sprites';
 
@@ -51,10 +52,23 @@ export function placedFootprint([, , width, depth]: Footprint, { column, row, ro
 
 export function placedFurniture(id: string, { name, base, baseStops, placement }: FurnitureTransfer) {
   const footprint = placedFootprint(base, placement);
-  const stops = baseStops.map(({ x, y }) => placement.rotated
-    ? { x: placement.column + y - base[1], y: placement.row + x - base[0] }
-    : { x: placement.column + x - base[0], y: placement.row + y - base[1] });
-  return { id, name, base, baseStops, placement, footprint, stops };
+  const slots = baseStops.map(({ x, y }, index) => {
+    const approach = { x: x - base[0], y: y - base[1] };
+    const clamp = (value: number, size: number) => Math.min(size - 0.25, Math.max(0.25, value));
+    const anchor = { x: clamp(approach.x, base[2]), y: clamp(approach.y, base[3]) };
+    const facing = { x: Math.sign(anchor.x - approach.x), y: Math.sign(anchor.y - approach.y) };
+    if (name === 'booth') {
+      anchor.x += facing.x * 0.4;
+      anchor.y += facing.y * 0.4;
+    }
+    const seated = name === 'booth' || name === 'communal';
+    const action = seated ? 'eat' : name === 'display' || name === 'shelf' ? 'browse' : 'play';
+    return placeInteractionSlot({
+      id: `${id}:visitor:${index}`, role: 'visitor', approach,
+      anchor: seated ? anchor : approach, facing, pose: seated ? 'seated' : 'standing', action
+    }, base, placement);
+  });
+  return { id, name, base, baseStops, placement, footprint, slots, stops: slots.map(slot => slot.approach) };
 }
 
 function roomFurnitureDefaults(shop: Pick<Shop, 'kind' | 'furniture'>, rank: number) {
@@ -85,6 +99,21 @@ export function roomFurniture(shop: Pick<Shop, 'kind' | 'furniture' | 'transferr
 export function counterFootprint({ column, row, rotated }: CounterPlacement): Footprint {
   const [width, depth] = ramenFurniture.counter.size;
   return [column, row, rotated ? depth : width, rotated ? width : depth];
+}
+
+export function counterSlots(placement: CounterPlacement) {
+  const base = counterFootprint({ column: 0, row: 0, rotated: false });
+  const [, , width] = base;
+  const visitors: InteractionSlot[] = [0.25, 1.75, 2.75].map((y, index) => ({
+    id: `counter:visitor:${index}`, role: 'visitor', approach: { x: width + 0.25, y },
+    anchor: { x: width + 0.25, y }, facing: { x: -1, y: 0 }, pose: 'standing', action: 'eat'
+  }));
+  const approach = { x: width + 0.25, y: 0.75 };
+  const worker: InteractionSlot = {
+    id: 'counter:worker:0', role: 'worker', approach, anchor: { x: width - 0.25, y: 0.75 },
+    facing: { x: 1, y: 0 }, pose: 'standing', action: 'serve'
+  };
+  return [...visitors, worker].map(slot => placeInteractionSlot(slot, base, placement));
 }
 
 export function groupCounter(group: Shop[]) {

@@ -46,6 +46,9 @@ export const previewShops: Shop[] = [
   { x: 3, y: 3, kind: 1, level: 1 }
 ];
 
+export const previewCorridors: Cell[] = [{ x: 4, y: 2 }, { x: 4, y: 3 }];
+export const previewLand: Cell[] = [...previewShops, ...previewCorridors];
+
 export const venues = [
   {
     key: 'ramen-cutaway',

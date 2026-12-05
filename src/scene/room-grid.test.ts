@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { canFitFurniture, corridorFurniture, floorCells, footprintCorners, interiors, placedFootprint, roomFurniture, roomPoint, roomWorld, wallLevels, wallPoint, type Footprint } from './room-grid';
-import { roomEdgeKey, roomEdges } from './room-edges';
+import { roomEdgeKey, roomEdges, roomWallHeight } from './room-edges';
 import { groundAt, iso } from './scene-art';
 import { interiorSpriteFit, interiorFrames, interiorSpritePlacement, type Furniture } from './interior-sprites';
 import { towerPreviewStructure } from './venues';
@@ -144,4 +144,16 @@ test('furniture footprints begin and end at floor nodes inside their room', () =
     expect(w).toBeGreaterThan(0);
     expect(d).toBeGreaterThan(0);
   }
+});
+
+test('only exterior rear walls retain the full height', () => {
+  const ramen = { x: 2, y: 2, kind: 0, level: 1 };
+  const arcade = { x: 3, y: 2, kind: 1, level: 1 };
+  const edges = roomEdges({ shops: [ramen, arcade] });
+  const partition = edges.get(roomEdgeKey(ramen, arcade))!;
+  const back = edges.get(roomEdgeKey(ramen, { x: 1, y: 2 }))!;
+  const frontage = edges.get(roomEdgeKey(ramen, { x: 2, y: 3 }))!;
+  expect(roomWallHeight(partition)).toBe(roomWallHeight(frontage));
+  expect(roomWallHeight(back)).toBeGreaterThan(roomWallHeight(partition));
+  expect(partition.open).toBe(false);
 });

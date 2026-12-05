@@ -113,15 +113,16 @@ export function interiorSpritePlacement(frame: Frame, room: Cell, footprint: Foo
   const originX = mirrored ? 1 - fit.originX : fit.originX;
   const [groundWidth, groundDepth] = mirrored ? [fit.groundDepth, fit.groundWidth] : [fit.groundWidth, fit.groundDepth];
   const [left, top, cropWidth, cropHeight] = frame.crop;
+  const projectPixel = ([x, y]: Pixel) => {
+    const localX = (x - left) / cropWidth;
+    return {
+      x: point.x + ((mirrored ? 1 - localX : localX) - originX) * fit.width,
+      y: point.y + ((y - top) / cropHeight - fit.originY) * fit.height
+    };
+  };
   return {
-    ...fit, point, originX,
+    ...fit, point, originX, projectPixel,
     ground: [centerColumn - groundWidth / 2, centerRow - groundDepth / 2, groundWidth, groundDepth] as Footprint,
-    feet: frame.feet.map(([x, y]) => {
-      const localX = (x - left) / cropWidth;
-      return {
-        x: point.x + ((mirrored ? 1 - localX : localX) - originX) * fit.width,
-        y: point.y + ((y - top) / cropHeight - fit.originY) * fit.height
-      };
-    })
+    feet: frame.feet.map(projectPixel)
   };
 }
