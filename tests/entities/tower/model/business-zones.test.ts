@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { build, businessExpansion, expand, groupRooms, initial } from '../../../../src/entities/tower/model/engine';
+import { build, expand, groupRooms, initial } from '../../../../src/entities/tower/model/engine';
+import { businessExpansion } from '../../../../src/entities/tower/model/constants';
 import { projectWallEdit } from '../../../../src/entities/tower/model/architecture';
 import { roomEdgeKey, roomEdges } from '../../../../src/entities/tower/model/room-edges';
 import { campaignVisitorPlan, preservesPublicAccess } from '../../../../src/entities/tower/model/visitor-routes';

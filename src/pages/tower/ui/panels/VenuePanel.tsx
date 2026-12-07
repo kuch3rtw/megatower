@@ -6,9 +6,8 @@ import {
 } from '../../../../entities/tower';
 import { venues } from '../scene/venues';
 import { shopColors } from '../appearance';
+import type { VenueView } from '../types';
 import styles from '../tower.module.less';
-
-export type VenueView = 'room' | 'catalog' | 'upgrade';
 
 type Props = {
   inspected: Shop;

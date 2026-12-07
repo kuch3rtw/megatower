@@ -1,59 +1,60 @@
 export { projectWallEdit } from './model/architecture';
 export {
   CORRIDOR_COST,
-  type Cell,
-  type CounterPlacement,
   FLOOR_COST,
-  type Footprint,
-  type FurnitureSprite,
   GENERATOR_COST,
-  type Game,
-  type Generator,
   LAND_COST,
-  type RoomDoor,
-  type RoomStyle,
-  type Shop,
-  type WallOverrides,
-  type WallTool,
+  businessExpansion,
+  catalog,
+  demoBooth,
+  firstBlock,
+  roomLimit,
+  serviceRoomNames
+} from './model/constants';
+export type {
+  Cell,
+  CounterPlacement,
+  FloorGrid,
+  Footprint,
+  FurnitureSprite,
+  Game,
+  Generator,
+  RoomDoor,
+  RoomStyle,
+  Shop,
+  WallOverrides,
+  WallTool
+} from './model/types';
+export {
   build,
   buildCorridor,
   buildFloor,
-  businessExpansion,
   businessLevel,
   businessUpgradeCost,
   canBuild,
   canExpand,
   canMove,
   canOpenRoom,
-  catalog,
-  demoBooth,
-  earn,
   expand,
   expansionLots,
-  firstBlock,
   gameOnFloor,
   generatorCapacity,
   generatorSite,
-  gridFor,
   groupRooms,
   improveGenerator,
   initial,
-  landFor,
   migrateBusinessZones,
   migrateFloorGrids,
   migrateRoomDoors,
   moveShop,
   resizeFloorGrid,
-  roomLimit,
-  sameCell,
   sandboxGame,
   saveFloorLayout,
-  servicePayment,
-  serviceRoomNames,
-  shopAt,
   styleBusiness,
   upgradeBusiness
 } from './model/engine';
+export { earn, servicePayment } from './model/economy';
+export { gridFor, landFor, sameCell, shopAt } from './model/grid';
 export {
   projectFurniturePurchase,
   projectFurnitureSale,
@@ -73,28 +74,21 @@ export {
   roomEdges,
   roomWallHeight
 } from './model/room-edges';
+export type { Wall } from './model/types';
+export { corridorSides, doorway, floorCells, floorHeight, furnitureNames, interiors, wallLevels } from './model/room-grid-config';
 export {
-  type Wall,
   canFitFurniture,
   corridorFurniture,
   corridorSideIsOpen,
-  corridorSides,
   counterSlots,
-  doorway,
-  floorCells,
-  floorHeight,
   furnitureId,
-  furnitureNames,
   groupCounter,
-  interiors,
   placedFootprint,
   roomFurniture,
-  roomWorld,
-  wallLevels
+  roomWorld
 } from './model/room-grid';
+export type { Entry, Visit } from './model/visitor-route-types';
 export {
-  type Entry,
-  type Visit,
   campaignVisitorPlan,
   chooseVisit,
   preservesPublicAccess,

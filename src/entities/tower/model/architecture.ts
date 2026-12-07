@@ -1,4 +1,4 @@
-import type { Game, WallTool } from './engine';
+import type { Game, WallTool } from './types';
 import { roomEdges } from './room-edges';
 import { campaignVisitorPlan, hasClearOpening, preservesPublicAccess, visitorPlan } from './visitor-routes';
 

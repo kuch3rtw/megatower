@@ -1,4 +1,6 @@
-import { businessLevel, groupRooms, sameCell, type Cell, type CounterPlacement, type Game, type Shop } from './engine';
+import { businessLevel, groupRooms } from './engine';
+import { sameCell } from './grid';
+import type { Cell, CounterPlacement, Game, Shop } from './types';
 import { canFitFurniture, groupCounter, placedFurniture, roomFurniture } from './room-grid';
 import { roomEdges } from './room-edges';
 import { campaignVisitorPlan, furnitureApproachId, hasClearOpening, preservesPublicAccess } from './visitor-routes';

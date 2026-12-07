@@ -1,24 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   generatorCapacity,
-  improveGenerator,
-  upgradeBusiness,
-  styleBusiness,
   catalog,
   serviceRoomNames,
   gridFor,
-  resizeFloorGrid,
   gameOnFloor,
   groupRooms,
   roomLimit,
   sameCell,
   type FurnitureSprite,
   type Shop,
-  type RoomStyle,
   type WallTool,
   furnitureNames,
-  type Footprint,
-  projectFurnitureSale,
   resaleValue
 } from '../../../entities/tower';
 import type { TowerFixture } from './scene/scene-art';
@@ -31,39 +24,11 @@ import { shopColors, wallTools } from './appearance';
 import { BuildPanel } from './panels/BuildPanel';
 import { TrafficPanel } from './panels/TrafficPanel';
 import { VenueList } from './panels/VenueList';
-import { VenuePanel, type VenueView } from './panels/VenuePanel';
+import { VenuePanel } from './panels/VenuePanel';
+import { menus, menuTitles } from './menu-config';
+import { StartupScreen } from './StartupScreen';
+import type { Menu, Overlay, VenueView } from './types';
 import styles from './tower.module.less';
-
-type Overlay = { type: 'venue'; shop: Shop }
-  | { type: 'furniture'; shop: Shop; id: string; name: FurnitureSprite; footprint: Footprint; image: string; flipped: boolean }
-  | { type: 'reset' };
-const menus = [
-  { id: 'build', label: 'Строить', icon: '▧' },
-  { id: 'traffic', label: 'Отчёт', icon: '↯' },
-  { id: 'venues', label: 'Заведения', icon: '▤' },
-  { id: 'settings', label: 'Меню', icon: '☰' }
-] as const;
-type Menu = typeof menus[number]['id'] | 'settings';
-const menuTitles: Record<Menu, string> = {
-  build: 'Строительство',
-  traffic: 'Внешний трафик',
-  venues: 'Заведения',
-  settings: 'Настройки'
-};
-
-function StartupScreen({ progress, savedGameReady }: { progress: number | null; savedGameReady: boolean }) {
-  const phase = !savedGameReady ? 'Читаем сохранение…'
-    : progress === 1 ? 'Подготавливаем сцену…' : 'Загружаем ресурсы…';
-  return (
-    <div id="startup-screen">
-      <div className="startup-panel">
-        <div className="startup-title">MEGATOWER <span>// 2099</span></div>
-        <p role="status">{phase} {progress !== null && progress < 1 && <span aria-hidden="true">{Math.floor(progress * 100)}%</span>}</p>
-        <progress aria-label="Загрузка игры" max={1} value={progress ?? undefined} />
-      </div>
-    </div>
-  );
-}
 
 export function TowerPage() {
   const parent = useRef<HTMLDivElement>(null);
@@ -96,9 +61,10 @@ export function TowerPage() {
   const [gridError, setGridError] = useState('');
   const [menu, setMenu] = useState<Menu | null>(null);
   const {
-    game: savedGame, floor, order, running, reservedEntrance, ready, resetting, sandbox, error, setViewedFloorGame: set,
+    game: savedGame, floor, order, running, reservedEntrance, ready, resetting, sandbox, error, shift,
     selectFloor, addFloor, select, selectDevelopment, setSandbox,
-    startMove, confirmPlacement, cancelPlacement, run, reset
+    startMove, confirmPlacement, cancelPlacement, run, reset, developGenerator, resizeViewedFloor,
+    changeVenueStyle, upgradeVenue, sellFurniture, completeActivity, advanceDay
   } = useGame();
   const game = gameOnFloor(savedGame, floor);
   const grid = gridFor(game);
@@ -208,17 +174,13 @@ export function TowerPage() {
   }
 
   function chooseGenerator() {
-    const state = useGame.getState();
-    if (state.floor !== 0 || state.running || state.resetting || !state.ready || previewMode.current) return;
-    if (!state.game.generator) {
-      selectDevelopment('generator');
+    if (previewMode.current) return;
+    const development = developGenerator();
+    if (development?.type === 'placement') {
       setMenu(null);
-      return;
+    } else if (development?.type === 'upgraded') {
+      tower.current?.animateConstruction([development.cell], 0xf6c776, 950);
     }
-    const next = improveGenerator(state.game);
-    if (next === state.game || !next.generator) return;
-    state.setViewedFloorGame(next);
-    tower.current?.animateConstruction([next.generator], 0xf6c776, 950);
   }
 
   function buildNextFloor() {
@@ -261,7 +223,7 @@ export function TowerPage() {
   const activeShop = placementSpec(game, order);
   const destination = order?.destination;
   const connected = !order || !destination || floor !== 0
-    || keepsPlacementConnected(game, order, destination, useGame.getState().shift?.entry);
+    || keepsPlacementConnected(game, order, destination, shift?.entry);
   const placeable = order && destination && connected
     && canPlace(game, order, destination, floor === 0 ? reservedEntrance : undefined);
   const plannedBusiness = order && (order.type === 'build' || order.type === 'move') && destination && placeable
@@ -296,12 +258,8 @@ export function TowerPage() {
     }
   }
 
-  function sellFurniture(room: Shop, id: string) {
-    const state = useGame.getState();
-    if (!state.ready || state.resetting || (state.running && state.floor === 0) || previewMode.current) return;
-    const next = projectFurnitureSale(gameOnFloor(state.game, state.floor), room, id);
-    if (next) {
-      state.setViewedFloorGame(next);
+  function sellInspectedFurniture(room: Shop, id: string) {
+    if (!previewMode.current && sellFurniture(room, id)) {
       tower.current?.animateConstruction([room], 0xffbd88, 440);
       setOverlay(null);
     }
@@ -314,21 +272,12 @@ export function TowerPage() {
   const roomSheet = Boolean(inspected && !preview);
   const selectedFurniture = overlay?.type === 'furniture' ? overlay : null;
 
-  function changeVenueStyle(shop: Shop, style: RoomStyle) {
-    const state = useGame.getState();
-    if (!state.ready || state.resetting || previewMode.current) return;
-    state.setViewedFloorGame(styleBusiness(gameOnFloor(state.game, state.floor), shop, style));
-  }
-
   function applyBusinessUpgrade(room: Shop) {
-    const state = useGame.getState();
-    if (!state.ready || state.resetting || previewMode.current) return;
-    const viewed = gameOnFloor(state.game, state.floor);
-    const upgraded = upgradeBusiness(viewed, room);
-    if (!upgraded) return;
-    state.setViewedFloorGame(upgraded);
-    const updatedRooms = upgraded.shops.filter((shop, index) => shop !== viewed.shops[index]);
-    tower.current?.animateConstruction(updatedRooms, catalog[room.kind].color, 1200);
+    if (previewMode.current) return;
+    const updatedRooms = upgradeVenue(room);
+    if (updatedRooms) {
+      tower.current?.animateConstruction(updatedRooms, catalog[room.kind].color, 1200);
+    }
   }
 
   const saleRoom = selectedFurniture && game.shops.find(room => sameCell(room, selectedFurniture.shop));
@@ -462,8 +411,8 @@ export function TowerPage() {
 
           <TrafficPanel hidden={menu !== 'traffic'} game={game} controlsDisabled={controlsDisabled} running={running}
             onOpen={() => { run(true); setMenu(null); }}
-            onActivity={(name, traffic) => set({ ...game, traffic: game.traffic + traffic, done: [...game.done, name] })}
-            onNextDay={() => set({ ...game, day: game.day + 1, done: [] })} />
+            onActivity={completeActivity}
+            onNextDay={advanceDay} />
 
           <VenueList hidden={menu !== 'venues'} shops={floorPreview?.shops ?? (preview ? previewShops : game.shops)}
             preview={preview} onOpen={inspectVenue} />
@@ -477,10 +426,7 @@ export function TowerPage() {
             {!preview && <form className={styles['floor-grid-form']} key={`${floor}:${grid.width}:${grid.height}`} onSubmit={event => {
               event.preventDefault();
               const data = new FormData(event.currentTarget);
-              const edited = resizeFloorGrid(game, { width: Number(data.get('width')), height: Number(data.get('height')) });
-              if (edited) {
-                cancelPlacement();
-                set(edited);
+              if (resizeViewedFloor({ width: Number(data.get('width')), height: Number(data.get('height')) })) {
                 setGridError('');
                 setMenu(null);
               } else {
@@ -528,7 +474,7 @@ export function TowerPage() {
           sheetHeight={sheetHeight} setSheetHeight={setSheetHeight} thumbnail={name => tower.current?.itemThumbnail(name)}
           onClose={() => setOverlay(null)}
           onExpand={kind => { select(kind); setOverlay(null); }}
-          onStyleChange={changeVenueStyle}
+          onStyleChange={(room, style) => { if (!previewMode.current) changeVenueStyle(room, style); }}
           onBuy={(shop, name, price) => { previousCatalog.current = shop; buyFurniture(shop, name, price); }}
           onUpgrade={applyBusinessUpgrade}
           onMoveFurniture={startFurnitureEdit}
@@ -551,7 +497,7 @@ export function TowerPage() {
               <button type="button" className={styles['dialog-primary']} disabled={layoutEditingDisabled}
                 onClick={() => startFurnitureEdit(selectedFurniture.shop, selectedFurniture.id, furnitureNames[selectedFurniture.name])}>Переставить</button>
               {selectedFurniture.id !== 'counter' && <button type="button" className={styles['dialog-neutral']} disabled={layoutEditingDisabled}
-                onClick={() => { if (window.confirm(`Продать предмет за ${refund} CR?`)) sellFurniture(selectedFurniture.shop, selectedFurniture.id); }}>
+                onClick={() => { if (window.confirm(`Продать предмет за ${refund} CR?`)) sellInspectedFurniture(selectedFurniture.shop, selectedFurniture.id); }}>
                 {refund ? `Продать за ${refund} CR` : 'Убрать'}
               </button>}
             </div>}

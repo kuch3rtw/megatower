@@ -1,18 +1,11 @@
 import {
   build, buildCorridor, canBuild, canExpand, canMove, canOpenRoom, catalog, CORRIDOR_COST, expand,
-  GENERATOR_COST, improveGenerator, LAND_COST, moveShop, preservesPublicAccess, sameCell, shopAt,
+  improveGenerator, LAND_COST, moveShop, preservesPublicAccess, sameCell, shopAt,
   type Cell, type Entry, type Game
 } from '../../../entities/tower';
 
-export const developmentTools = {
-  generator: { name: 'Генераторная', cost: GENERATOR_COST, color: 0xf6c776 },
-  corridor: { name: 'Коридор', cost: CORRIDOR_COST, color: 0x7ef1ca },
-  expand: { name: 'Участок', cost: LAND_COST, color: 0xf3cb85 }
-};
-export type DevelopmentTool = keyof typeof developmentTools;
-export type PlacementOrder = ({ type: 'build'; kind: number } | { type: 'move'; from: Cell } | { type: DevelopmentTool }) & {
-  destination: Cell | null;
-};
+import { developmentTools } from './constants';
+import type { PlacementOrder } from './types';
 
 function placementKind(game: Game, order: PlacementOrder | null) {
   if (!order) {

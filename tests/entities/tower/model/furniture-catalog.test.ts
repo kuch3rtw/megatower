@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest';
-import { build, initial, sandboxGame, servicePayment, upgradeBusiness, type Game } from '../../../../src/entities/tower/model/engine';
+import { build, initial, sandboxGame, upgradeBusiness } from '../../../../src/entities/tower/model/engine';
+import { servicePayment } from '../../../../src/entities/tower/model/economy';
+import type { Game } from '../../../../src/entities/tower/model/types';
 import { furnitureOffers } from '../../../../src/entities/tower/model/furniture-products';
 import { projectFurniturePurchase, projectFurnitureSale } from '../../../../src/entities/tower/model/furniture-catalog';
 import { roomFurniture } from '../../../../src/entities/tower/model/room-grid';

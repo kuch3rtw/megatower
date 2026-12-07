@@ -2,7 +2,7 @@ import {
   businessExpansion, catalog, expansionLots, FLOOR_COST, GENERATOR_COST, generatorSite, gridFor, groupRooms,
   landFor, type Game, type WallTool
 } from '../../../../entities/tower';
-import { developmentTools } from '../../model/placement';
+import { developmentTools } from '../../model/constants';
 import { shopColors, wallTools } from '../appearance';
 import styles from '../tower.module.less';
 

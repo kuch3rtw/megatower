@@ -150,3 +150,79 @@ test('confirming a furniture purchase charges the session and persists the resul
   expect(writeSave).toHaveBeenCalledOnce();
   expect(writeSave).toHaveBeenCalledWith({ id: 1, game: updated });
 });
+
+test('traffic is awarded once per activity per day using the latest session state', () => {
+  writeSave.mockResolvedValue(1);
+  const { completeActivity, advanceDay } = useGame.getState();
+  completeActivity('Тренировка');
+  completeActivity('Тренировка');
+  completeActivity('Прогулка');
+
+  expect(useGame.getState().game).toMatchObject({ day: 3, traffic: 44, done: ['Тренировка', 'Прогулка'] });
+  expect(writeSave).toHaveBeenCalledTimes(2);
+
+  advanceDay();
+  completeActivity('Тренировка');
+  expect(useGame.getState().game).toMatchObject({ day: 4, traffic: 64, done: ['Тренировка'] });
+  expect(writeSave).toHaveBeenCalledTimes(4);
+});
+
+test('generator development prepares placement or saves a paid upgrade according to the current generator', () => {
+  writeSave.mockResolvedValue(1);
+  useGame.setState({ game: { ...initial(), cash: 200 } });
+  const { developGenerator, planPlacement, confirmPlacement } = useGame.getState();
+  const cell = { x: 2, y: 3 };
+
+  expect(developGenerator()).toEqual({ type: 'placement' });
+  expect(useGame.getState().order).toMatchObject({ type: 'generator' });
+  expect(writeSave).not.toHaveBeenCalled();
+
+  planPlacement(cell);
+  expect(confirmPlacement()).not.toBeNull();
+  expect(developGenerator()).toEqual({ type: 'upgraded', cell: { ...cell, level: 2 } });
+  expect(useGame.getState().game).toMatchObject({ generator: { ...cell, level: 2 }, cash: 40 });
+  expect(developGenerator()).toBeNull();
+  expect(writeSave).toHaveBeenCalledTimes(2);
+});
+
+test('resizing the viewed floor clears pending construction only after a valid resize', () => {
+  writeSave.mockResolvedValue(1);
+  const { game } = useGame.getState();
+  const floor = { land: [{ x: 3, y: 3 }], corridors: [], shops: [] };
+  useGame.setState({ game: { ...game, upperFloors: [floor] }, floor: 1 });
+  const { select, resizeViewedFloor } = useGame.getState();
+  select(0);
+
+  expect(resizeViewedFloor({ width: 2, height: 2 })).toBe(false);
+  expect(useGame.getState().order).toMatchObject({ type: 'build', kind: 0 });
+  expect(writeSave).not.toHaveBeenCalled();
+
+  expect(resizeViewedFloor({ width: 7, height: 6 })).toBe(true);
+  const updated = useGame.getState();
+  expect(updated.order).toBeNull();
+  expect(updated.game.grid).toBe(game.grid);
+  expect(gameOnFloor(updated.game, 1).grid).toEqual({ width: 7, height: 6 });
+  expect(writeSave).toHaveBeenCalledWith({ id: 1, game: updated.game });
+});
+
+test('venue commands persist the style, upgrade and furniture sale on the current room', () => {
+  writeSave.mockResolvedValue(1);
+  const game = initial();
+  useGame.setState({ game });
+  const room = game.shops[0];
+  const { changeVenueStyle, upgradeVenue, confirmFurnitureEdit, sellFurniture } = useGame.getState();
+  changeVenueStyle(room, { lighting: 'cool' });
+  expect(upgradeVenue(room)).toMatchObject([{ level: 2, style: { lighting: 'cool' } }]);
+  expect(confirmFurnitureEdit({
+    source: room, room, placement: { column: 4, row: 4, rotated: false },
+    id: 'planter', name: 'planter', purchase: true
+  })).toBe(true);
+  const [id] = Object.keys(useGame.getState().game.shops[0].transferredFurniture ?? {});
+  expect(sellFurniture(room, id)).toBe(true);
+  expect(sellFurniture(room, id)).toBe(false);
+
+  const updated = useGame.getState().game;
+  expect(updated).toMatchObject({ cash: 237, shops: [{ level: 2, style: { lighting: 'cool' }, transferredFurniture: {} }] });
+  expect(writeSave).toHaveBeenCalledTimes(4);
+  expect(writeSave).toHaveBeenLastCalledWith({ id: 1, game: updated });
+});

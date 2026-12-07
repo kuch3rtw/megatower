@@ -1,4 +1,4 @@
-import type { Cell, CounterPlacement, Footprint, FurnitureSprite } from './engine';
+import type { Cell, CounterPlacement, Footprint, FurnitureSprite } from './types';
 
 export type InteractionSlot = {
   id: string;

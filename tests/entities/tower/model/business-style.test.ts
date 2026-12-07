@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { initial, sandboxGame, styleBusiness, type Game } from '../../../../src/entities/tower/model/engine';
+import { initial, sandboxGame, styleBusiness } from '../../../../src/entities/tower/model/engine';
+import type { Game } from '../../../../src/entities/tower/model/types';
 import { roomFurniture } from '../../../../src/entities/tower/model/room-grid';
 import { campaignVisitorPlan } from '../../../../src/entities/tower/model/visitor-routes';
 

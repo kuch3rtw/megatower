@@ -1,5 +1,7 @@
-import { groupRooms, wallEdgeKey, type Cell, type Game, type Shop, type WallTool } from './engine';
-import { doorway, wallLevels, type Wall } from './room-grid';
+import { groupRooms } from './engine';
+import { wallEdgeKey } from './grid';
+import type { Cell, Game, Shop, Wall, WallTool } from './types';
+import { doorway, wallLevels } from './room-grid-config';
 
 export type RoomEdge = {
   anchor: Cell;

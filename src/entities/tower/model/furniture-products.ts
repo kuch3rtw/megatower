@@ -1,4 +1,5 @@
-import { businessExpansion, type FurnitureTransfer, type Shop } from './engine';
+import { businessExpansion } from './constants';
+import type { FurnitureTransfer, Shop } from './types';
 
 export type Product = Omit<FurnitureTransfer, 'placement' | 'paid'> & { price: number; limit: number; role: string; requiresLevel?: number };
 

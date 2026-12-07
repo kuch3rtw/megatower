@@ -1,3 +1,5 @@
+import type { Graphics } from './scene-art';
+
 type Crop = readonly [left: number, top: number, width: number, height: number];
 export const visitorMotions = ['walk', 'idle'] as const;
 type Motion = typeof visitorMotions[number];
@@ -90,4 +92,13 @@ export function drawInteractionFrame(ctx: CanvasRenderingContext2D, idle: Canvas
   ctx.stroke();
   rect(hands[style], handX - 1, handY - 1, 3, 3);
   if (motion === 'eat' && step) rect('#d7ba8a', handX + 1, handY - 2, 4, 1);
+}
+
+export function drawPerson(g: Graphics, x: number, y: number, coat: number, time: number) {
+  const stride = Math.round(Math.sin(time * 0.021));
+  g.fillStyle(0x000b1a, 0.5).fillEllipse(x, y, 7, 3);
+  g.fillStyle(0x11192d).fillRect(x - 1.6, y - 3, 1.5, 3 + stride).fillRect(x + 0.3, y - 3, 1.5, 3 - stride);
+  g.fillStyle(coat).fillRect(x - 2.4, y - 6.8, 4.8, 4);
+  g.fillStyle(0xd6ac91).fillRect(x - 1.4, y - 8.6, 2.8, 2.5);
+  g.fillStyle(0x1c2440).fillRect(x - 1.7, y - 9.4, 3.4, 1.45);
 }

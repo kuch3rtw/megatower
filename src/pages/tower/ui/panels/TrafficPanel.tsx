@@ -1,15 +1,7 @@
 import type { Game } from '../../../../entities/tower';
+import { trafficActivities } from '../../model/constants';
+import type { TrafficActivity } from '../../model/types';
 import styles from '../tower.module.less';
-
-const activities = [
-  { name: 'Тренировка', traffic: 20 },
-  { name: 'Прогулка', traffic: 10 },
-  { name: 'Чтение', traffic: 8 },
-  { name: 'Учёба', traffic: 8 },
-  { name: 'Работа над проектом', traffic: 8 },
-  { name: 'Уборка', traffic: 5 },
-  { name: 'Готовка', traffic: 5 }
-];
 
 type Props = {
   hidden: boolean;
@@ -17,7 +9,7 @@ type Props = {
   controlsDisabled: boolean;
   running: boolean;
   onOpen: () => void;
-  onActivity: (name: string, traffic: number) => void;
+  onActivity: (name: TrafficActivity) => void;
   onNextDay: () => void;
 };
 
@@ -29,7 +21,7 @@ export function TrafficPanel({ hidden, game, controlsDisabled, running, onOpen, 
       </button>
       <p className={styles['traffic-hint']}>Отмечай выполненные дела. Каждое даёт трафик раз за игровой день.</p>
       <div className={`${styles['activity-list']} ${styles['traffic-activities']}`}>
-        {activities.map(({ name, traffic }) => {
+        {trafficActivities.map(({ name, traffic }) => {
           const done = game.done.includes(name);
           return (
             <button
@@ -37,7 +29,7 @@ export function TrafficPanel({ hidden, game, controlsDisabled, running, onOpen, 
               key={name}
               className={styles['activity-button']}
               disabled={controlsDisabled || done}
-              onClick={() => onActivity(name, traffic)}
+              onClick={() => onActivity(name)}
             >
               <span>{name}</span><span>{done ? 'Готово ✓' : `+${traffic}`}</span>
             </button>

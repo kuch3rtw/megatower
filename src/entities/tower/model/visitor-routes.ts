@@ -1,37 +1,22 @@
 import { furnitureOffers } from './furniture-products';
-import {
-  businessLevel,
-  groupRooms,
-  sameCell,
-  type Cell,
-  type CounterPlacement,
-  type Game,
-  type Shop,
-  type Footprint
-} from './engine';
+import { businessLevel, groupRooms } from './engine';
+import { sameCell } from './grid';
+import type { Cell, CounterPlacement, Shop, Footprint } from './types';
 import {
   canFitFurniture,
   corridorFurniture,
   counterFootprint,
   counterSlots,
-  floorCells,
   groupCounter,
   placedFurniture,
   roomFurniture
 } from './room-grid';
+import { floorCells } from './room-grid-config';
 import type { InteractionSlot } from './interaction-slots';
 import { roomEdgeKey, roomEdges, type RoomEdge } from './room-edges';
 
-const subdivisions = 2;
-const steps = floorCells * subdivisions;
-const fronts = [[1, 0], [0, 1]] as const;
-const directions = [...fronts, [-1, 0], [0, -1]] as const;
-type Node = { x: number; y: number; room: Cell; group: Shop[] | undefined };
-export type Entry = { at: Cell; outside: Cell; direction: typeof fronts[number] };
-export type Visit = { id: string; shop: Shop; path: Cell[]; slot: InteractionSlot };
-type Plan = { entry: Entry; visits: Visit[]; approaches: Set<string>; reachableRooms: Set<string> };
-type FloorPlan = { obstacles: Footprint[]; slots: InteractionSlot[] };
-type Quarter = Pick<Game, 'shops' | 'corridors' | 'roomDoors' | 'roomWalls'>;
+import { directions, fronts, steps, subdivisions } from './visitor-route-config';
+import type { Entry, FloorPlan, Node, Plan, Quarter, Visit } from './visitor-route-types';
 
 function key(x: number, y: number) {
   return `${x}:${y}`;

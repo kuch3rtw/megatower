@@ -1,52 +1,11 @@
-export const catalog = [{ name: 'Лапшичная', cost: 120, price: 9, color: 0xe8a45c }, { name: 'Аркада', cost: 180, price: 14, color: 0xc878f2 }, { name: 'Кибермаркет', cost: 240, price: 19, color: 0x55e0c3 }];
-export type Cell = { x: number; y: number };
-export type CounterPlacement = { column: number; row: number; rotated: boolean };
-export type FurnitureSprite = 'booth' | 'communal' | 'counter' | 'cyanCabinet' | 'pinkCabinet' | 'dance' | 'display' | 'shelf' | 'planter';
-export type Footprint = readonly [column: number, row: number, width: number, depth: number];
-export type FurnitureTransfer = {
-  name: FurnitureSprite;
-  base: Footprint;
-  baseStops: Cell[];
-  paid?: number;
-  placement: CounterPlacement;
-};
-export type RoomStyle = { finish?: 'industrial'; lighting?: 'warm' | 'cool'; sign?: boolean; decor?: boolean };
-export type Shop = Cell & {
-  kind: number; level: number; style?: RoomStyle; businessId?: string; businessOrder?: number; bare?: boolean; zone?: 'common' | 'service' | 'legacy'; counterPlacement?: CounterPlacement;
-  furniture?: Record<string, CounterPlacement | null>;
-  transferredFurniture?: Record<string, FurnitureTransfer>;
-};
-export type RoomDoor = readonly [Cell, Cell];
-export type WallTool = 'wall' | 'door' | 'remove';
-export type WallOverrides = Record<string, WallTool>;
-export type FloorGrid = { width: number; height: number };
-export type FloorLayout = { grid?: FloorGrid; land: Cell[]; shops: Shop[]; corridors: Cell[]; roomDoors?: RoomDoor[]; roomWalls?: WallOverrides };
-export type Generator = Cell & { level: number };
-export type Game = { cash: number; traffic: number; shops: Shop[]; served: number; day: number; done: string[];
-  generator?: Generator; grid?: FloorGrid; land?: Cell[]; corridors?: Cell[]; upperFloors?: FloorLayout[]; roomDoors?: RoomDoor[]; roomWalls?: WallOverrides; wallVersion?: 1 };
-export const firstBlock: Cell[] = [{ x: 2, y: 2 }, { x: 3, y: 2 }, { x: 2, y: 3 }, { x: 3, y: 3 }];
-const legacyGrid: FloorGrid = { width: 5, height: 5 };
-const initialSandboxLots = Array.from({ length: legacyGrid.width * legacyGrid.height }, (_, index) => ({
-  x: index % legacyGrid.width + 1, y: Math.floor(index / legacyGrid.width) + 1
-}));
-export const LAND_COST = 70;
-export const CORRIDOR_COST = 25;
-export const FLOOR_COST = 200;
-export const GENERATOR_COST = 80;
-const commonRoomLimit = 2;
-export const roomLimit = commonRoomLimit + 1;
-export const businessExpansion = { serviceUnlockLevel: 2 };
+import {
+  businessExpansion, catalog, commonRoomLimit, CORRIDOR_COST, demoBooth, firstBlock, FLOOR_COST,
+  GENERATOR_COST, initialSandboxLots, LAND_COST, roomLimit
+} from './constants';
+import { adjacent, gridContains, gridFor, landFor, sameCell, shopAt, wallEdgeKey } from './grid';
+import type { Cell, FloorGrid, Game, RoomStyle, Shop } from './types';
+
 export const initial = (): Game => ({ cash: 350, traffic: 0, shops: [{ x: 2, y: 2, kind: 0, level: 1 }], served: 0, day: 1, done: [], wallVersion: 1 });
-export const sameCell = (a: Cell, b: Cell) => a.x === b.x && a.y === b.y;
-export const adjacent = (a: Cell, b: Cell) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) === 1;
-export const landFor = (game: Game) => game.land ?? firstBlock;
-
-export const gridFor = (game: Pick<Game, 'grid'>) => game.grid ?? legacyGrid;
-
-function gridContains(grid: FloorGrid, { x, y }: Cell) {
-  return Number.isInteger(x) && Number.isInteger(y) && x >= 1 && y >= 1 && x <= grid.width && y <= grid.height;
-}
-
 export function resizeFloorGrid(game: Game, grid: FloorGrid) {
   const { width, height } = grid;
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1
@@ -142,8 +101,6 @@ export function buildFloor(game: Game): Game {
   const land = landFor(below);
   return { ...game, cash: game.cash - FLOOR_COST, upperFloors: [...upperFloors, { grid: { ...gridFor(below) }, land: [...land], shops: [], corridors: [] }] };
 }
-
-export const demoBooth = 'demo:booth';
 
 export function sandboxGame(): Game {
   const game = initial();
@@ -279,8 +236,6 @@ export function expansionBusiness(game: Game, cell: Cell, kind: number) {
     ?? adjacentGroups[0];
 }
 
-export const serviceRoomNames = ['Служебная кухня', 'Кабинет аркады', 'Склад кибермаркета'] as const;
-
 export function migrateRoomDoors(game: Game): Game {
   if (game.wallVersion === 1) {
     return game;
@@ -293,28 +248,6 @@ export function migrateRoomDoors(game: Game): Game {
   }
   return { ...game, wallVersion: 1, roomDoors: previousDoors(game.shops),
     upperFloors: game.upperFloors?.map(layout => ({ ...layout, grid: layout.grid, roomDoors: previousDoors(layout.shops) })) };
-}
-
-export function roomRoute(rooms: Cell[], start: Cell, target: Cell): Cell[] {
-  const queue = [[start]];
-  const seen = new Set([start]);
-  for (const route of queue) {
-    const last = route[route.length - 1];
-    if (sameCell(last, target)) {
-      return route;
-    }
-    for (const room of rooms) {
-      if (!seen.has(room) && adjacent(last, room)) {
-        seen.add(room);
-        queue.push([...route, room]);
-      }
-    }
-  }
-  return [target];
-}
-
-export function shopAt(game: Game, { x, y }: Cell) {
-  return game.shops.find(shop => shop.x === x && shop.y === y);
 }
 
 function isFreeCell(game: Game, cell: Cell) {
@@ -365,11 +298,6 @@ export function canMove(game: Game, from: Cell, to: Cell): boolean {
   return moved.every(room => moved.some(neighbor => adjacent(room, neighbor)));
 }
 
-export function wallEdgeKey(a: Cell, b: Cell) {
-  const axis = a.x === b.x ? 'x' : 'y';
-  return `${axis}:${Math.max(a.x, b.x)}:${Math.max(a.y, b.y)}`;
-}
-
 export function moveShop(game: Game, from: Cell, to: Cell): Game {
   if (!canMove(game, from, to)) {
     return game;
@@ -380,16 +308,4 @@ export function moveShop(game: Game, from: Cell, to: Cell): Game {
   const roomWalls = game.roomWalls && Object.fromEntries(Object.entries(game.roomWalls).filter(([key]) => !incident.has(key)));
   return { ...game, roomWalls, shops: game.shops.map(item => item === shop ? { ...item, x: to.x, y: to.y } : item),
     roomDoors: game.roomDoors?.filter(edge => !edge.some(cell => sameCell(cell, from))) };
-}
-
-const serviceBonuses: Partial<Record<FurnitureSprite, number>> = {
-  booth: 1, communal: 3, pinkCabinet: 4, display: 6
-};
-
-export function servicePayment(shop: Shop, equipment?: FurnitureSprite) {
-  return catalog[shop.kind].price + (equipment ? serviceBonuses[equipment] ?? 0 : 0);
-}
-
-export function earn(g: Game, shop: Shop, equipment?: FurnitureSprite): Game {
-  return { ...g, cash: g.cash + servicePayment(shop, equipment), served: g.served + 1 };
 }

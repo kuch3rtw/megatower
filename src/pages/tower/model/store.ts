@@ -1,52 +1,16 @@
 import { create } from 'zustand';
 import {
-  buildFloor, campaignVisitorPlan, earn, gameOnFloor, initial, migrateBusinessZones, migrateFloorGrids,
-  migrateRoomDoors, projectCounterPlacement, projectFurniturePlacement, projectFurniturePurchase, projectWallEdit,
-  roomEdges, sameCell, sandboxGame, saveFloorLayout, servicePayment, shopAt, visitorPlan,
-  type Cell, type CounterPlacement, type FurnitureSprite, type Game, type RoomEdge, type Shop, type WallTool
+  buildFloor, campaignVisitorPlan, earn, gameOnFloor, improveGenerator, initial, migrateBusinessZones, migrateFloorGrids,
+  migrateRoomDoors, projectCounterPlacement, projectFurniturePlacement, projectFurniturePurchase, projectFurnitureSale, projectWallEdit,
+  resizeFloorGrid, roomEdges, sandboxGame, saveFloorLayout, servicePayment, shopAt, styleBusiness, upgradeBusiness, visitorPlan,
+  type Game
 } from '../../../entities/tower';
 import { readSave, writeSave } from '../api/save';
+import { trafficActivities } from './constants';
 import {
-  canPlace, keepsPlacementConnected, placementSpec, projectPlacement, type DevelopmentTool, type PlacementOrder
+  canPlace, keepsPlacementConnected, placementSpec, projectPlacement
 } from './placement';
-
-type FurnitureEdit = {
-  source: Cell;
-  room: Cell;
-  placement: CounterPlacement;
-  id: string;
-  name: FurnitureSprite;
-  purchase?: boolean;
-};
-
-export type GameStore = {
-  game: Game;
-  floor: number;
-  order: PlacementOrder | null;
-  running: boolean;
-  shift: ReturnType<typeof visitorPlan>;
-  reservedEntrance?: Cell;
-  ready: boolean;
-  resetting: boolean;
-  sandbox: boolean;
-  error: string;
-  set: (game: Game) => void;
-  setViewedFloorGame: (game: Game) => void;
-  selectFloor: (floor: number) => void;
-  addFloor: () => boolean;
-  select: (kind: number) => void;
-  selectDevelopment: (tool: DevelopmentTool) => void;
-  setSandbox: (active: boolean) => void;
-  startMove: (from: Cell) => void;
-  planPlacement: (cell: Cell) => void;
-  confirmPlacement: () => (Cell & { color: number }) | null;
-  cancelPlacement: () => void;
-  confirmWallEdit: (key: string, tool: WallTool) => RoomEdge | null;
-  confirmFurnitureEdit: (edit: FurnitureEdit) => boolean;
-  run: (running: boolean) => void;
-  completeVisit: (shop: Shop, equipment?: FurnitureSprite) => number | null;
-  reset: () => Promise<boolean>;
-};
+import type { GameStore } from './types';
 
 export const useGame = create<GameStore>((set, get) => {
   let campaign: { game: Game; error: string } | undefined;
@@ -55,6 +19,15 @@ export const useGame = create<GameStore>((set, get) => {
       return;
     }
     void writeSave(game).catch(() => set({ error: 'Не удалось сохранить прогресс' }));
+  }
+
+  function commitGame(game: Game) {
+    set({ game });
+    save(game);
+  }
+
+  function commitViewedFloor(saved: Game, floor: number, edited: Game) {
+    commitGame(saveFloorLayout(saved, floor, edited));
   }
 
   return {
@@ -67,18 +40,6 @@ export const useGame = create<GameStore>((set, get) => {
     resetting: false,
     sandbox: false,
     error: '',
-    set: game => {
-      if (!get().resetting) {
-        set({ game });
-        save(game);
-      }
-    },
-    setViewedFloorGame: edited => {
-      const { game, floor, resetting } = get();
-      if (!resetting) {
-        get().set(saveFloorLayout(game, floor, edited));
-      }
-    },
     selectFloor: floor => {
       const state = get();
       if (state.ready && !state.resetting && Number.isInteger(floor)
@@ -97,6 +58,83 @@ export const useGame = create<GameStore>((set, get) => {
         }
       }
       return false;
+    },
+    developGenerator: () => {
+      const { game, floor, running, resetting, ready, selectDevelopment } = get();
+      if (floor !== 0 || running || resetting || !ready) {
+        return null;
+      }
+      if (!game.generator) {
+        selectDevelopment('generator');
+        return { type: 'placement' };
+      }
+      const next = improveGenerator(game);
+      if (next === game || !next.generator) {
+        return null;
+      }
+      commitGame(next);
+      return { type: 'upgraded', cell: next.generator };
+    },
+    resizeViewedFloor: grid => {
+      const { game: saved, floor, ready, resetting, running } = get();
+      if (!ready || resetting || (running && floor === 0)) {
+        return false;
+      }
+      const next = resizeFloorGrid(gameOnFloor(saved, floor), grid);
+      if (!next) {
+        return false;
+      }
+      const game = saveFloorLayout(saved, floor, next);
+      set({ game, order: null });
+      save(game);
+      return true;
+    },
+    changeVenueStyle: (room, style) => {
+      const { game: saved, floor, ready, resetting } = get();
+      if (!ready || resetting) return;
+      const game = gameOnFloor(saved, floor);
+      const next = styleBusiness(game, room, style);
+      if (next !== game) {
+        commitViewedFloor(saved, floor, next);
+      }
+    },
+    upgradeVenue: room => {
+      const { game: saved, floor, ready, resetting } = get();
+      if (!ready || resetting) {
+        return null;
+      }
+      const game = gameOnFloor(saved, floor);
+      const next = upgradeBusiness(game, room);
+      if (!next) {
+        return null;
+      }
+      commitViewedFloor(saved, floor, next);
+      return next.shops.filter((shop, index) => shop !== game.shops[index]);
+    },
+    sellFurniture: (room, id) => {
+      const { game: saved, floor, ready, resetting, running } = get();
+      if (!ready || resetting || (running && floor === 0)) {
+        return false;
+      }
+      const next = projectFurnitureSale(gameOnFloor(saved, floor), room, id);
+      if (!next) {
+        return false;
+      }
+      commitViewedFloor(saved, floor, next);
+      return true;
+    },
+    completeActivity: name => {
+      const { game, ready, resetting } = get();
+      const activity = trafficActivities.find(item => item.name === name);
+      if (ready && !resetting && activity && !game.done.includes(name)) {
+        commitGame({ ...game, traffic: game.traffic + activity.traffic, done: [...game.done, name] });
+      }
+    },
+    advanceDay: () => {
+      const { game, ready, resetting } = get();
+      if (ready && !resetting) {
+        commitGame({ ...game, day: game.day + 1, done: [] });
+      }
     },
     select: kind => {
       const { ready, resetting, order } = get();
@@ -158,7 +196,7 @@ export const useGame = create<GameStore>((set, get) => {
     },
     cancelPlacement: () => set({ order: null }),
     confirmWallEdit: (key, tool) => {
-      const { game: saved, floor, resetting, running, setViewedFloorGame } = get();
+      const { game: saved, floor, resetting, running } = get();
       if (resetting || (running && floor === 0)) {
         return null;
       }
@@ -168,11 +206,11 @@ export const useGame = create<GameStore>((set, get) => {
       if (!next || !edge) {
         return null;
       }
-      setViewedFloorGame(next);
+      commitViewedFloor(saved, floor, next);
       return edge;
     },
     confirmFurnitureEdit: ({ source: sourceCell, room, placement, id, name, purchase }) => {
-      const { game: saved, floor, ready, running, order, resetting, setViewedFloorGame } = get();
+      const { game: saved, floor, ready, running, order, resetting } = get();
       if (!ready || (running && floor === 0) || order || resetting) {
         return false;
       }
@@ -189,7 +227,7 @@ export const useGame = create<GameStore>((set, get) => {
       if (!next) {
         return false;
       }
-      setViewedFloorGame(next);
+      commitViewedFloor(saved, floor, next);
       return true;
     },
     run: running => {
@@ -211,12 +249,12 @@ export const useGame = create<GameStore>((set, get) => {
       }
     },
     completeVisit: (shop, equipment) => {
-      const { game, resetting, set: updateGame } = get();
+      const { game, resetting } = get();
       if (resetting || game.traffic <= 0) {
         return null;
       }
       const currentShop = shopAt(game, shop) ?? shop;
-      updateGame(earn({ ...game, traffic: game.traffic - 1 }, currentShop, equipment));
+      commitGame(earn({ ...game, traffic: game.traffic - 1 }, currentShop, equipment));
       return servicePayment(currentShop, equipment);
     },
     reset: async () => {
