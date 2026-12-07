@@ -1,0 +1,17 @@
+#startup-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(ellipse at 50% 35%, #202e41 0%, #101622 70%);
+  color-scheme: dark;
+  color: #e9eef8;
+  font-family: system-ui, sans-serif;
+}
+#startup-screen .startup-panel { width: min(100%, 288px); }
+#startup-screen .startup-title { margin: 0 0 20px; font-size: 19px; font-weight: 750; letter-spacing: 0.1em; }
+#startup-screen .startup-title span { color: #78ebcc; }
+#startup-screen .startup-panel p { margin: 0 0 9px; color: #bac6d8; font-size: 13px; }
+#startup-screen .startup-panel progress { display: block; width: 100%; height: 8px; accent-color: #78ebcc; }

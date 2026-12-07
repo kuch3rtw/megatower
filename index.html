@@ -6,29 +6,11 @@
     <meta name="theme-color" content="#101622">
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
     <title>MEGATOWER</title>
-    <style>
-      .startup-screen {
-        position: fixed;
-        inset: 0;
-        z-index: 20;
-        display: grid;
-        place-items: center;
-        padding: 24px;
-        background: radial-gradient(ellipse at 50% 35%, #202e41 0%, #101622 70%);
-        color-scheme: dark;
-        color: #e9eef8;
-        font-family: system-ui, sans-serif;
-      }
-      .startup-panel { width: min(100%, 288px); }
-      .startup-title { margin: 0 0 20px; font-size: 19px; font-weight: 750; letter-spacing: 0.1em; }
-      .startup-title span { color: #78ebcc; }
-      .startup-panel p { margin: 0 0 9px; color: #bac6d8; font-size: 13px; }
-      .startup-panel progress { display: block; width: 100%; height: 8px; accent-color: #78ebcc; }
-    </style>
+    <link rel="stylesheet" href="/src/app/startup.less">
   </head>
   <body>
     <div id="root">
-      <div class="startup-screen">
+      <div id="startup-screen">
         <div class="startup-panel">
           <div class="startup-title">MEGATOWER <span>// 2099</span></div>
           <p role="status">Запускаем игру…</p>

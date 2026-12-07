@@ -1,0 +1,72 @@
+.scene-label {
+  position: absolute;
+  left: -999px;
+  top: -999px;
+  width: max-content;
+  white-space: nowrap;
+}
+.visitor-label {
+  --badge-edge: #8befd0;
+  --badge-ink: #e3fff4;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  color: var(--badge-ink);
+  font: 700 13px/16px "Segoe UI", system-ui, sans-serif;
+}
+.visitor-label--ramen { --badge-edge: #ffc187; --badge-ink: #ffedd7; }
+.visitor-label--arcade { --badge-edge: #f3a5fc; --badge-ink: #ffe8ff; }
+.visitor-label::before, .visitor-label::after {
+  position: absolute;
+  content: "";
+}
+.visitor-label::before {
+  z-index: -2;
+  inset: 0 0 -5px;
+  background: var(--badge-edge);
+  clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 5px) calc(100% - 5px),
+    calc(50% + 5px) calc(100% - 5px), 50% 100%, calc(50% - 4px) calc(100% - 5px),
+    0 calc(100% - 5px), 0 5px);
+}
+.visitor-label::after {
+  z-index: -1;
+  inset: 1px 1px -3px;
+  background: #111a2b;
+  clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 4px) calc(100% - 4px),
+    calc(50% + 4px) calc(100% - 4px), 50% 100%, calc(50% - 3px) calc(100% - 4px),
+    0 calc(100% - 4px), 0 4px);
+}
+.visitor-label-icon {
+  position: relative;
+  flex: none;
+  width: 12px;
+  height: 8px;
+  border: 1px solid var(--badge-edge);
+  color: var(--badge-edge);
+}
+.visitor-label-icon::before, .visitor-label-icon::after { position: absolute; content: ""; }
+.visitor-label--ramen .visitor-label-icon { margin-top: 4px; height: 6px; border-radius: 0 0 5px 5px; }
+.visitor-label--ramen .visitor-label-icon::before {
+  left: 3px; top: -5px; width: 1px; height: 4px;
+  background: currentColor; box-shadow: 3px 0 currentColor; transform: skewX(-24deg);
+}
+.visitor-label--arcade .visitor-label-icon { border-radius: 2px; }
+.visitor-label--arcade .visitor-label-icon::before {
+  left: 1px; top: 1px; width: 4px; height: 4px; background: currentColor;
+  clip-path: polygon(0 40%, 40% 40%, 40% 0, 60% 0, 60% 40%, 100% 40%, 100% 60%,
+    60% 60%, 60% 100%, 40% 100%, 40% 60%, 0 60%);
+}
+.visitor-label--arcade .visitor-label-icon::after { right: 1px; top: 2px; width: 2px; height: 2px; background: currentColor; }
+.visitor-label--market .visitor-label-icon { width: 10px; height: 8px; margin-top: 3px; border-radius: 1px; }
+.visitor-label--market .visitor-label-icon::before {
+  left: 1px; top: -5px; width: 6px; height: 5px; border: 1px solid currentColor; border-radius: 3px 3px 0 0;
+}
+.revenue-label {
+  padding: 3px 6px;
+  border-radius: 4px;
+  color: #baffd7;
+  background: #15263a;
+  font: 700 13px/16px var(--mono);
+}
