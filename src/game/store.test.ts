@@ -91,3 +91,22 @@ test('a failed reset keeps the current game and reports the save failure', async
     resetting: false
   });
 });
+
+test('generator placement can be revised and cancelled before a single payment', () => {
+  writeSave.mockResolvedValue(1);
+  const game = initial();
+  useGame.setState({ game });
+  const { selectDevelopment, planPlacement, cancelPlacement, confirmPlacement } = useGame.getState();
+  selectDevelopment('generator');
+  planPlacement({ x: 2, y: 3 });
+  cancelPlacement();
+  expect(useGame.getState().game).toBe(game);
+  expect(writeSave).not.toHaveBeenCalled();
+  selectDevelopment('generator');
+  planPlacement({ x: 2, y: 3 });
+  planPlacement({ x: 3, y: 3 });
+  expect(confirmPlacement()).toMatchObject({ x: 3, y: 3 });
+  expect(confirmPlacement()).toBeNull();
+  expect(useGame.getState().game).toMatchObject({ cash: 270, generator: { x: 3, y: 3, level: 1 } });
+  expect(writeSave).toHaveBeenCalledTimes(1);
+});

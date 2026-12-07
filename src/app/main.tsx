@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import Phaser from 'phaser';
-import { GENERATOR_COST, generatorCapacity, generatorSite, improveGenerator, businessExpansion, businessLevel, businessUpgradeCost, upgradeBusiness, styleBusiness, catalog, expansionLots, serviceRoomNames, gridFor, resizeFloorGrid, FLOOR_COST, gameOnFloor, groupRooms, landFor, roomLimit, sameCell, type FurnitureSprite, type Shop, type WallTool } from '../game/engine';
+import { servicePayment, GENERATOR_COST, generatorCapacity, generatorSite, improveGenerator, businessExpansion, businessLevel, businessUpgradeCost, upgradeBusiness, styleBusiness, catalog, expansionLots, serviceRoomNames, gridFor, resizeFloorGrid, FLOOR_COST, gameOnFloor, groupRooms, landFor, roomLimit, sameCell, type FurnitureSprite, type Shop, type WallTool } from '../game/engine';
 import { sceneHeight, sceneWidth, type TowerFixture } from '../scene/scene-art';
 import { furnitureNames, roomFurniture, type Footprint } from '../scene/room-grid';
 import { businessUpgradeEffects, furnitureOffers } from '../game/furniture-products';
@@ -27,9 +27,10 @@ type Overlay = { type: 'venue'; shop: Shop }
   | { type: 'furniture'; shop: Shop; id: string; name: FurnitureSprite; footprint: Footprint; image: string; flipped: boolean }
   | { type: 'reset' };
 const menus = [
-  { id: 'build', label: 'Стройка', icon: '▧' },
-  { id: 'traffic', label: 'Трафик', icon: '↯' },
-  { id: 'venues', label: 'Заведения', icon: '▤' }
+  { id: 'build', label: 'Строить', icon: '▧' },
+  { id: 'traffic', label: 'Отчёт', icon: '↯' },
+  { id: 'venues', label: 'Заведения', icon: '▤' },
+  { id: 'settings', label: 'Меню', icon: '☰' }
 ] as const;
 type Menu = typeof menus[number]['id'] | 'settings';
 const menuTitles: Record<Menu, string> = {
@@ -72,6 +73,16 @@ function App() {
   const [buyingFurniture, setBuyingFurniture] = useState(false);
   const [editingFurniture, setEditingFurniture] = useState('');
   const [overlay, setOverlay] = useState<Overlay | null>(null);
+  const [page, setPage] = useState<'room' | 'catalog' | 'upgrade'>('room');
+  const [category, setCategory] = useState('Все');
+  const [sheetHeight, setSheetHeight] = useState(30);
+  const dragStart = useRef<{ y: number; height: number } | null>(null);
+  const previousCatalog = useRef<Shop | null>(null);
+  function openPage(value: typeof page) {
+    setPage(value);
+    setSheetHeight(value === 'room' ? 30 : 44);
+    if (dialog.current) dialog.current.scrollTop = 0;
+  }
   const [gridError, setGridError] = useState('');
   const [menu, setMenu] = useState<Menu | null>(null);
   const {
@@ -146,7 +157,13 @@ function App() {
       pixelArt: true
     });
 
+    const resize = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width && height) phaser.scale.resize(width, height);
+    });
+    resize.observe(parent.current!);
     return () => {
+      resize.disconnect();
       active = false;
       tower.current = null;
       phaser.destroy(true);
@@ -217,7 +234,7 @@ function App() {
   const expanding = order?.type === 'expand';
   const layingCorridor = order?.type === 'corridor';
   const confirmedLabel = expanding ? 'Открыть участок' : moving ? 'Переместить сюда' : 'Построить';
-  const placementHint = expanding ? 'Выбери участок на границе квартала'
+  const placementHint = order?.type === 'generator' ? 'Выбери свободную клетку для генераторной 1×1' : expanding ? 'Выбери участок на границе квартала'
     : moving ? 'Выбери свободную клетку для переноса'
       : !game.shops.length && !game.corridors?.length ? 'Выбери стартовую клетку этажа'
         : layingCorridor ? 'Выбери клетку рядом с помещением или коридором' : 'Выбери соседнее помещение';
@@ -252,6 +269,13 @@ function App() {
   }
 
   const inspected = viewedRoom && (preview ? viewedRoom : game.shops.find(room => sameCell(room, viewedRoom)));
+  useEffect(() => {
+    if (viewedRoom && !preview) return tower.current?.focusRoom(viewedRoom);
+  }, [viewedRoom, preview]);
+  const roomSheet = Boolean(inspected && !preview);
+  const offers = inspected ? furnitureOffers(inspected) : [];
+  const sectionFor = (name: FurnitureSprite) => name === 'planter' ? 'Декор' : inspected?.kind === 1 ? 'Техника' : 'Зал';
+  const sections = ['Все', ...new Set(offers.map(item => sectionFor(item.name)))];
   const selectedFurniture = overlay?.type === 'furniture' ? overlay : null;
   const inspectedGroup = inspected && groupRooms(game.shops).find(group => group.some(shop => sameCell(shop, inspected)));
   const level = inspectedGroup ? businessLevel(inspectedGroup) : inspected?.level;
@@ -289,7 +313,7 @@ function App() {
     <>
     {!firstFrame && <StartupScreen progress={loadingProgress} savedGameReady={ready} />}
     <main className="shell" aria-busy={!firstFrame} ref={node => { if (node) node.inert = !firstFrame; }}>
-      <section className="stage" aria-label="Игровая площадка">
+      <section style={roomSheet ? {bottom: `${Math.min(sheetHeight, 95)}dvh`} : undefined} className="stage" aria-label="Игровая площадка">
         <div className={activeShop ? 'scene is-building' : 'scene'} ref={parent} />
         <div className="scene-labels" ref={sceneLabels} aria-hidden="true" />
       </section>
@@ -301,14 +325,12 @@ function App() {
             <div className={preview ? 'signal preview' : 'signal'}>{status}</div>
           </div>
         </div>
-        <button type="button" className="settings-button" aria-label="Настройки" aria-expanded={menu === 'settings'} onClick={() => setMenu(menu === 'settings' ? null : 'settings')}>⚙</button>
+        <strong className="wallet" aria-label="Баланс">{game.cash} CR</strong>
       </header>
 
           {!floorPreview && <dl className="resources">
-            <div>
-              <dt>Баланс</dt>
-              <dd>{game.cash} <span>CR</span></dd>
-            </div>
+            {!preview && <label className="hud-floor">Этаж <select aria-label="Этаж" value={floor} disabled={controlsDisabled}
+              onChange={event => viewCampaignFloor(Number(event.target.value))}>{Array.from({length:floorCount}, (_, i) => <option key={i} value={i}>{String(i + 1).padStart(2,'0')}</option>)}</select></label>}
             <div>
               <dt>Трафик</dt>
               <dd>{game.traffic}</dd>
@@ -342,20 +364,18 @@ function App() {
                 onClick={() => selectTowerFloor(index)}>{index + 1} этаж</button>)}
             </div>
             </>}
-            {!preview && floorCount > 1 && !menu && <div className="floor-picker campaign-floor-picker" role="group" aria-label="Этажи в игре">
-              {Array.from({ length: floorCount }, (_, index) => <button key={index} type="button"
-                aria-pressed={floor === index} disabled={controlsDisabled} onClick={() => viewCampaignFloor(index)}>{index + 1} этаж</button>)}
-            </div>}
             {editingFurniture && !order && !menu && <div className="world-footer">
               <span><strong>{editingFurniture}.</strong> <span aria-live="polite">{furnitureBlocked || 'Перетащи предмет или коснись пола в доступной комнате.'}</span></span>
               <div className="placement-actions">
                 <button type="button" onClick={() => {
                   tower.current?.cancelFurniturePlacement();
                   setEditingFurniture('');
+                  if (previousCatalog.current) {setOverlay({type:'venue', shop:previousCatalog.current}); previousCatalog.current = null; openPage('catalog');}
                 }}>Отмена</button>
                 <button type="button" disabled={!ready} onClick={() => tower.current?.rotateFurniturePreview()}>Повернуть на 90°</button>
                 <button type="button" className="confirm-build" disabled={layoutEditingDisabled || !furnitureValid} onClick={() => {
                   if (tower.current?.confirmFurniturePlacement()) {
+                    previousCatalog.current = null; openPage('room'); setCategory('Все');
                     setEditingFurniture('');
                   }
                 }}>{buyingFurniture ? 'Купить и поставить' : 'Поставить'}</button>
@@ -395,7 +415,7 @@ function App() {
             type="button"
             key={item.id}
             aria-expanded={menu === item.id}
-            disabled={(preview && item.id !== 'venues') || (floor > 0 && item.id === 'traffic')}
+            disabled={(preview && item.id !== 'venues' && item.id !== 'settings') || (floor > 0 && item.id === 'traffic')}
             onClick={() => setMenu(menu === item.id ? null : item.id)}
           ><span aria-hidden="true">{item.icon}</span>{item.label}</button>)}
         </nav>
@@ -451,11 +471,16 @@ function App() {
                 onClick={() => {
                   const state = useGame.getState();
                   if (state.floor !== 0 || state.running || state.resetting || !state.ready || previewMode.current) return;
+                  if (!state.game.generator) {
+                    selectDevelopment('generator');
+                    setMenu(null);
+                    return;
+                  }
                   const next = improveGenerator(state.game);
                   if (next === state.game || !next.generator) return;
                   state.setViewedFloorGame(next);
                   tower.current?.animateConstruction([next.generator], 0xf6c776, 950);
-                }}>{game.generator ? 'Улучшить генераторную' : 'Построить генераторную'} <span>{GENERATOR_COST} CR</span></button>}
+                }}>{game.generator ? `Улучшить генераторную · лимит этажей ${power} → ${power + 1}` : 'Построить генераторную'} <span>{GENERATOR_COST} CR</span></button>}
               <button type="button" className="activity-button" disabled={controlsDisabled || game.cash < FLOOR_COST || power <= floorCount} onClick={() => {
                 if (addFloor()) {
                   tower.current?.flashNewFloor();
@@ -464,7 +489,7 @@ function App() {
               }}>Построить {floorCount + 1}-й этаж <span>{FLOOR_COST} CR</span></button>
             </div>
             <p className="development-count">Мощность {power} · этажей {floorCount}.
-              {power <= floorCount && (savedGame.generator ? ' Улучши генераторную для нового этажа.'
+              {power <= floorCount && (savedGame.generator ? ' Улучши генераторную на первом этаже.'
                 : ' Построй и улучши генераторную для нового этажа.')}
               {!savedGame.generator && !generatorSite(savedGame) && ' Для генераторной нужна свободная клетка на первом этаже.'}
             </p>
@@ -509,7 +534,10 @@ function App() {
 
           <section className="control-section" hidden={menu !== 'venues'}>
             <div className="activity-list">
-              {(floorPreview?.shops ?? (preview ? previewShops : game.shops)).map(shop => (
+              {groupRooms(floorPreview?.shops ?? (preview ? previewShops : game.shops)).map(group => (
+                <div className="venue-group" key={group.map(room => room.x + ',' + room.y).join('|')}>
+                  <strong>{catalog[group[0].kind].name}{!preview && ' · ур. ' + businessLevel(group)}</strong>
+                  {group.map(shop => (
                 <div key={`${shop.x}:${shop.y}`} className="venue-row">
                   <button
                     type="button"
@@ -520,9 +548,11 @@ function App() {
                       setOverlay({ type: 'venue', shop });
                     }}
                   >
-                    {shop.zone === 'service' ? serviceRoomNames[shop.kind] : catalog[shop.kind].name}{!preview && <small>Клетка {shop.x}, {shop.y}</small>}
+                    {shop.zone === 'service' ? serviceRoomNames[shop.kind] : 'Зал'}<small>Клетка {shop.x}, {shop.y}</small>
                   </button>
 
+                </div>
+                  ))}
                 </div>
               ))}
             </div>
@@ -572,20 +602,28 @@ function App() {
 
       <dialog
         ref={dialog}
-        className={overlay?.type === 'venue' ? 'game-dialog venue-dialog' : 'game-dialog'}
+        className={overlay?.type === 'venue' ? (preview ? 'game-dialog venue-dialog' : 'game-dialog room-sheet') : 'game-dialog'}
+        style={roomSheet ? {height: `${sheetHeight}dvh`, maxHeight: `${sheetHeight}dvh`} : undefined}
         aria-labelledby="dialog-title"
         onCancel={event => {
           if (resetting) {
             event.preventDefault();
           }
         }}
-        onClose={() => setOverlay(null)}
+        onClose={() => { setOverlay(null); if (!previousCatalog.current) { openPage('room'); setCategory('Все'); } }}
       >
         {inspected && interior && (
           <>
+            {roomSheet && <button className="sheet-handle" aria-label="Изменить высоту панели"
+              onPointerDown={e => { dragStart.current = {y: e.clientY, height: sheetHeight}; e.currentTarget.setPointerCapture(e.pointerId); }}
+              onPointerMove={e => { const start = dragStart.current; if (start) setSheetHeight(Math.max(30, Math.min(100, start.height + (start.y - e.clientY) / window.innerHeight * 100))); }}
+              onPointerUp={e => { const start = dragStart.current; dragStart.current = null; if (start && Math.abs(start.y - e.clientY) > 4) setSheetHeight(sheetHeight < 37 ? 30 : sheetHeight < 72 ? 44 : 100); else setSheetHeight(sheetHeight < 40 ? 44 : sheetHeight < 72 ? 100 : 30); }}
+              onPointerCancel={() => {setSheetHeight(dragStart.current?.height ?? 44); dragStart.current = null;}}
+              onClick={e => {if (!e.detail) setSheetHeight(sheetHeight < 40 ? 44 : sheetHeight < 72 ? 100 : 30);}} />}
             <header className="dialog-heading">
+              {roomSheet && page !== 'room' && <button className="dialog-close" aria-label="Назад" onClick={() => openPage('room')}>←</button>}
               <div>
-                <h2 id="dialog-title">{inspected.zone === 'service' ? serviceRoomNames[inspected.kind] : catalog[inspected.kind].name}</h2>
+                <h2 id="dialog-title">{roomSheet && page === 'catalog' ? 'Обустройство' : roomSheet && page === 'upgrade' ? 'Развитие заведения' : inspected.zone === 'service' ? serviceRoomNames[inspected.kind] : catalog[inspected.kind].name}</h2>
                 {!preview && <span>Уровень {level} · клетка {inspected.x}, {inspected.y}</span>}
               </div>
               <button type="button" className="dialog-close" aria-label="Закрыть" onClick={() => setOverlay(null)}>×</button>
@@ -597,21 +635,13 @@ function App() {
               <div className="venue-facts">
                 <h3>Интерьер</h3>
                 <ul>{interior.zones.map(zone => <li key={zone}>{zone}</li>)}</ul>
-                {!preview && level !== undefined && upgradeCost !== undefined && upgradeEffects && (
-                  upgradeEffects.furniture.length || upgradeEffects.serviceRoom ? <>
-                    <p className="upgrade-effects">На ур. {level + 1} откроются
-                      {' '}{[...upgradeEffects.furniture.map(offer => furnitureNames[offer.name]),
-                        ...(upgradeEffects.serviceRoom ? [serviceRoomNames[inspected.kind]] : [])].join(' · ')}.</p>
-                    <button type="button" className="dialog-primary" disabled={controlsDisabled || game.cash < upgradeCost}
-                      onClick={() => applyBusinessUpgrade(inspected)}>
-                      Улучшить заведение до ур. {level + 1} · {upgradeCost} CR
-                    </button>
-                  </> : <p className="upgrade-effects">Все улучшения доступны.</p>
-                )}
-                {!preview && <details className="furniture-catalog">
+                {roomSheet && page === 'room' && <>
+                  <div className="room-summary"><span>Комнат <b>{inspectedGroup?.length}</b></span><span>За обслуживание <b>{servicePayment(inspected)} CR</b></span></div>
+                  <div className="room-actions"><button onClick={() => openPage('catalog')}>Мебель</button><button onClick={() => openPage('upgrade')}>Развитие</button><button disabled={layoutEditingDisabled || (inspectedGroup?.length ?? 1) >= roomLimit} onClick={() => { select(inspected.kind); setOverlay(null); }}>Расширить</button></div>
+                </>}
+                {!preview && page === 'catalog' && <details className="furniture-catalog">
                   <summary>Оформление</summary>
-                  <form className="room-style-form" key={`${inspected.x}:${inspected.y}`} onSubmit={event => {
-                    event.preventDefault();
+                  <form className="room-style-form" key={`${inspected.x}:${inspected.y}`} onSubmit={event => event.preventDefault()} onChange={event => {
                     const state = useGame.getState();
                     if (!state.ready || state.resetting || previewMode.current) return;
                     const values = new FormData(event.currentTarget);
@@ -630,25 +660,41 @@ function App() {
                     </select></label>
                     <label><input type="checkbox" name="sign" defaultChecked={inspected.style?.sign} /> Настенная вывеска</label>
                     <label><input type="checkbox" name="decor" defaultChecked={inspected.style?.decor} /> Напольные вставки</label>
-                    <button className="dialog-primary" disabled={controlsDisabled}>Применить оформление</button>
+
                   </form>
                 </details>}
-                {!preview && <details className="furniture-catalog">
-                  <summary>Каталог мебели</summary>
-                  {furnitureOffers(inspected).map(offer => {
+                {!preview && page === 'catalog' && <section className={'furniture-catalog offer-strip' + (sheetHeight > 72 ? ' full' : '')}>
+                  <nav className="category-list" aria-label="Категории">{sections.map(section => <button key={section} aria-pressed={category === section} onClick={() => setCategory(section)}>{section}</button>)}</nav><div className="offers-list">
+                  {offers.filter(item => category === 'Все' || sectionFor(item.name) === category).map(offer => {
                     const owned = roomInventory.filter(item => item.name === offer.name).length;
                     const locked = (level ?? 1) < (offer.requiresLevel ?? 1);
                     return <button key={offer.name} type="button" className="dialog-neutral dialog-primary"
                       disabled={layoutEditingDisabled || locked || owned >= offer.limit || game.cash < offer.price}
-                      onClick={() => buyFurniture(inspected, offer.name, offer.price)}>
+                      onClick={() => { previousCatalog.current = inspected; buyFurniture(inspected, offer.name, offer.price); }}>
+                      <img alt="" src={tower.current?.itemThumbnail(offer.name)} />
                       {furnitureNames[offer.name]} · {offer.price} CR
-                      <small>{offer.base[2]}×{offer.base[3]} · {offer.role} · {owned}/{offer.limit}{locked && ` · с ур. ${offer.requiresLevel}`}</small>
+                      <small>{offer.base[2]}×{offer.base[3]} · {offer.role} · {owned}/{offer.limit}{locked ? ` · с ур. ${offer.requiresLevel}` : owned >= offer.limit ? ' · лимит комнаты' : game.cash < offer.price ? ` · не хватает ${offer.price - game.cash} CR` : ''}</small>
                     </button>;
                   })}
-                </details>}
-                {!preview && furnitureChoices.map(({ id, label }) => <button key={id} type="button" className="dialog-neutral dialog-primary" disabled={layoutEditingDisabled}
+                </div></section>}
+                {!preview && page === 'upgrade' && level !== undefined && upgradeCost !== undefined && upgradeEffects && (
+                  upgradeEffects.furniture.length || upgradeEffects.serviceRoom ? <>
+                    <h3 className="level-change">{level} → {level + 1} · {upgradeCost} CR</h3>
+                    {upgradeEffects.furniture.map(product => <div className="unlock-card" key={product.name}><img alt="" src={tower.current?.itemThumbnail(product.name)} />{furnitureNames[product.name]}<small>{product.role}</small></div>)}
+                    <p className="upgrade-effects">На ур. {level + 1} откроются
+                      {' '}{[...upgradeEffects.furniture.map(offer => furnitureNames[offer.name]),
+                        ...(upgradeEffects.serviceRoom ? [serviceRoomNames[inspected.kind]] : [])].join(' · ')}.</p>
+                    <button type="button" className="dialog-primary" disabled={controlsDisabled || game.cash < upgradeCost}
+                      onClick={() => applyBusinessUpgrade(inspected)}>
+                      Улучшить заведение до ур. {level + 1} · {upgradeCost} CR
+                    </button>
+                    <small>{inspectedGroup && inspectedGroup.length > 1 && `Для всех комнат заведения (${inspectedGroup.length}). `}
+                      {game.cash < upgradeCost && `Не хватает ${upgradeCost - game.cash} CR.`}</small>
+                  </> : <p className="upgrade-effects">Все улучшения доступны.</p>
+                )}
+                {!preview && page === 'catalog' && furnitureChoices.map(({ id, label }) => <button key={id} type="button" className="dialog-neutral dialog-primary" disabled={layoutEditingDisabled}
                   onClick={() => startFurnitureEdit(inspected, id, label)}>{label}</button>)}
-                {!preview && <button type="button" className="dialog-primary" disabled={layoutEditingDisabled} onClick={() => {
+                {!preview && page === 'catalog' && <button type="button" className="dialog-primary" disabled={layoutEditingDisabled} onClick={() => {
                   startMove(inspected);
                   setOverlay(null);
                 }}>Переместить заведение</button>}
@@ -674,7 +720,7 @@ function App() {
               <button type="button" className="dialog-primary" disabled={layoutEditingDisabled}
                 onClick={() => startFurnitureEdit(selectedFurniture.shop, selectedFurniture.id, furnitureNames[selectedFurniture.name])}>Переставить</button>
               {selectedFurniture.id !== 'counter' && <button type="button" className="dialog-neutral" disabled={layoutEditingDisabled}
-                onClick={() => sellFurniture(selectedFurniture.shop, selectedFurniture.id)}>
+                onClick={() => { if (window.confirm(`Продать предмет за ${refund} CR?`)) sellFurniture(selectedFurniture.shop, selectedFurniture.id); }}>
                 {refund ? `Продать за ${refund} CR` : 'Убрать'}
               </button>}
             </div>}

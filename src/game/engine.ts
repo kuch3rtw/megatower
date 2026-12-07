@@ -123,9 +123,10 @@ export function generatorSite(game: Game) {
   return landFor(game).find(cell => isFreeCell(game, cell));
 }
 
-export function improveGenerator(game: Game): Game {
+export function improveGenerator(game: Game, destination?: Cell): Game {
   if (game.cash < GENERATOR_COST) return game;
-  const site = game.generator ?? generatorSite(game);
+  if (destination && (game.generator || !isFreeCell(game, destination))) return game;
+  const site = game.generator ?? destination ?? generatorSite(game);
   if (!site) return game;
   const level = generatorCapacity(game) + (game.generator ? 1 : 0);
   return { ...game, cash: game.cash - GENERATOR_COST, generator: { ...site, level } };

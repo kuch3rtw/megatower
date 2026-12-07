@@ -445,6 +445,30 @@ export class Tower extends Phaser.Scene {
       height / ((roomView ? 118 : 137) + bounds.maxY - bounds.minY), roomView ? 2.85 : plazaView.zoom);
   }
 
+  private thumbnails = new Map<string, string>();
+  itemThumbnail(name: string) {
+    const key = `interior-sprite-${name}`;
+    if (!this.textures.exists(key)) return undefined;
+    if (!this.thumbnails.has(key)) this.thumbnails.set(key, this.textures.getBase64(key));
+    return this.thumbnails.get(key);
+  }
+
+  private focusedRoom?: Cell;
+
+  focusRoom(cell: Cell) {
+    this.focusedRoom = cell;
+    const previous = { zoom: this.targetZoom, x: this.focusX, y: this.focusY };
+    const { width, height } = this.scale.gameSize;
+    this.targetZoom = Math.min(3.25, width / (tileWidth * 1.3), height * 0.38 / tileHeight);
+    const point = iso(cell.x, cell.y, 14);
+    this.moveFocus(point.x, point.y - 8);
+    return () => {
+      this.focusedRoom = undefined;
+      this.targetZoom = previous.zoom;
+      this.moveFocus(previous.x, previous.y);
+    };
+  }
+
   resetZoom(fullParcel = false) {
     const { order } = useGame.getState();
     const roomView = !fullParcel && !this.preview.current && order?.type !== 'expand';
@@ -1276,12 +1300,13 @@ export class Tower extends Phaser.Scene {
       this.displayedPlacement = planned;
       if (activeOrder && planned) {
         const next = projectPlacement(game, activeOrder, planned);
-        this.renderShops(next.shops, landFor(next), next.corridors ?? emptyCells, next.roomDoors, next.roomWalls, generator);
+        this.renderShops(next.shops, landFor(next), next.corridors ?? emptyCells, next.roomDoors, next.roomWalls, next.generator);
       } else {
         this.renderShops(shops, land, corridors, roomDoors, roomWalls, generator);
       }
     }
     this.grid.clear();
+    if (this.focusedRoom) drawCellOutline(this.grid, this.focusedRoom.x, this.focusedRoom.y, 0x78d8c6, 1);
     if (!this.preview.current) {
       for (const slot of activeOrder?.type === 'expand' ? expansionLots(game) : land) {
         const available = activeOrder ? canPlace(game, activeOrder, slot, entrance)
