@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import Phaser from 'phaser';
-import { businessExpansion, businessLevel, businessUpgradeCost, upgradeBusiness, styleBusiness, catalog, expansionLots, serviceRoomNames, gridFor, resizeFloorGrid, FLOOR_COST, gameOnFloor, groupRooms, landFor, roomLimit, sameCell, type FurnitureSprite, type Shop, type WallTool } from '../game/engine';
+import { GENERATOR_COST, generatorCapacity, generatorSite, improveGenerator, businessExpansion, businessLevel, businessUpgradeCost, upgradeBusiness, styleBusiness, catalog, expansionLots, serviceRoomNames, gridFor, resizeFloorGrid, FLOOR_COST, gameOnFloor, groupRooms, landFor, roomLimit, sameCell, type FurnitureSprite, type Shop, type WallTool } from '../game/engine';
 import { sceneHeight, sceneWidth, type TowerFixture } from '../scene/scene-art';
 import { furnitureNames, roomFurniture, type Footprint } from '../scene/room-grid';
 import { businessUpgradeEffects, furnitureOffers } from '../game/furniture-products';
@@ -82,6 +82,7 @@ function App() {
   const game = gameOnFloor(savedGame, floor);
   const grid = gridFor(game);
   const floorCount = 1 + (savedGame.upperFloors?.length ?? 0);
+  const power = generatorCapacity(savedGame);
   const controlsDisabled = !ready || preview || resetting;
   const layoutEditingDisabled = controlsDisabled || (running && floor === 0);
 
@@ -245,6 +246,7 @@ function App() {
     const next = projectFurnitureSale(gameOnFloor(state.game, state.floor), room, id);
     if (next) {
       state.setViewedFloorGame(next);
+      tower.current?.animateConstruction([room], 0xffbd88, 440);
       setOverlay(null);
     }
   }
@@ -444,13 +446,28 @@ function App() {
                 selectDevelopment('expand');
                 setMenu(null);
               }}>Расширить участок <span>{developmentTools.expand.cost} CR</span></button>
-              <button type="button" className="activity-button" disabled={controlsDisabled || game.cash < FLOOR_COST} onClick={() => {
+              {floor === 0 && <button type="button" className="activity-button"
+                disabled={layoutEditingDisabled || game.cash < GENERATOR_COST || (!game.generator && !generatorSite(game))}
+                onClick={() => {
+                  const state = useGame.getState();
+                  if (state.floor !== 0 || state.running || state.resetting || !state.ready || previewMode.current) return;
+                  const next = improveGenerator(state.game);
+                  if (next === state.game || !next.generator) return;
+                  state.setViewedFloorGame(next);
+                  tower.current?.animateConstruction([next.generator], 0xf6c776, 950);
+                }}>{game.generator ? 'Улучшить генераторную' : 'Построить генераторную'} <span>{GENERATOR_COST} CR</span></button>}
+              <button type="button" className="activity-button" disabled={controlsDisabled || game.cash < FLOOR_COST || power <= floorCount} onClick={() => {
                 if (addFloor()) {
                   tower.current?.flashNewFloor();
                   setMenu(null);
                 }
               }}>Построить {floorCount + 1}-й этаж <span>{FLOOR_COST} CR</span></button>
             </div>
+            <p className="development-count">Мощность {power} · этажей {floorCount}.
+              {power <= floorCount && (savedGame.generator ? ' Улучши генераторную для нового этажа.'
+                : ' Построй и улучши генераторную для нового этажа.')}
+              {!savedGame.generator && !generatorSite(savedGame) && ' Для генераторной нужна свободная клетка на первом этаже.'}
+            </p>
             {groupRooms(game.shops).some(group => group.length === 2
               && !group.some(room => room.level >= businessExpansion.serviceUnlockLevel)) && <p className="development-count">
               Третья комната открывается на ур. {businessExpansion.serviceUnlockLevel}.

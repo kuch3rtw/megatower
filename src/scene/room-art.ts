@@ -456,7 +456,7 @@ export function drawRoomInterior(g: Graphics, room: Shop, group: Shop[], layer: 
   }
 }
 
-export function drawRoomAnchors(g: Graphics, room: Shop) {
+export function drawRoomAnchors(g: Graphics, room: Cell) {
   const color = 0x9bffe9;
   for (let i = 0; i <= floorCells; i++) {
     line(g, roomPoint(room, i, 0), roomPoint(room, i, floorCells), color, 0.38, 1);

@@ -20,8 +20,9 @@ export type WallTool = 'wall' | 'door' | 'remove';
 export type WallOverrides = Record<string, WallTool>;
 export type FloorGrid = { width: number; height: number };
 export type FloorLayout = { grid?: FloorGrid; land: Cell[]; shops: Shop[]; corridors: Cell[]; roomDoors?: RoomDoor[]; roomWalls?: WallOverrides };
+export type Generator = Cell & { level: number };
 export type Game = { cash: number; traffic: number; shops: Shop[]; served: number; day: number; done: string[];
-  grid?: FloorGrid; land?: Cell[]; corridors?: Cell[]; upperFloors?: FloorLayout[]; roomDoors?: RoomDoor[]; roomWalls?: WallOverrides; wallVersion?: 1 };
+  generator?: Generator; grid?: FloorGrid; land?: Cell[]; corridors?: Cell[]; upperFloors?: FloorLayout[]; roomDoors?: RoomDoor[]; roomWalls?: WallOverrides; wallVersion?: 1 };
 export const firstBlock: Cell[] = [{ x: 2, y: 2 }, { x: 3, y: 2 }, { x: 2, y: 3 }, { x: 3, y: 3 }];
 const legacyGrid: FloorGrid = { width: 5, height: 5 };
 const initialSandboxLots = Array.from({ length: legacyGrid.width * legacyGrid.height }, (_, index) => ({
@@ -30,6 +31,7 @@ const initialSandboxLots = Array.from({ length: legacyGrid.width * legacyGrid.he
 export const LAND_COST = 70;
 export const CORRIDOR_COST = 25;
 export const FLOOR_COST = 200;
+export const GENERATOR_COST = 80;
 const commonRoomLimit = 2;
 export const roomLimit = commonRoomLimit + 1;
 export const businessExpansion = { serviceUnlockLevel: 2 };
@@ -48,7 +50,7 @@ export function resizeFloorGrid(game: Game, grid: FloorGrid) {
   const { width, height } = grid;
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1
     || !Number.isSafeInteger(width * height)) return null;
-  if ([...landFor(game), ...game.shops, ...(game.corridors ?? [])].some(cell => !gridContains(grid, cell))) return null;
+  if ([...landFor(game), ...game.shops, ...(game.corridors ?? []), ...(game.generator ? [game.generator] : [])].some(cell => !gridContains(grid, cell))) return null;
   const previous = gridFor(game);
   return previous.width === width && previous.height === height ? game : { ...game, grid };
 }
@@ -96,7 +98,7 @@ export function expansionLots(game: Game) {
 
 export function gameOnFloor(game: Game, floor: number): Game {
   const layout = game.upperFloors?.[floor - 1];
-  return layout ? { ...game, ...layout, grid: layout.grid, roomDoors: layout.roomDoors, roomWalls: layout.roomWalls } : game;
+  return layout ? { ...game, ...layout, generator: undefined, grid: layout.grid, roomDoors: layout.roomDoors, roomWalls: layout.roomWalls } : game;
 }
 
 export function saveFloorLayout(game: Game, floor: number, edited: Game): Game {
@@ -107,14 +109,30 @@ export function saveFloorLayout(game: Game, floor: number, edited: Game): Game {
     return game;
   }
   return {
-    ...edited, grid: game.grid, land: game.land, shops: game.shops, corridors: game.corridors, roomDoors: game.roomDoors, roomWalls: game.roomWalls,
+    ...edited, generator: game.generator, grid: game.grid, land: game.land, shops: game.shops, corridors: game.corridors, roomDoors: game.roomDoors, roomWalls: game.roomWalls,
     upperFloors: game.upperFloors.map((layout, index) => index === floor - 1
       ? { grid: edited.grid, land: landFor(edited), shops: edited.shops, corridors: edited.corridors ?? [], roomDoors: edited.roomDoors, roomWalls: edited.roomWalls } : layout)
   };
 }
 
+export function generatorCapacity(game: Game) {
+  return game.generator?.level ?? 1 + (game.upperFloors?.length ?? 0);
+}
+
+export function generatorSite(game: Game) {
+  return landFor(game).find(cell => isFreeCell(game, cell));
+}
+
+export function improveGenerator(game: Game): Game {
+  if (game.cash < GENERATOR_COST) return game;
+  const site = game.generator ?? generatorSite(game);
+  if (!site) return game;
+  const level = generatorCapacity(game) + (game.generator ? 1 : 0);
+  return { ...game, cash: game.cash - GENERATOR_COST, generator: { ...site, level } };
+}
+
 export function buildFloor(game: Game): Game {
-  if (game.cash < FLOOR_COST) {
+  if (game.cash < FLOOR_COST || generatorCapacity(game) <= 1 + (game.upperFloors?.length ?? 0)) {
     return game;
   }
   const upperFloors = game.upperFloors ?? [];
@@ -299,7 +317,8 @@ export function shopAt(game: Game, { x, y }: Cell) {
 
 function isFreeCell(game: Game, cell: Cell) {
   return landFor(game).some(slot => sameCell(slot, cell)) && !shopAt(game, cell)
-    && !game.corridors?.some(corridor => sameCell(corridor, cell));
+    && !game.corridors?.some(corridor => sameCell(corridor, cell))
+    && !(game.generator && sameCell(game.generator, cell));
 }
 
 export function canOpenRoom(game: Game, cell: Cell) {

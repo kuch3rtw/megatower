@@ -1,5 +1,5 @@
 import {expect,test} from 'vitest';
-import {initial,build,buildFloor,earn,moveShop,groupRooms,roomRoute,buildCorridor,expand,gameOnFloor,landFor,migrateBusinessZones,migrateRoomDoors,upgradeBusiness,businessExpansion,saveFloorLayout,CORRIDOR_COST,FLOOR_COST,LAND_COST} from './engine';
+import {generatorCapacity,improveGenerator,initial,build,buildFloor,earn,moveShop,groupRooms,roomRoute,buildCorridor,expand,gameOnFloor,landFor,migrateBusinessZones,migrateRoomDoors,upgradeBusiness,businessExpansion,saveFloorLayout,CORRIDOR_COST,FLOOR_COST,LAND_COST} from './engine';
 test('construction costs credits and rejects occupied cells',()=>{const g=build(initial(),3,2,1);expect(g.cash).toBe(170);expect(build(g,3,2,0)).toBe(g);});
 test('service earns credits',()=>{const g=initial();expect(earn(g,g.shops[0]).cash).toBe(359);});
 
@@ -15,7 +15,7 @@ test('legacy doors survive migration on their own floor and are removed when a r
 });
 
 test('adding a floor spends shared cash and keeps its construction separate from the ground floor', () => {
-  const original = initial();
+  const original = { ...initial(), generator: { x: 3, y: 3, level: 2 } };
   const tower = buildFloor(original);
   expect(tower.cash).toBe(original.cash - FLOOR_COST);
   expect(gameOnFloor(tower, 1).shops).toEqual([]);
@@ -115,4 +115,28 @@ test('upgrading any room raises the entire business once using its highest exist
   expect(upgraded.shops.map(room => room.level)).toEqual([4, 4, 4, 1]);
   expect(upgraded.shops[3]).toBe(uneven.shops[3]);
   expect(upgradeBusiness({ ...uneven, cash: 299 }, uneven.shops[0])).toBeNull();
+});
+
+test('one generator gates extra floors and keeps legacy construction intact', () => {
+  const started = { ...initial(), cash: 1000 };
+  expect(buildFloor(started)).toBe(started);
+  const powered = improveGenerator(started);
+  expect(generatorCapacity(powered)).toBe(1);
+  expect(buildFloor(powered)).toBe(powered);
+  const upgraded = improveGenerator(powered);
+  expect(upgraded.generator).toEqual({ ...powered.generator, level: 2 });
+  const tower = buildFloor(upgraded);
+  expect(tower.upperFloors).toHaveLength(1);
+  expect(buildFloor(tower)).toBe(tower);
+  expect(gameOnFloor(tower, 1).generator).toBeUndefined();
+  expect(saveFloorLayout(tower, 1, gameOnFloor(tower, 1)).generator).toEqual(upgraded.generator);
+
+  const legacy = { ...tower, generator: undefined };
+  expect(generatorCapacity(legacy)).toBe(2);
+  expect(buildFloor(legacy)).toBe(legacy);
+  const installed = improveGenerator(legacy);
+  expect(generatorCapacity(installed)).toBe(2);
+  expect(installed.upperFloors).toBe(legacy.upperFloors);
+  const location = installed.generator!;
+  expect(build(installed, location.x, location.y, 0)).toBe(installed);
 });

@@ -24,7 +24,7 @@ test.each([[5, 5], [7, 7], [9, 9], [9, 6], [101, 5]])('%i × %i supports adjacen
 
 test('each floor can resize independently and legacy migration preserves occupied cells', () => {
   const started = resizeFloorGrid(initial(), { width: 9, height: 7 })!;
-  const tower = buildFloor(started);
+  const tower = buildFloor({ ...started, generator: { x: 3, y: 3, level: 2 } });
   const upper = gameOnFloor(tower, 1);
   expect(gridFor(upper)).toEqual({ width: 9, height: 7 });
   const saved = saveFloorLayout(tower, 1, resizeFloorGrid(upper, { width: 7, height: 9 })!);
