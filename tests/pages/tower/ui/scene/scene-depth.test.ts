@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groundBounds, occlusion, orderByOcclusion } from './scene-depth';
+import { groundBounds, occlusion, orderByOcclusion } from '../../../../../src/pages/tower/ui/scene/scene-depth';
 
 describe('isometric occlusion', () => {
   it('uses the ground axes when a long object has a more forward centre', () => {

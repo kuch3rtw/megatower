@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { gameOnFloor, initial, roomEdgeKey, sameCell } from '../../../entities/tower';
-import { useGame } from './store';
+import { gameOnFloor, initial, roomEdgeKey, sameCell } from '../../../../src/entities/tower';
+import { useGame } from '../../../../src/pages/tower/model/store';
 
 const { writeSave } = vi.hoisted(() => ({ writeSave: vi.fn() }));
 vi.mock('dexie', () => ({

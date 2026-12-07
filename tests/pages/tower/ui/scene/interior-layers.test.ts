@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
-import { boothPlacement } from './booth-art';
-import { occupiedLayer } from './interior-layers';
-import { counterSlots } from '../../../../entities/tower';
+import { boothPlacement } from '../../../../../src/pages/tower/ui/scene/booth-art';
+import { occupiedLayer } from '../../../../../src/pages/tower/ui/scene/interior-layers';
+import { counterSlots } from '../../../../../src/entities/tower';
 
 test('mirrors cushion and tabletop attachment points with the booth', () => {
   const room = { x: 2, y: 3 };

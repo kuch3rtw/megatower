@@ -12,8 +12,8 @@ import {
   resizeFloorGrid,
   saveFloorLayout,
   campaignVisitorPlan
-} from '../../../../entities/tower';
-import { floorViewBounds, iso } from './scene-art';
+} from '../../../../../src/entities/tower';
+import { floorViewBounds, iso } from '../../../../../src/pages/tower/ui/scene/scene-art';
 
 test.each([[5, 5], [7, 7], [9, 9], [9, 6], [101, 5]])('%i × %i supports adjacent expansion at its actual boundary', (width, height) => {
   const started = resizeFloorGrid({ ...initial(), cash: 10000 }, { width, height })!;

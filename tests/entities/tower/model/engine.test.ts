@@ -21,7 +21,7 @@ import {
   CORRIDOR_COST,
   FLOOR_COST,
   LAND_COST
-} from './engine';
+} from '../../../../src/entities/tower/model/engine';
 test('construction costs credits and rejects occupied cells',()=>{const g=build(initial(),3,2,1);expect(g.cash).toBe(170);expect(build(g,3,2,0)).toBe(g);});
 test('service earns credits',()=>{const g=initial();expect(earn(g,g.shops[0]).cash).toBe(359);});
 

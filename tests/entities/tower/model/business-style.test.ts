@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
-import { initial, sandboxGame, styleBusiness, type Game } from './engine';
-import { roomFurniture } from './room-grid';
-import { campaignVisitorPlan } from './visitor-routes';
+import { initial, sandboxGame, styleBusiness, type Game } from '../../../../src/entities/tower/model/engine';
+import { roomFurniture } from '../../../../src/entities/tower/model/room-grid';
+import { campaignVisitorPlan } from '../../../../src/entities/tower/model/visitor-routes';
 
 test('business styling survives serialization and preserves furniture, routes and the neighboring business', () => {
   const game = sandboxGame();

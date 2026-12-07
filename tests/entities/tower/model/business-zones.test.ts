@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
-import { build, businessExpansion, expand, groupRooms, initial } from './engine';
-import { projectWallEdit } from './architecture';
-import { roomEdgeKey, roomEdges } from './room-edges';
-import { campaignVisitorPlan, preservesPublicAccess } from './visitor-routes';
+import { build, businessExpansion, expand, groupRooms, initial } from '../../../../src/entities/tower/model/engine';
+import { projectWallEdit } from '../../../../src/entities/tower/model/architecture';
+import { roomEdgeKey, roomEdges } from '../../../../src/entities/tower/model/room-edges';
+import { campaignVisitorPlan, preservesPublicAccess } from '../../../../src/entities/tower/model/visitor-routes';
 
 test.each([{ x: 2, y: 3 }, { x: 4, y: 2 }])('adds a separate service area at $x,$y', target => {
   const start = { ...initial(), cash: 900 };

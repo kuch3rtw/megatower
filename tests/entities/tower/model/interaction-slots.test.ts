@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { SlotReservations } from './interaction-slots';
-import { counterSlots, placedFurniture } from './room-grid';
+import { SlotReservations } from '../../../../src/entities/tower/model/interaction-slots';
+import { counterSlots, placedFurniture } from '../../../../src/entities/tower/model/room-grid';
 
 test('rotation and relocation transform the approach, pose anchor and facing together', () => {
   const booth = (column: number, row: number, rotated: boolean) => placedFurniture('booth:0:0', {

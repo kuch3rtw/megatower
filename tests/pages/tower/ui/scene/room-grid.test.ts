@@ -12,11 +12,11 @@ import {
   roomEdgeKey,
   roomEdges,
   roomWallHeight
-} from '../../../../entities/tower';
-import { footprintCorners, roomPoint, wallPoint } from './room-projection';
-import { groundAt, iso } from './scene-art';
-import { interiorSpriteFit, interiorFrames, interiorSpritePlacement, type Furniture } from './interior-sprites';
-import { towerPreviewStructure } from './venues';
+} from '../../../../../src/entities/tower';
+import { footprintCorners, roomPoint, wallPoint } from '../../../../../src/pages/tower/ui/scene/room-projection';
+import { groundAt, iso } from '../../../../../src/pages/tower/ui/scene/scene-art';
+import { interiorSpriteFit, interiorFrames, interiorSpritePlacement, type Furniture } from '../../../../../src/pages/tower/ui/scene/interior-sprites';
+import { towerPreviewStructure } from '../../../../../src/pages/tower/ui/scene/venues';
 
 const room = { x: 2, y: 3 };
 

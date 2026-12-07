@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
-import { build, initial, sandboxGame, servicePayment, upgradeBusiness, type Game } from './engine';
-import { furnitureOffers } from './furniture-products';
-import { projectFurniturePurchase, projectFurnitureSale } from './furniture-catalog';
-import { roomFurniture } from './room-grid';
-import { campaignVisitorPlan } from './visitor-routes';
+import { build, initial, sandboxGame, servicePayment, upgradeBusiness, type Game } from '../../../../src/entities/tower/model/engine';
+import { furnitureOffers } from '../../../../src/entities/tower/model/furniture-products';
+import { projectFurniturePurchase, projectFurnitureSale } from '../../../../src/entities/tower/model/furniture-catalog';
+import { roomFurniture } from '../../../../src/entities/tower/model/room-grid';
+import { campaignVisitorPlan } from '../../../../src/entities/tower/model/visitor-routes';
 
 const place = (column: number, row: number) => ({ column, row, rotated: false });
 

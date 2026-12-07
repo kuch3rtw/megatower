@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
-import { gameOnFloor, groupRooms, initial, moveShop, saveFloorLayout } from './engine';
-import { projectWallEdit } from './architecture';
-import { roomEdgeKey, roomEdges } from './room-edges';
-import { campaignVisitorPlan } from './visitor-routes';
+import { gameOnFloor, groupRooms, initial, moveShop, saveFloorLayout } from '../../../../src/entities/tower/model/engine';
+import { projectWallEdit } from '../../../../src/entities/tower/model/architecture';
+import { roomEdgeKey, roomEdges } from '../../../../src/entities/tower/model/room-edges';
+import { campaignVisitorPlan } from '../../../../src/entities/tower/model/visitor-routes';
 
 const arcade = { x: 3, y: 2, kind: 1, level: 1 };
 const start = initial();

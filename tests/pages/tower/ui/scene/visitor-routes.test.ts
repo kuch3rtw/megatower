@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { previewCorridors, previewShops } from './venues';
+import { previewCorridors, previewShops } from '../../../../../src/pages/tower/ui/scene/venues';
 import {
   campaignVisitorPlan,
   demoBooth,
@@ -12,7 +12,7 @@ import {
   projectFurniturePlacement,
   visitorPlan,
   roomFurniture
-} from '../../../../entities/tower';
+} from '../../../../../src/entities/tower';
 
 describe('visitor routes', () => {
   it('only crosses a partition between businesses when a doorway exists', () => {
