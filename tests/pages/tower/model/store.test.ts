@@ -1,22 +1,27 @@
-import { beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { gameOnFloor, initial, roomEdgeKey, sameCell } from '../../../../src/entities/tower';
-import { useGame } from '../../../../src/pages/tower/model/store';
+import { getStoryDialogue, getStoryObjective } from '../../../../src/features/story';
+import { parseCalendarDate, realClock } from '../../../../src/shared/lib/calendar-clock';
+import { load, useGame } from '../../../../src/pages/tower/model/store';
 
-const { writeSave } = vi.hoisted(() => ({ writeSave: vi.fn() }));
+const { readSave, writeSave } = vi.hoisted(() => ({ readSave: vi.fn(), writeSave: vi.fn() }));
 vi.mock('dexie', () => ({
   default: class TestDatabase {
-    saves = { put: writeSave };
+    saves = { get: readSave, put: writeSave };
 
     version() {
-      return { stores: () => { this.saves = { put: writeSave }; } };
+      return { stores: () => { this.saves = { get: readSave, put: writeSave }; } };
     }
   }
 }));
 
 beforeEach(() => {
+  readSave.mockReset();
   writeSave.mockReset();
   useGame.setState({
-    game: { ...initial(), cash: 70, traffic: 14, day: 3 },
+    game: { ...initial(), cash: 70, traffic: 14, day: 3, calendarDay: realClock.today() },
+    developer: false,
+    simulationSpeed: 1,
     ready: true,
     running: false,
     floor: 0,
@@ -27,6 +32,11 @@ beforeEach(() => {
     order: null,
     error: ''
   });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 test('revenue unlocks construction during a shift, keeping the entrance and updating the visitor plan', () => {
@@ -77,8 +87,11 @@ test('reset writes the starting save and clears a pending move', async () => {
 
   await expect(reset()).resolves.toBe(true);
   expect(writeSave).toHaveBeenCalledOnce();
-  expect(writeSave).toHaveBeenCalledWith({ id: 1, game: initial() });
-  expect(useGame.getState()).toMatchObject({ game: initial(), order: null, resetting: false });
+  const { game } = useGame.getState();
+  expect(writeSave).toHaveBeenCalledWith({ id: 1, game });
+  expect(useGame.getState()).toMatchObject({
+    game: { shops: [], story: { active: { scene: 'CH01-01', line: 0 } } }, order: null, resetting: false
+  });
 });
 
 test('a failed reset keeps the current game and reports the save failure', async () => {
@@ -153,7 +166,10 @@ test('confirming a furniture purchase charges the session and persists the resul
 
 test('traffic is awarded once per activity per day using the latest session state', () => {
   writeSave.mockResolvedValue(1);
-  const { completeActivity, advanceDay } = useGame.getState();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 11, 7, 23, 59));
+  useGame.setState(({ game }) => ({ game: { ...game, calendarDay: realClock.today() } }));
+  const { completeActivity, syncDay } = useGame.getState();
   completeActivity('Тренировка');
   completeActivity('Тренировка');
   completeActivity('Прогулка');
@@ -161,7 +177,9 @@ test('traffic is awarded once per activity per day using the latest session stat
   expect(useGame.getState().game).toMatchObject({ day: 3, traffic: 44, done: ['Тренировка', 'Прогулка'] });
   expect(writeSave).toHaveBeenCalledTimes(2);
 
-  advanceDay();
+  vi.setSystemTime(new Date(2026, 11, 8, 0, 1));
+  syncDay();
+  syncDay();
   completeActivity('Тренировка');
   expect(useGame.getState().game).toMatchObject({ day: 4, traffic: 64, done: ['Тренировка'] });
   expect(writeSave).toHaveBeenCalledTimes(4);
@@ -225,4 +243,214 @@ test('venue commands persist the style, upgrade and furniture sale on the curren
   expect(updated).toMatchObject({ cash: 237, shops: [{ level: 2, style: { lighting: 'cool' }, transferredFurniture: {} }] });
   expect(writeSave).toHaveBeenCalledTimes(4);
   expect(writeSave).toHaveBeenLastCalledWith({ id: 1, game: updated });
+});
+
+function finishDialogue() {
+  const { game, advanceDialogue } = useGame.getState();
+  const dialogue = getStoryDialogue(game)!;
+  for (let line = dialogue.cursor.line; line < dialogue.total; line++) {
+    advanceDialogue({ ...dialogue.cursor, line });
+  }
+}
+
+test('a fresh save plays the introduction and resumes its exact line after reload', async () => {
+  writeSave.mockResolvedValue(1);
+  await load();
+  const { game, advanceDialogue, select } = useGame.getState();
+  const opening = getStoryDialogue(game)!;
+  expect(game.shops).toEqual([]);
+  expect(opening.cursor).toEqual({ scene: 'CH01-01', line: 0 });
+  select(0);
+  expect(useGame.getState().order).toBeNull();
+
+  advanceDialogue(opening.cursor);
+  advanceDialogue(opening.cursor);
+  const midDialogue = writeSave.mock.lastCall?.[0];
+  expect(midDialogue.game.story.active).toEqual({ scene: 'CH01-01', line: 1 });
+  readSave.mockResolvedValue(structuredClone(midDialogue));
+  await load();
+  expect(getStoryDialogue(useGame.getState().game)?.cursor).toEqual({ scene: 'CH01-01', line: 1 });
+
+  finishDialogue();
+  const afterIntro = writeSave.mock.lastCall?.[0];
+  const writes = writeSave.mock.calls.length;
+  advanceDialogue({ scene: 'CH01-01', line: opening.total - 1 });
+  expect(writeSave).toHaveBeenCalledTimes(writes);
+  readSave.mockResolvedValue(structuredClone(afterIntro));
+  await load();
+  expect(getStoryDialogue(useGame.getState().game)).toBeUndefined();
+  expect(useGame.getState().game.story).toMatchObject({
+    completed: ['CH01-01'], unlocks: ['build-ramen'], objective: { id: 'build-ramen', completed: false }
+  });
+});
+
+test('the opening scenes lead from the first customer to the capacity objective', async () => {
+  writeSave.mockResolvedValue(1);
+  await load();
+  const commands = useGame.getState();
+  finishDialogue();
+  commands.select(1);
+  expect(useGame.getState().order).toBeNull();
+  const cell = { x: 2, y: 2 };
+  commands.select(0);
+  expect(useGame.getState().order).toMatchObject({ type: 'build', destination: cell });
+  expect(useGame.getState().game.cash).toBe(350);
+  commands.planPlacement({ x: 3, y: 3 });
+  expect(commands.confirmPlacement()).toMatchObject(cell);
+  expect(commands.confirmPlacement()).toBeNull();
+  expect(useGame.getState().game.cash).toBe(230);
+  const edit = {
+    source: cell, room: cell, id: 'booth', name: 'booth' as const, purchase: true,
+    placement: { column: 3, row: 1, rotated: true }
+  };
+  expect(getStoryDialogue(useGame.getState().game)?.cursor.scene).toBe('CH01-02');
+  expect(commands.confirmFurnitureEdit(edit)).toBe(false);
+  finishDialogue();
+  commands.run(true);
+  expect(useGame.getState().running).toBe(false);
+  expect(commands.confirmFurnitureEdit(edit)).toBe(true);
+  expect(getStoryDialogue(useGame.getState().game)?.cursor.scene).toBe('CH01-03');
+  expect(commands.completeVisit(useGame.getState().game.shops[0], 'booth')).toBeNull();
+  finishDialogue();
+
+  commands.run(true);
+  const { shift, game } = useGame.getState();
+  expect(shift?.singleVisit).toEqual({ servedAtStart: 0 });
+  expect(shift?.visits.every(visit => visit.slot.pose === 'seated')).toBe(true);
+  const { shop, slot } = shift!.visits[0];
+  expect(commands.completeVisit(shop, slot.equipment)).toBe(10);
+  expect(commands.completeVisit(shop, slot.equipment)).toBeNull();
+  const paid = useGame.getState().game;
+  expect(paid).toMatchObject({ traffic: 0, cash: game.cash + 10, served: 1, servedByBusiness: { [shop.businessId!]: 1 } });
+  expect(getStoryDialogue(paid)?.cursor.scene).toBe('CH01-04');
+  finishDialogue();
+  commands.run(false);
+  expect(getStoryObjective(useGame.getState().game)).toMatchObject({ goal: 'ramen-visited', current: 1, target: 3 });
+  const oldGame = useGame.getState().game;
+  readSave.mockResolvedValue({
+    id: 1, game: { ...oldGame, story: { ...oldGame.story, objective: { id: 'first-customer', completed: true } } }
+  });
+  await load();
+  expect(getStoryObjective(useGame.getState().game)).toMatchObject({ goal: 'ramen-visited', current: 1, target: 3 });
+  expect(getStoryDialogue(useGame.getState().game)).toBeUndefined();
+
+  for (const servedAtStart of [1, 2]) {
+    commands.run(true);
+    expect(useGame.getState().shift?.singleVisit).toEqual({ servedAtStart });
+    expect(commands.completeVisit(shop, slot.equipment)).toBe(10);
+    expect(commands.completeVisit(shop, slot.equipment)).toBeNull();
+    commands.run(false);
+  }
+  expect(getStoryDialogue(useGame.getState().game)?.cursor.scene).toBe('CH01-05');
+  finishDialogue();
+  expect(getStoryObjective(useGame.getState().game)).toMatchObject({ goal: 'ramen-capacity', current: 1, target: 2 });
+  commands.select(0);
+  commands.planPlacement({ x: 2, y: 3 });
+  expect(commands.confirmPlacement()).toMatchObject({ x: 2, y: 3 });
+  const expandedGame = useGame.getState().game;
+  expect(expandedGame.shops[1].businessId).toBe(shop.businessId);
+  expect(expandedGame.cash).toBe(50);
+  readSave.mockResolvedValue({ id: 1, game: expandedGame });
+  await load();
+
+  const expansion = { x: 2, y: 3 };
+  expect(commands.confirmFurnitureEdit({ ...edit, source: expansion, room: expansion })).toBe(true);
+  const equipped = useGame.getState().game;
+  const [booth] = Object.values(equipped.shops[1].transferredFurniture ?? {});
+  expect(booth.paid).toBe(0);
+  expect(equipped).toMatchObject({ cash: 50, expansionBoothClaimed: true });
+  expect(getStoryObjective(equipped)).toMatchObject({ goal: 'ramen-capacity', completed: true });
+
+  commands.completeActivity('Готовка');
+  commands.run(true);
+  expect(useGame.getState().running).toBe(true);
+  expect(useGame.getState().shift?.singleVisit).toBeUndefined();
+  expect(commands.completeVisit(shop, slot.equipment)).toBe(10);
+  expect(getStoryDialogue(useGame.getState().game)).toBeUndefined();
+});
+
+test('a legacy save remains playable without starting the story', async () => {
+  readSave.mockResolvedValue({ id: 1, game: { ...initial(), cash: 444, served: 9 } });
+  await load();
+  const { game } = useGame.getState();
+  expect(game).toMatchObject({ cash: 444, served: 9, shops: [{ kind: 0 }] });
+  expect(game.story).toBeUndefined();
+  expect(writeSave).toHaveBeenCalledWith({ id: 1, game: { ...game, calendarDay: realClock.today() } });
+});
+
+
+test('developer progression handles partial, successful and missed days across a month without changing the campaign', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 11, 7, 12));
+  const baseline = { ...useGame.getState().game, calendarDay: realClock.today() };
+  const saves = new Map<number, { id: number; game: typeof baseline }>([[1, { id: 1, game: baseline }]]);
+  const session = new Map<string, string>();
+  vi.stubGlobal('sessionStorage', {
+    getItem: (key: string) => session.get(key),
+    setItem: (key: string, value: string) => session.set(key, value),
+    removeItem: (key: string) => session.delete(key)
+  });
+  readSave.mockImplementation(async (id: number) => structuredClone(saves.get(id)));
+  writeSave.mockImplementation(async (record: { id: number; game: typeof baseline }) => {
+    saves.set(record.id, structuredClone(record));
+    return record.id;
+  });
+
+  const commands = useGame.getState();
+  await expect(commands.setDeveloper(true)).resolves.toBe(true);
+  const started = useGame.getState().game;
+  const day = parseCalendarDate('2026-12-07');
+  expect(started.calendarDay).toBe(day);
+  commands.completeActivity('Тренировка');
+  commands.completeActivity('Тренировка');
+  expect(useGame.getState().game).toMatchObject({ traffic: 20, done: ['Тренировка'] });
+
+  commands.advanceCalendar(day + 1);
+  commands.completeAllActivities();
+  commands.completeAllActivities();
+  expect(useGame.getState().game).toMatchObject({ day: 2, traffic: 84 });
+  expect(useGame.getState().game.done).toHaveLength(7);
+
+  commands.advanceCalendar(day + 2);
+  commands.completeAllActivities();
+  commands.advanceCalendar(day + 9);
+  commands.advanceCalendar(day + 30);
+  commands.advanceCalendar(day + 30);
+  commands.advanceCalendar(day);
+  commands.advanceCalendar(parseCalendarDate('2027-02-29'));
+  expect(useGame.getState().game).toMatchObject({
+    day: 31, calendarDay: day + 30, done: [], traffic: 148, cash: started.cash, served: started.served
+  });
+
+  commands.setSimulationSpeed(60);
+  vi.setSystemTime(new Date(2026, 11, 7, 21));
+  commands.syncDay();
+  expect(useGame.getState().game.calendarDay).toBe(day + 30);
+
+  useGame.setState({ ready: false, developer: false, game: initial() });
+  await load();
+  expect(useGame.getState()).toMatchObject({ developer: true, simulationSpeed: 1, game: { calendarDay: day + 30 } });
+  await expect(commands.reset()).resolves.toBe(true);
+  expect(useGame.getState().game).toMatchObject({ day: 1, calendarDay: day, traffic: 0 });
+  expect(writeSave.mock.calls.every(([record]) => record.id === 2)).toBe(true);
+  expect(saves.get(1)?.game).toEqual(baseline);
+
+  await expect(commands.setDeveloper(false)).resolves.toBe(true);
+  expect(useGame.getState()).toMatchObject({ developer: false, game: baseline });
+  expect(session.size).toBe(0);
+});
+
+test('the first activity after several real days opens the current day before awarding traffic', () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2027, 0, 4, 12));
+  const day = realClock.today();
+  useGame.setState(({ game }) => ({ game: { ...game, calendarDay: day - 7, done: ['Готовка'] } }));
+  writeSave.mockResolvedValue(1);
+
+  useGame.getState().completeActivity('Готовка');
+  expect(useGame.getState().game).toMatchObject({ calendarDay: day, day: 10, traffic: 19, done: ['Готовка'] });
+  vi.setSystemTime(new Date(2027, 0, 3, 12));
+  useGame.getState().completeActivity('Готовка');
+  useGame.getState().syncDay();
+  expect(writeSave).toHaveBeenCalledOnce();
 });

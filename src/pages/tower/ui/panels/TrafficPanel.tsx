@@ -8,16 +8,17 @@ type Props = {
   game: Pick<Game, 'done' | 'traffic'>;
   controlsDisabled: boolean;
   running: boolean;
+  canOpen: boolean;
+  openLabel: string;
   onOpen: () => void;
   onActivity: (name: TrafficActivity) => void;
-  onNextDay: () => void;
 };
 
-export function TrafficPanel({ hidden, game, controlsDisabled, running, onOpen, onActivity, onNextDay }: Props) {
+export function TrafficPanel({ hidden, game, controlsDisabled, running, canOpen, openLabel, onOpen, onActivity }: Props) {
   return (
     <section className={styles['control-section']} hidden={hidden}>
-      <button type="button" className={styles['open-button']} disabled={controlsDisabled || running || !game.traffic} onClick={onOpen}>
-        {running ? 'Башня открыта…' : 'Открыть башню'}<span aria-hidden="true">↗</span>
+      <button type="button" className={styles['open-button']} disabled={controlsDisabled || running || !canOpen} onClick={onOpen}>
+        {running ? 'Башня открыта…' : openLabel}<span aria-hidden="true">↗</span>
       </button>
       <p className={styles['traffic-hint']}>Отмечай выполненные дела. Каждое даёт трафик раз за игровой день.</p>
       <div className={`${styles['horizontal-strip']} ${styles['traffic-activities']}`}>
@@ -36,12 +37,6 @@ export function TrafficPanel({ hidden, game, controlsDisabled, running, onOpen, 
           );
         })}
       </div>
-      <button
-        type="button"
-        className={styles['next-day']}
-        disabled={controlsDisabled}
-        onClick={onNextDay}
-      >Следующий тестовый день</button>
     </section>
   );
 }

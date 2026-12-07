@@ -1,9 +1,10 @@
 import {
   build, buildCorridor, canBuild, canExpand, canMove, canOpenRoom, catalog, CORRIDOR_COST, expand,
-  improveGenerator, LAND_COST, moveShop, preservesPublicAccess, sameCell, shopAt,
+  expansionBusiness, improveGenerator, LAND_COST, moveShop, preservesPublicAccess, sameCell, shopAt,
   type Cell, type Entry, type Game
 } from '../../../entities/tower';
 
+import { canBuildStoryVenue, type StoryGame } from '../../../features/story';
 import { developmentTools } from './constants';
 import type { PlacementOrder } from './types';
 
@@ -22,13 +23,15 @@ export function placementSpec(game: Game, order: PlacementOrder | null) {
   return kind === null ? null : catalog[kind];
 }
 
-export function canPlace(game: Game, order: PlacementOrder, cell: Cell, entrance?: Cell) {
+export function canPlace(game: StoryGame, order: PlacementOrder, cell: Cell, entrance?: Cell) {
   if (entrance && order.type !== 'expand' && sameCell(entrance, cell)) {
     return false;
   }
   switch (order.type) {
     case 'generator': return improveGenerator(game, cell) !== game;
-    case 'build': return canBuild(game, cell.x, cell.y, order.kind);
+    case 'build':
+      return canBuildStoryVenue(game, order.kind) && canBuild(game, cell.x, cell.y, order.kind)
+        && (!game.story || !game.shops.length || Boolean(expansionBusiness(game, cell, order.kind)));
     case 'move': return canMove(game, order.from, cell);
     case 'expand': return game.cash >= LAND_COST && canExpand(game, cell);
     case 'corridor': return game.cash >= CORRIDOR_COST && canOpenRoom(game, cell);

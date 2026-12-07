@@ -30,7 +30,7 @@ export type SceneLabel = Point & { element: HTMLElement; width: number; height: 
 
 export type SceneSession = Pick<GameStore,
   'game' | 'floor' | 'order' | 'running' | 'shift' | 'reservedEntrance' | 'ready' | 'resetting' | 'sandbox'
-  | 'planPlacement' | 'confirmWallEdit' | 'confirmFurnitureEdit' | 'run' | 'completeVisit'
+  | 'simulationSpeed' | 'planPlacement' | 'confirmWallEdit' | 'confirmFurnitureEdit' | 'run' | 'completeVisit'
 >;
 
 
@@ -42,6 +42,7 @@ export type FloorRenderState = {
   roomWalls?: WallOverrides;
   generator?: Generator;
   layout: SceneSession['shift'];
+  previewCell?: Cell;
   showStreetEntry: boolean;
   showLand: boolean;
 };

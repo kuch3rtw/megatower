@@ -20,6 +20,7 @@ export class FloorVisitors {
   private displayedShift: SceneSession['shift'] = null;
   private readonly reservations = new SlotReservations();
   private readonly visitors = new Map<number, Visitor>();
+  private readonly routes = new WeakMap<VisitorVisual['actor'], Phaser.Tweens.Tween>();
   private readonly labels = new Set<SceneLabel>();
   private readonly labelOrigin = new Phaser.Math.Vector2();
   private previewVisitors: VisitorVisual[] = [];
@@ -29,7 +30,7 @@ export class FloorVisitors {
   constructor(
     private readonly scene: Phaser.Scene,
     private readonly floor: Pick<FloorRenderer, 'getScenery' | 'furnitureForSlot'>,
-    private readonly getSession: () => Pick<SceneSession, 'run' | 'completeVisit' | 'sandbox'>,
+    private readonly getSession: () => Pick<SceneSession, 'run' | 'running' | 'completeVisit' | 'sandbox'>,
     private readonly labelLayer: HTMLElement,
     private readonly showLabels: () => boolean
   ) {
@@ -109,6 +110,7 @@ export class FloorVisitors {
       if (!shift?.visits.some(visit => sameVisitRoute(ticket.visit, visit))) {
         this.visitors.delete(sequence);
         this.reservations.release(sequence);
+        this.routes.get(ticket.actor)?.remove();
         this.scene.tweens.killTweensOf(ticket.actor);
         if (ticket.label) this.removeLabel(ticket.label);
         ticket.prop?.destroy();
@@ -131,21 +133,22 @@ export class FloorVisitors {
     return true;
   }
 
-  update(time: number, game: Game, shift: SceneSession['shift'], visible: boolean) {
-    this.updateVisits(time, game, shift);
+  update(time: number, game: Game, shift: SceneSession['shift'], visible: boolean, paused: boolean) {
+    if (!paused) this.updateVisits(time, game, shift);
     for (const { actor, prop } of this.visitors.values()) {
       actor.setVisible(visible);
       prop?.setVisible(visible);
     }
   }
 
-  renderPreview(shops: Shop[], layout: SceneSession['shift'], preview: boolean, sandboxOnGround: boolean, artPreview: boolean) {
+  renderPreview(shops: Shop[], layout: SceneSession['shift'], preview: boolean, showRamenWorker: boolean, artPreview: boolean) {
     this.previewVisitors.forEach(visitor => {
+      this.routes.get(visitor.actor)?.remove();
       this.scene.tweens.killTweensOf(visitor.actor);
       visitor.actor.destroy();
     });
     this.previewVisitors = [];
-    if (!preview && sandboxOnGround) {
+    if (!preview && showRamenWorker) {
       const kitchen = groupRooms(shops).find(group => group[0].kind === 0);
       if (kitchen) {
         const { shop, placement } = groupCounter(kitchen);
@@ -203,12 +206,12 @@ export class FloorVisitors {
       return;
     }
     const active = [...this.visitors.values()];
-    if (!game.traffic && !active.length) {
+    if (!shift.singleVisit && !game.traffic && !active.length) {
       this.getSession().run(false);
       return;
     }
     const pending = active.filter(visitor => !visitor.paid).length;
-    if (active.length >= 6 || game.traffic <= pending || time < this.arrivalAt) {
+    if (shift.singleVisit ? active.length > 0 : active.length >= 6 || game.traffic <= pending || time < this.arrivalAt) {
       return;
     }
     const available = shift.visits.filter(visit => !this.reservations.occupied(visit.slot.id));
@@ -219,7 +222,7 @@ export class FloorVisitors {
     if (visit) {
       const sequence = this.visitorSequence++;
       this.arrivalAt = time + 470 + (sequence % 3) * 90;
-      this.startVisit(visit, sequence);
+      this.startVisit(visit, sequence, Boolean(shift.singleVisit));
     }
   }
 
@@ -278,21 +281,34 @@ export class FloorVisitors {
   }
 
   private walkVisitor(visitor: VisitorVisual, style: number, points: Point[], onComplete?: () => void, loop = 0, delay = 0) {
-    this.scene.tweens.chain({
-      targets: visitor.actor,
-      delay,
-      loop,
-      tweens: points.slice(1).map((point, index) => {
-        const from = points[index];
-        const direction = point.x - from.x;
-        return {
-          ...point,
-          duration: Math.max(95, Math.hypot(direction, point.y - from.y) * 16),
-          onUpdate: () => this.poseVisitor(visitor, style, this.scene.time.now, direction)
-        };
-      }),
-      onComplete
+    let duration = 0;
+    const segments = points.slice(1).map((to, index) => {
+      const from = points[index];
+      const start = duration;
+      duration += Math.max(95, Math.hypot(to.x - from.x, to.y - from.y) * 16);
+      return { from, to, start, end: duration };
     });
+    if (!segments.length) {
+      onComplete?.();
+      return;
+    }
+    // One tween preserves route timing even when a frame spans several waypoints.
+    const tween = this.scene.tweens.addCounter({
+      from: 0, to: duration, duration, delay, repeat: loop,
+      onUpdate: tween => {
+        const elapsed = tween.getValue() ?? 0;
+        const segment = segments.find(({ end }) => elapsed <= end) ?? segments[segments.length - 1];
+        const fraction = (elapsed - segment.start) / (segment.end - segment.start);
+        const { from, to } = segment;
+        visitor.actor.setPosition(Phaser.Math.Linear(from.x, to.x, fraction), Phaser.Math.Linear(from.y, to.y, fraction));
+        this.poseVisitor(visitor, style, elapsed, to.x - from.x);
+      },
+      onComplete: () => {
+        this.routes.delete(visitor.actor);
+        onComplete?.();
+      }
+    });
+    this.routes.set(visitor.actor, tween);
   }
 
   private furnitureForSlot(slot: InteractionSlot) {
@@ -328,7 +344,7 @@ export class FloorVisitors {
     return plate;
   }
 
-  private startVisit(visit: Visit, sequence: number) {
+  private startVisit(visit: Visit, sequence: number, singleVisit = false) {
     if (!this.reservations.reserve(visit.slot.id, sequence)) return;
     const { shop, path, slot } = visit;
     const points = path.map(point => iso(point.x, point.y, floorHeight));
@@ -341,13 +357,13 @@ export class FloorVisitors {
     const ticket: Visitor = { visit, style, paid: false, actor: visual.actor };
     this.visitors.set(sequence, ticket);
     this.walkVisitor(visual, style, points, () => {
-      if (!this.visitors.has(sequence)) return;
+      if (!this.visitors.has(sequence) || !this.getSession().running) return;
       this.occupyFurniture(visual, style, { shop, slot });
       const seated = slot.pose === 'seated' && slot.action === 'eat';
       const demonstration = this.getSession().sandbox && slot.id.includes(`:${demoBooth}:`);
       const wait = seated ? (demonstration ? 620 : 190) : 0;
       const eat = () => {
-        if (!this.visitors.has(sequence)) return;
+        if (!this.visitors.has(sequence) || !this.getSession().running) return;
         if (seated) {
           visual.motion = 'eat';
           ticket.prop = this.servePlate(visual, shop, slot);
@@ -359,7 +375,7 @@ export class FloorVisitors {
       else eat();
       const duration = demonstration ? 3400 + wait : activities[shop.kind].duration;
       this.scene.time.delayedCall(duration, () => {
-        if (!this.visitors.has(sequence)) return;
+        if (!this.visitors.has(sequence) || !this.getSession().running) return;
         if (ticket.label) this.removeLabel(ticket.label);
         ticket.label = undefined;
         const revenue = this.getSession().completeVisit(shop, slot.equipment);
@@ -375,6 +391,7 @@ export class FloorVisitors {
           visual.actor.destroy();
           this.visitors.delete(sequence);
           this.reservations.release(sequence);
+          if (singleVisit) this.getSession().run(false);
         });
       });
     });

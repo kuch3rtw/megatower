@@ -7,12 +7,14 @@ import { campaignVisitorPlan, furnitureApproachId, hasClearOpening, preservesPub
 import { furnitureOffers, type Product } from './furniture-products';
 
 
-export function projectFurniturePurchase(game: Game, cell: Cell, name: Product['name'], placement: CounterPlacement) {
+export function projectFurniturePurchase(game: Game, cell: Cell, name: Product['name'], placement: CounterPlacement, options?: { waivePrice: boolean }) {
   const groups = groupRooms(game.shops);
   const group = groups.find(rooms => rooms.some(room => sameCell(room, cell)));
   const shop = group?.find(room => sameCell(room, cell));
   const offer = shop && furnitureOffers(shop).find(item => item.name === name);
-  if (!shop || !group || !offer || game.cash < offer.price) return null;
+  if (!shop || !group || !offer) return null;
+  const price = options?.waivePrice ? 0 : offer.price;
+  if (game.cash < price) return null;
   if (businessLevel(group) < (offer.requiresLevel ?? 1)) return null;
   const furniture = roomFurniture(shop, group.indexOf(shop));
   if (furniture.filter(item => item.name === name).length >= offer.limit) return null;
@@ -26,12 +28,12 @@ export function projectFurniturePurchase(game: Game, cell: Cell, name: Product['
   let index = 1;
   while (game.shops.some(room => room.transferredFurniture?.[`${prefix}:${index}`])) index++;
   const id = `${prefix}:${index}`;
-  instances[id] = { name, base: offer.base, baseStops: offer.baseStops, placement, paid: offer.price };
+  instances[id] = { name, base: offer.base, baseStops: offer.baseStops, placement, paid: price };
   const piece = placedFurniture(id, instances[id]);
   if (!canFitFurniture(piece.footprint, obstacles)) return null;
 
   const before = campaignVisitorPlan(game);
-  const next = { ...game, cash: game.cash - offer.price,
+  const next = { ...game, cash: game.cash - price,
     shops: game.shops.map(room => room === shop ? { ...room, transferredFurniture: instances } : room) };
   const after = campaignVisitorPlan(next, before?.entry);
   if (!after || !preservesPublicAccess(game, next, before?.entry)

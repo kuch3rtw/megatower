@@ -1,5 +1,7 @@
+import type { DialogueCursor } from '../../../entities/story';
+import type { TowerGame } from './calendar';
 import type {
-  Cell, CounterPlacement, FloorGrid, FurnitureSprite, Game, RoomEdge, RoomStyle, Shop, visitorPlan, WallTool
+  Cell, CounterPlacement, FloorGrid, FurnitureSprite, RoomEdge, RoomStyle, Shop, visitorPlan, WallTool
 } from '../../../entities/tower';
 import type { developmentTools, trafficActivities } from './constants';
 
@@ -20,12 +22,16 @@ type FurnitureEdit = {
 export type TrafficActivity = typeof trafficActivities[number]['name'];
 type GeneratorDevelopment = { type: 'placement' } | { type: 'upgraded'; cell: Cell };
 
+export type Shift = NonNullable<ReturnType<typeof visitorPlan>> & { singleVisit?: { servedAtStart: number } };
+
+export type SimulationSpeed = 0 | 1 | 5 | 10 | 60;
+
 export type GameStore = {
-  game: Game;
+  game: TowerGame;
   floor: number;
   order: PlacementOrder | null;
   running: boolean;
-  shift: ReturnType<typeof visitorPlan>;
+  shift: Shift | null;
   reservedEntrance?: Cell;
   ready: boolean;
   resetting: boolean;
@@ -39,7 +45,13 @@ export type GameStore = {
   upgradeVenue: (room: Cell) => Shop[] | null;
   sellFurniture: (room: Cell, id: string) => boolean;
   completeActivity: (name: TrafficActivity) => void;
-  advanceDay: () => void;
+  syncDay: () => void;
+  developer: boolean;
+  simulationSpeed: SimulationSpeed;
+  setDeveloper: (active: boolean) => Promise<boolean>;
+  setSimulationSpeed: (speed: SimulationSpeed) => void;
+  advanceCalendar: (target: number) => void;
+  completeAllActivities: () => void;
   select: (kind: number) => void;
   selectDevelopment: (tool: DevelopmentTool) => void;
   setSandbox: (active: boolean) => void;
@@ -51,5 +63,6 @@ export type GameStore = {
   confirmFurnitureEdit: (edit: FurnitureEdit) => boolean;
   run: (running: boolean) => void;
   completeVisit: (shop: Shop, equipment?: FurnitureSprite) => number | null;
+  advanceDialogue: (cursor: DialogueCursor) => void;
   reset: () => Promise<boolean>;
 };

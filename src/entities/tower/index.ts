@@ -36,6 +36,7 @@ export {
   canMove,
   canOpenRoom,
   expand,
+  expansionBusiness,
   expansionLots,
   gameOnFloor,
   generatorCapacity,
@@ -91,6 +92,7 @@ export type { Entry, Visit } from './model/visitor-route-types';
 export {
   campaignVisitorPlan,
   chooseVisit,
+  furnitureApproachId,
   preservesPublicAccess,
   projectCounterPlacement,
   projectFurniturePlacement,

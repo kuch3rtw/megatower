@@ -1,0 +1,58 @@
+.dialogue, .objective {
+  color: #eef4fa;
+  background: #192630f5;
+  border: 1px solid #536776;
+  border-radius: 12px;
+  box-shadow: 0 6px 24px #080f1c9e;
+}
+.dialogue {
+  position: absolute;
+  z-index: 4;
+  inset: auto max(12px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  max-width: 580px;
+  margin-inline: auto;
+  padding: clamp(10px, 3vw, 18px);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: start;
+}
+.portrait {
+  width: 44px;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  object-fit: cover;
+  border: 1px solid #567578;
+  border-radius: 8px;
+  background: #243f45;
+  color: #95f2d9;
+  font: 700 19px var(--mono);
+}
+.line strong { color: #95f2d9; }
+.line p, .objective p { margin: 4px 0 0; line-height: 1.4; }
+.actions {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.actions span, .objectiveHeading span { font-size: 12px; color: #beccd8; }
+.actions button, .objective button {
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 1px solid #6fae9e;
+  border-radius: 7px;
+  background: #26443f;
+  color: #ecfff9;
+}
+.objective {
+  width: min(100%, 360px);
+  padding: 8px 12px;
+  font-size: 13px;
+  pointer-events: auto;
+}
+.objectiveHeading { display: flex; justify-content: space-between; gap: 8px; }
+.objectiveActions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }

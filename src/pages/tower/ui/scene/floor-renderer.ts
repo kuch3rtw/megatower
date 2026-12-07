@@ -19,14 +19,18 @@ import { groundBounds, orderByOcclusion } from './scene-depth';
 import type { Construction, FloorRenderState, InteriorLayers, ScenePart, Scenery } from './scene-types';
 import { venues } from './venues';
 
+const previewOpacity = 0.4;
+
 export class FloorRenderer {
   private readonly shopLights: Phaser.GameObjects.Graphics;
+  private readonly previewFloor: Phaser.GameObjects.Graphics;
   private readonly roomFloors: Phaser.GameObjects.Graphics;
   private readonly landFloor: Phaser.GameObjects.Graphics;
   private readonly floorMaterials: Phaser.GameObjects.Container;
   private readonly roomAnchors: Phaser.GameObjects.Graphics;
   private readonly entryFrame: Phaser.GameObjects.Graphics;
   private entryOpen?: boolean;
+  private previewCell?: Cell;
   private readonly layeredFurniture = new Map<string, InteriorLayers>();
   private readonly furnitureHits = new Map<Phaser.GameObjects.Image, { shop: Shop; id: string; name: Furniture; footprint: Footprint }>();
   private shopSprites: {
@@ -41,6 +45,7 @@ export class FloorRenderer {
     this.landFloor = scene.add.graphics().setDepth(3);
     this.shopLights = scene.add.graphics().setDepth(6);
     this.roomFloors = scene.add.graphics().setDepth(90);
+    this.previewFloor = scene.add.graphics().setDepth(90).setAlpha(previewOpacity);
     this.floorMaterials = scene.add.container().setDepth(91);
     this.roomAnchors = scene.add.graphics().setDepth(750).setVisible(showGrid);
     this.entryFrame = scene.add.graphics();
@@ -72,7 +77,7 @@ export class FloorRenderer {
 
   updateRoomEffects(time: number, moving: Cell | null, construction: Construction[]) {
     for (const { shop, parts, walls } of this.shopSprites) {
-      const alpha = moving?.x === shop.x && moving.y === shop.y ? 0.42 : 1;
+      const alpha = moving && sameCell(moving, shop) ? 0.42 : this.placementOpacity(shop);
       const effect = construction.find(item => item.room && sameCell(item.room, shop));
       const progress = effect ? (time - effect.started) / effect.duration : 1;
       const wallReveal = Phaser.Math.Clamp(progress / interiorWorkStart, 0, 1);
@@ -82,6 +87,10 @@ export class FloorRenderer {
         wall.setAlpha(alpha * wallReveal).setY(15 * (1 - wallReveal));
       }
     }
+  }
+
+  private placementOpacity(cell: Cell) {
+    return this.previewCell && sameCell(this.previewCell, cell) ? previewOpacity : 1;
   }
 
   private addRoom(cell: Cell, kind: number) {
@@ -135,8 +144,9 @@ export class FloorRenderer {
   }
 
   render({
-    shops, land, corridors, roomDoors, roomWalls, generator, layout, showStreetEntry, showLand
+    shops, land, corridors, roomDoors, roomWalls, generator, layout, previewCell, showStreetEntry, showLand
   }: FloorRenderState) {
+    this.previewCell = previewCell;
     let width = 7, depth = 7;
     for (const cell of land) {
       width = Math.max(width, cell.x + 2);
@@ -148,10 +158,11 @@ export class FloorRenderer {
     this.layeredFurniture.clear();
     this.shopLights.clear();
     this.roomFloors.clear();
+    this.previewFloor.clear();
     this.floorMaterials.removeAll(true);
     this.landFloor.clear();
     this.roomAnchors.clear();
-    this.entryFrame.clear();
+    this.entryFrame.clear().setAlpha(1);
     this.entryOpen = undefined;
     for (const { object } of this.scenery) {
       if (object !== this.entryFrame) {
@@ -179,6 +190,7 @@ export class FloorRenderer {
     if (streetEntry) {
       const { at, outside, direction: [dx, dy] } = streetEntry;
       const inside = { x: Math.round(at.x - dx * 0.1), y: Math.round(at.y - dy * 0.1) };
+      this.entryFrame.setAlpha(this.placementOpacity(inside));
       const edge = edges.get(roomEdgeKey(inside, { x: Math.round(outside.x), y: Math.round(outside.y) }));
       if (edge?.exterior) {
         const center = (dx ? at.y - edge.anchor.y + 0.5 : at.x - edge.anchor.x + 0.5) * floorCells;
@@ -223,24 +235,25 @@ export class FloorRenderer {
       const badge = this.scene.add.text(panel.x, panel.y, String(level), {
         fontFamily: 'monospace', fontSize: '8px', color: '#ffffff', backgroundColor: '#222832'
       }).setOrigin(0.5);
-      const room = this.scene.add.container(0, 0, [art, badge]);
+      const room = this.scene.add.container(0, 0, [art, badge]).setAlpha(this.placementOpacity(generator));
       this.scenery.push({ object: room, bounds: groundBounds(generator, [0, 0, floorCells, floorCells]) });
       drawRoomAnchors(this.roomAnchors, generator);
     }
     for (const cell of corridors) {
-      (edgesByOwner.get(cell) ?? []).forEach(addWall);
-      drawCorridor(this.roomFloors, cell, neighbors);
-      const finish = materialImage(this.scene, 'corridorStone', corridorMaterial(cell), 0.26);
+      const alpha = this.placementOpacity(cell);
+      for (const edge of edgesByOwner.get(cell) ?? []) addWall(edge).setAlpha(alpha);
+      drawCorridor(alpha === 1 ? this.roomFloors : this.previewFloor, cell, neighbors);
+      const finish = materialImage(this.scene, 'corridorStone', corridorMaterial(cell), 0.26 * alpha);
       if (finish) {
         this.floorMaterials.add(finish);
       }
       const { bench, planter } = corridorFurniture(cell, neighbors);
       if (bench) {
-        const detail = this.scene.add.graphics();
+        const detail = this.scene.add.graphics().setAlpha(alpha);
         drawCorridorBench(detail, cell, bench.bench, bench.lip);
         this.scenery.push({ object: detail, bounds: groundBounds(cell, bench.bench) });
       }
-      this.addInteriorSprite('planter', cell, planter);
+      this.addInteriorSprite('planter', cell, planter)?.sprite.setAlpha(alpha);
     }
     const ordered = [...shops].sort((a, b) => a.x + a.y - b.x - b.y);
     const cutaways = new Set(shops.filter(shop => land.some(cell => sameCell(cell, shop))));
@@ -251,9 +264,10 @@ export class FloorRenderer {
     }
     const floors = ordered.filter(shop => cutaways.has(shop));
     for (const shop of floors) {
-      drawRoomFloor(this.roomFloors, shop, [...floors, ...corridors]);
+      const alpha = this.placementOpacity(shop);
+      drawRoomFloor(alpha === 1 ? this.roomFloors : this.previewFloor, shop, [...floors, ...corridors]);
       const { material, face } = floorMaterial(shop);
-      const floor = materialImage(this.scene, material, face, 0.68);
+      const floor = materialImage(this.scene, material, face, 0.68 * alpha);
       if (floor) {
         this.floorMaterials.add(floor);
       }
@@ -295,7 +309,7 @@ export class FloorRenderer {
         }
         drawRoomAnchors(this.roomAnchors, shop);
       } else {
-        glow(this.shopLights, point.x, point.y + 6, 70, catalog[shop.kind].color, 0.11);
+        glow(this.shopLights, point.x, point.y + 6, 70, catalog[shop.kind].color, 0.11 * this.placementOpacity(shop));
         this.scenery.push({ object: image, bounds: groundBounds(shop, [0, 0, floorCells, floorCells]) });
       }
       return { shop, image, parts, walls };

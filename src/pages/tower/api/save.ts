@@ -1,8 +1,10 @@
 import Dexie, { type Table } from 'dexie';
-import type { Game } from '../../../entities/tower';
+import type { TowerGame } from '../model/calendar';
+
+export type SaveSlot = 'campaign' | 'developer';
 
 class SaveDB extends Dexie {
-  saves!: Table<{ id: number; game: Game }, number>;
+  saves!: Table<{ id: number; game: TowerGame }, number>;
 
   constructor() {
     super('megatower');
@@ -12,12 +14,12 @@ class SaveDB extends Dexie {
 
 const db = new SaveDB();
 
-const saveId = 1;
+const saveIds: Record<SaveSlot, number> = { campaign: 1, developer: 2 };
 
-export async function readSave() {
-  return (await db.saves.get(saveId))?.game;
+export async function readSave(slot: SaveSlot = 'campaign') {
+  return (await db.saves.get(saveIds[slot]))?.game;
 }
 
-export function writeSave(game: Game) {
-  return db.saves.put({ id: saveId, game });
+export function writeSave(game: TowerGame, slot: SaveSlot = 'campaign') {
+  return db.saves.put({ id: saveIds[slot], game });
 }

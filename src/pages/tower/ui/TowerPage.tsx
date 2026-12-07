@@ -14,6 +14,10 @@ import {
   furnitureNames,
   resaleValue
 } from '../../../entities/tower';
+import {
+  accessibleRamen, canBuildStoryVenue, canBuyStoryFurniture, canSpendOnDevelopment, getStoryDialogue,
+  getStoryObjective, hasStoryUnlock, needsFirstCustomer, needsStoryCustomer, storyCoversFurniture, StoryDialogue, StoryObjective
+} from '../../../features/story';
 import type { TowerFixture } from './scene/scene-art';
 import { Tower } from './scene/scene';
 import { mountTowerScene } from './scene/mount-tower-scene';
@@ -21,6 +25,7 @@ import { canPlace, keepsPlacementConnected, placementSpec, projectPlacement } fr
 import { load, useGame } from '../model/store';
 import { previewShops, towerPreviewFloors } from './scene/venues';
 import { shopColors, wallTools } from './appearance';
+import { DeveloperPanel } from './panels/DeveloperPanel';
 import { BuildPanel } from './panels/BuildPanel';
 import { TrafficPanel } from './panels/TrafficPanel';
 import { VenueList } from './panels/VenueList';
@@ -58,24 +63,34 @@ export function TowerPage() {
     setSheetHeight(value === 'room' ? 30 : 44);
   }
   const [gridError, setGridError] = useState('');
+  const [developerPanel, showDeveloperPanel] = useState(false);
   const [menu, setMenu] = useState<Menu | null>(null);
   const {
-    game: savedGame, floor, order, running, reservedEntrance, ready, resetting, sandbox, error, shift,
+    game: savedGame, floor, order, running, reservedEntrance, ready, resetting, sandbox, developer, error, shift,
+    setDeveloper, syncDay,
     selectFloor, addFloor, select, selectDevelopment, setSandbox,
     startMove, confirmPlacement, cancelPlacement, run, reset, developGenerator, resizeViewedFloor,
-    changeVenueStyle, upgradeVenue, sellFurniture, completeActivity, advanceDay
+    changeVenueStyle, upgradeVenue, sellFurniture, completeActivity, advanceDialogue
   } = useGame();
   const game = gameOnFloor(savedGame, floor);
   const grid = gridFor(game);
   const floorCount = 1 + (savedGame.upperFloors?.length ?? 0);
   const power = generatorCapacity(savedGame);
-  const controlsDisabled = !ready || preview || resetting;
+  const storyDialogue = ready && !preview ? getStoryDialogue(savedGame) : undefined;
+  const storyObjective = ready && !preview && !storyDialogue ? getStoryObjective(savedGame) : undefined;
+  const firstCustomer = needsFirstCustomer(savedGame);
+  const storyCustomer = needsStoryCustomer(savedGame);
+  const canAdmitStoryCustomer = storyCustomer && floor === 0 && Boolean(accessibleRamen(savedGame)?.seats.length);
+  const guestLabel = firstCustomer ? 'Впустить первого гостя' : 'Впустить следующего гостя';
+  const canBuildKind = (kind: number) => (!savedGame.story || floor === 0) && canBuildStoryVenue(savedGame, kind);
+  const controlsDisabled = !ready || preview || resetting || Boolean(storyDialogue);
   const layoutEditingDisabled = controlsDisabled || (running && floor === 0);
 
   useEffect(() => {
     void load();
     const handleKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !dialog.current?.open) {
+        showDeveloperPanel(false);
         useGame.getState().cancelPlacement();
         tower.current?.cancelFurniturePlacement();
         setEditingFurniture('');
@@ -86,6 +101,17 @@ export function TowerPage() {
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, []);
+
+  useEffect(() => {
+    window.addEventListener('focus', syncDay);
+    document.addEventListener('visibilitychange', syncDay);
+    const interval = window.setInterval(syncDay, 1000);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', syncDay);
+      document.removeEventListener('visibilitychange', syncDay);
+    };
+  }, [syncDay]);
 
   useEffect(() => {
     if (editingFurniture && (menu || order || layoutEditingDisabled)) {
@@ -112,10 +138,14 @@ export function TowerPage() {
     }
 
     let active = true;
-    const scene = new Tower(useGame.getState, previewMode, sceneLabels.current, shop => setOverlay({ type: 'venue', shop }), (valid, reason) => {
+    const scene = new Tower(useGame.getState, previewMode, sceneLabels.current, shop => {
+      if (!useGame.getState().game.story?.active) setOverlay({ type: 'venue', shop });
+    }, (valid, reason) => {
       setFurnitureValid(valid);
       setFurnitureBlocked(reason ?? '');
-    }, (shop, id, name, footprint, image, flipped) => setOverlay({ type: 'furniture', shop, id, name, footprint, image, flipped }),
+    }, (shop, id, name, footprint, image, flipped) => {
+      if (!useGame.getState().game.story?.active) setOverlay({ type: 'furniture', shop, id, name, footprint, image, flipped });
+    },
     (valid, selected) => setWallChoice({ valid, selected }),
     progress => { if (active) setLoadingProgress(progress); },
     () => { if (active) setFirstFrame(true); });
@@ -129,12 +159,12 @@ export function TowerPage() {
   }, [ready]);
 
   useEffect(() => {
-    if (overlay && dialog.current && !dialog.current.open) {
+    if (overlay && !storyDialogue && dialog.current && !dialog.current.open) {
       dialog.current.showModal();
-    } else if (!overlay && dialog.current?.open) {
+    } else if ((!overlay || storyDialogue) && dialog.current?.open) {
       dialog.current.close();
     }
-  }, [overlay]);
+  }, [overlay, Boolean(storyDialogue)]);
 
   function selectTowerFloor(floor: number | null) {
     setTowerFloor(floor);
@@ -151,6 +181,18 @@ export function TowerPage() {
     tower.current?.setTowerTool(null);
     selectTowerFloor(mode === 'tower' ? towerPreviewFloors.length - 1 : null);
     setMenu(null);
+  }
+
+  async function changeDeveloper(active: boolean) {
+    if (await setDeveloper(active)) {
+      showMode('game');
+      showDeveloperPanel(active);
+      setOverlay(null);
+      tower.current?.cancelFurniturePlacement();
+      tower.current?.setWallTool(null);
+      setEditingFurniture('');
+      setWallTool(null);
+    }
   }
 
   function chooseShop(kind: number) {
@@ -236,7 +278,7 @@ export function TowerPage() {
   const confirmedLabel = expanding ? 'Открыть участок' : moving ? 'Переместить сюда' : 'Построить';
   const placementHint = order?.type === 'generator' ? 'Выбери свободную клетку для генераторной 1×1' : expanding ? 'Выбери участок на границе квартала'
     : moving ? 'Выбери свободную клетку для переноса'
-      : !game.shops.length && !game.corridors?.length ? 'Выбери стартовую клетку этажа'
+      : !game.shops.length && !game.corridors?.length ? 'Коснись выделенной стартовой клетки'
         : layingCorridor ? 'Выбери клетку рядом с помещением или коридором' : 'Выбери соседнее помещение';
   function startFurnitureEdit(shop: Shop, id: string, label: string) {
     setBuyingFurniture(false);
@@ -252,7 +294,7 @@ export function TowerPage() {
     cancelPlacement();
     if (tower.current?.beginFurniturePurchase(shop, name)) {
       setBuyingFurniture(true);
-      setEditingFurniture(`${furnitureNames[name]} · ${price} CR`);
+      setEditingFurniture(`${furnitureNames[name]} · ${price ? `${price} CR` : 'за счёт задания'}`);
       setOverlay(null);
     }
   }
@@ -282,6 +324,25 @@ export function TowerPage() {
   const saleRoom = selectedFurniture && game.shops.find(room => sameCell(room, selectedFurniture.shop));
   const refund = selectedFurniture && saleRoom ? resaleValue(saleRoom, selectedFurniture.id) : 0;
   const floorPreview = towerFloor === null ? null : towerPreviewFloors[towerFloor];
+  const storyGoal = storyObjective?.completed ? undefined : storyObjective?.goal;
+  let objectiveAction;
+  if (storyGoal === 'ramen-built') {
+    objectiveAction = <button type="button" onClick={() => setMenu('build')}>Открыть строительство</button>;
+  } else if (storyGoal === 'ramen-equipped') {
+    objectiveAction = <button type="button" onClick={() => setMenu('venues')}>Открыть заведения</button>;
+  } else if (storyGoal === 'first-customer-served' || storyGoal === 'ramen-visited') {
+    objectiveAction = <button type="button" disabled={floor !== 0} onClick={() => setMenu('traffic')}>Открыть отчёт</button>;
+  } else if (storyGoal === 'ramen-capacity') {
+    objectiveAction = (
+      <>
+        <button type="button" onClick={() => setMenu('venues')}>Открыть заведения</button>
+        {canBuildKind(0) && game.cash >= catalog[0].cost
+          ? <button type="button" onClick={() => setMenu('build')}>Открыть строительство</button>
+          : <button type="button" disabled={floor !== 0} onClick={() => setMenu('traffic')}>Открыть отчёт</button>}
+      </>
+    );
+  }
+
   const status = floorPreview ? floorPreview.name : preview ? 'Арт-превью'
     : running ? 'Приём посетителей' : floorCount > 1 ? `Этаж ${floor + 1}` : sandbox ? 'Тестовый квартал' : 'Подготовка';
 
@@ -298,7 +359,9 @@ export function TowerPage() {
           <div className={styles['brand-mark']} aria-hidden="true"><i /><i /><i /></div>
           <div>
             <h1>MEGATOWER <span>// 2099</span></h1>
-            <div className={`${styles.signal}${preview ? ` ${styles.preview}` : ''}`}>{status}</div>
+            {import.meta.env.DEV && developer ? <button type="button" className={styles['developer-toggle']}
+              aria-expanded={developerPanel} onClick={() => { setMenu(null); showDeveloperPanel(!developerPanel); }}>Режим разработчика</button> :
+              <div className={`${styles.signal}${preview ? ` ${styles.preview}` : ''}`}>{status}</div>}
           </div>
         </div>
         <strong className={styles['wallet']} aria-label="Баланс">{game.cash} CR</strong>
@@ -318,6 +381,9 @@ export function TowerPage() {
           </dl>}
 
             <div className={styles['field-actions']}>
+              {!menu && !overlay && !order && !editingFurniture && !wallTool && storyObjective && (
+                <StoryObjective {...storyObjective} action={objectiveAction} />
+              )}
               {!menu && <div className={styles['camera-controls']} role="group" aria-label="Камера площадки">
                 <button type="button" aria-label="Уменьшить масштаб" disabled={!ready} onClick={() => tower.current?.zoomBy(-0.15)}>−</button>
                 <button type="button" aria-label="Вернуть обзор площадки" title="Вернуть обзор площадки" disabled={!ready} onClick={() => tower.current?.resetZoom(true)}>⌂</button>
@@ -386,17 +452,29 @@ export function TowerPage() {
             </div>
           {error && <p className={`${styles['storage-error']} ${styles['world-error']}`} role="alert">{error}</p>}
 
-        <nav className={styles['game-dock']} aria-label="Действия">
+        {!storyDialogue && <nav className={styles['game-dock']} aria-label="Действия">
           {menus.map(item => <button
             type="button"
             key={item.id}
             aria-expanded={menu === item.id}
             disabled={(preview && item.id !== 'venues' && item.id !== 'settings') || (floor > 0 && item.id === 'traffic')}
-            onClick={() => setMenu(menu === item.id ? null : item.id)}
+            onClick={() => { showDeveloperPanel(false); setMenu(menu === item.id ? null : item.id); }}
           ><span aria-hidden="true">{item.icon}</span>{item.label}</button>)}
-        </nav>
+        </nav>}
 
-        {menu && <aside className={styles['control-panel']} aria-label="Управление башней">
+        {storyDialogue && <StoryDialogue {...storyDialogue} onAdvance={advanceDialogue} />}
+
+        {import.meta.env.DEV && developer && developerPanel && <DeveloperPanel
+          onClose={() => showDeveloperPanel(false)}
+          onExit={() => void changeDeveloper(false)}
+          onReset={() => {
+            if (window.confirm('Сбросить тестовую башню, задания и симулируемую дату?')) {
+              run(false);
+              void resetProgress();
+            }
+          }} />}
+
+        {!storyDialogue && menu && <aside className={styles['control-panel']} aria-label="Управление башней">
           <header className={styles['control-heading']}>
             <h2>{menuTitles[menu]}</h2>
             {menu === 'traffic' && <span>День {game.day}</span>}
@@ -405,22 +483,29 @@ export function TowerPage() {
           <BuildPanel hidden={menu !== 'build'} game={game} savedGame={savedGame} floor={floor}
             floorCount={floorCount} power={power} selectedKind={order?.type === 'build' ? order.kind : undefined}
             controlsDisabled={controlsDisabled} layoutEditingDisabled={layoutEditingDisabled}
+            highlightedKind={storyGoal === 'ramen-built' || storyGoal === 'ramen-capacity' ? 0 : undefined}
+            canBuildKind={canBuildKind}
+            developmentLocked={!canSpendOnDevelopment(savedGame)}
             onShop={chooseShop} onWall={chooseWallTool} onDevelopment={chooseDevelopment}
             onGenerator={chooseGenerator} onAddFloor={buildNextFloor} />
 
           <TrafficPanel hidden={menu !== 'traffic'} game={game} controlsDisabled={controlsDisabled} running={running}
+            openLabel={storyCustomer ? guestLabel : 'Открыть башню'}
+            canOpen={storyCustomer ? canAdmitStoryCustomer : hasStoryUnlock(savedGame, 'open-ramen') && game.traffic > 0}
             onOpen={() => { run(true); setMenu(null); }}
-            onActivity={completeActivity}
-            onNextDay={advanceDay} />
+            onActivity={completeActivity} />
 
           <VenueList hidden={menu !== 'venues'} shops={floorPreview?.shops ?? (preview ? previewShops : game.shops)}
             preview={preview} onOpen={inspectVenue} />
           <section className={styles['control-section']} hidden={menu !== 'settings'}>
             <div className={styles['modes']} role="group" aria-label="Режим просмотра">
               <button type="button" aria-pressed={!preview && !sandbox} disabled={!ready || running || resetting} onClick={() => showMode('game')}>Игра</button>
-              <button type="button" aria-pressed={preview && !floorPreview} disabled={!ready || running || resetting} onClick={() => showMode('preview')}>Арт-превью</button>
-              <button type="button" aria-pressed={Boolean(floorPreview)} disabled={!ready || running || resetting} onClick={() => showMode('tower')}>Превью башни</button>
-              <button type="button" aria-pressed={sandbox} disabled={!ready || running || resetting} onClick={() => showMode('sandbox')}>Тестовый режим</button>
+              <button type="button" aria-pressed={preview && !floorPreview} disabled={!ready || running || resetting || developer} onClick={() => showMode('preview')}>Арт-превью</button>
+              <button type="button" aria-pressed={Boolean(floorPreview)} disabled={!ready || running || resetting || developer} onClick={() => showMode('tower')}>Превью башни</button>
+              {import.meta.env.DEV && !developer && <button type="button" aria-pressed={sandbox}
+                disabled={!ready || running || resetting} onClick={() => showMode('sandbox')}>Тестовый квартал</button>}
+              {import.meta.env.DEV && !developer && <button type="button"
+                disabled={!ready || running || resetting || sandbox || preview} onClick={() => void changeDeveloper(true)}>Режим разработчика</button>}
             </div>
             {!preview && <form className={styles['floor-grid-form']} key={`${floor}:${grid.width}:${grid.height}`} onSubmit={event => {
               event.preventDefault();
@@ -447,7 +532,7 @@ export function TowerPage() {
                 tower.current?.setInteriorGrid(next);
                 setMenu(null);
               }}>Сетка интерьера</button>
-              {!preview && <button type="button" className={styles['reset-progress']} disabled={controlsDisabled || running} onClick={() => {
+              {!preview && !developer && <button type="button" className={styles['reset-progress']} disabled={controlsDisabled || running} onClick={() => {
                 setMenu(null);
                 setOverlay({ type: 'reset' });
               }}>Сбросить прогресс</button>}
@@ -474,6 +559,11 @@ export function TowerPage() {
           onClose={() => setOverlay(null)}
           onExpand={kind => { select(kind); setOverlay(null); }}
           onStyleChange={(room, style) => { if (!previewMode.current) changeVenueStyle(room, style); }}
+          furnitureLocked={!hasStoryUnlock(savedGame, 'ramen-furniture')}
+          expansionLocked={!canBuildKind(inspected.kind)}
+          developmentLocked={!canSpendOnDevelopment(savedGame)}
+          coveredByStory={name => storyCoversFurniture(savedGame, inspected.kind, name)}
+          canBuy={name => canBuyStoryFurniture(savedGame, inspected.kind, name)}
           onBuy={(shop, name, price) => { previousCatalog.current = shop; buyFurniture(shop, name, price); }}
           onUpgrade={applyBusinessUpgrade}
           onMoveFurniture={startFurnitureEdit}

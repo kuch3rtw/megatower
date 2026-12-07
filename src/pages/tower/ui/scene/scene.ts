@@ -1,3 +1,5 @@
+import { hasStoryUnlock, projectStoryFurniturePurchase } from '../../../../features/story';
+import { SimulationClock } from '../../model/simulation-clock';
 import Phaser from 'phaser';
 import { boothPlacement } from './booth-art';
 import { drawCity } from './city-art';
@@ -25,7 +27,6 @@ import {
   roomFurniture,
   type Footprint,
   furnitureOffers,
-  projectFurniturePurchase,
   projectWallEdit,
   roomEdges,
   roomWallHeight,
@@ -129,6 +130,16 @@ export class Tower extends Phaser.Scene {
   private displayedPlacement: Cell | null = null;
   private visitorLayout: ReturnType<typeof visitorPlan> = null;
 
+  private readonly simulationClock = new SimulationClock();
+
+  private setSimulationTiming() {
+    const speed = this.preview.current ? 1 : this.getSession().simulationSpeed;
+    this.time.paused = speed === 0;
+    this.time.timeScale = speed;
+    this.tweens.timeScale = speed;
+    this.anims.globalTimeScale = speed;
+  }
+
   private floorVisitors!: FloorVisitors;
   private floorRenderer!: FloorRenderer;
   private cameraControls!: TowerCamera;
@@ -225,6 +236,13 @@ export class Tower extends Phaser.Scene {
     this.rain = this.add.graphics().setDepth(1400);
     this.prepareInteriorSprites();
     this.floorVisitors.prepareSprites();
+    if (import.meta.env.DEV) {
+      this.events.on(Phaser.Scenes.Events.PRE_UPDATE, this.setSimulationTiming, this);
+      this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+        this.events.off(Phaser.Scenes.Events.PRE_UPDATE, this.setSimulationTiming, this);
+        this.anims.globalTimeScale = 1;
+      });
+    }
     // The scene uses the smaller canvas textures after extracting the atlas frames.
     for (const key of [
       ...Object.keys(interiorAtlases).map(atlas => `interior-${atlas}`),
@@ -578,7 +596,7 @@ export class Tower extends Phaser.Scene {
     const currentGame = gameOnFloor(state.game, state.floor);
     let reason = allowedRoom ? 'Для этого положения нет доступного прохода.' : 'Выбери комнату того же типа.';
     const accessible = Boolean(allowedRoom && target && (item.purchase
-      ? projectFurniturePurchase(currentGame, room, item.name, placement)
+      ? projectStoryFurniturePurchase(currentGame, target, item.name, placement)
       : quarter && source && this.visitorLayout && (item.name === 'counter'
         ? projectCounterPlacement(quarter, this.visitorLayout, target, placement)
         : projectFurniturePlacement(quarter, this.visitorLayout, source, item.id, placement, target, message => { reason = message; }))));
@@ -701,19 +719,20 @@ export class Tower extends Phaser.Scene {
   }
 
   private displayedGenerator?: Generator;
+  private displayedRamenWorker = false;
 
-  private renderShops(shops: Shop[], land: Cell[], corridors: Cell[], roomDoors?: RoomDoor[], roomWalls?: WallOverrides, generator?: Generator) {
+  private renderShops(shops: Shop[], land: Cell[], corridors: Cell[], roomDoors?: RoomDoor[], roomWalls?: WallOverrides, generator?: Generator, showRamenWorker = false, previewCell?: Cell) {
     const state = this.getSession();
     this.visitorLayout = this.towerFloor !== null && this.towerFloor > 0 ? null
       : (!this.preview.current && state.floor === 0 ? state.shift : null)
         ?? campaignVisitorPlan({ shops, corridors, roomDoors, roomWalls }, this.towerFloor === 0 ? towerGroundEntry : undefined);
     this.floorRenderer.render({
-      shops, land, corridors, roomDoors, roomWalls, generator, layout: this.visitorLayout,
+      shops, land, corridors, roomDoors, roomWalls, generator, layout: this.visitorLayout, previewCell,
       showStreetEntry: this.preview.current || state.floor === 0, showLand: this.towerFloor === null
     });
     this.drawFurniturePreview();
     this.floorVisitors.renderPreview(shops, this.visitorLayout, this.preview.current,
-      state.sandbox && state.floor === 0, this.towerFloor === null);
+      showRamenWorker, this.towerFloor === null);
   }
 
   private drawAtmosphere(time: number, corridors: Cell[]) {
@@ -762,7 +781,7 @@ export class Tower extends Phaser.Scene {
   }
 
   update(time: number, delta: number) {
-    const { game: saved, floor: currentFloor, running, shift, reservedEntrance, order, sandbox } = this.getSession();
+    const { game: saved, floor: currentFloor, running, shift, reservedEntrance, order, sandbox, simulationSpeed } = this.getSession();
     if (this.viewedFloor?.saved !== saved || this.viewedFloor.floor !== currentFloor) {
       this.viewedFloor = { saved, floor: currentFloor, game: gameOnFloor(saved, currentFloor) };
     }
@@ -792,7 +811,10 @@ export class Tower extends Phaser.Scene {
     const spec = placementSpec(game, activeOrder);
     const planned = activeOrder?.destination ?? null;
     const shiftChanged = this.floorVisitors.syncShift(shift);
-    if (generator !== this.displayedGenerator || shops !== this.displayedShops || land !== this.displayedLand || corridors !== this.displayedCorridors || planned !== this.displayedPlacement || shiftChanged || roomDoors !== this.displayedDoors || roomWalls !== this.displayedWalls) {
+    const showRamenWorker = currentFloor === 0
+      && (sandbox || Boolean(saved.story && hasStoryUnlock(saved, 'open-ramen')));
+    if (showRamenWorker !== this.displayedRamenWorker || generator !== this.displayedGenerator || shops !== this.displayedShops || land !== this.displayedLand || corridors !== this.displayedCorridors || planned !== this.displayedPlacement || shiftChanged || roomDoors !== this.displayedDoors || roomWalls !== this.displayedWalls) {
+      this.displayedRamenWorker = showRamenWorker;
       this.displayedShops = shops;
       this.displayedLand = land;
       this.displayedGenerator = generator;
@@ -802,9 +824,12 @@ export class Tower extends Phaser.Scene {
       this.displayedPlacement = planned;
       if (activeOrder && planned) {
         const next = projectPlacement(game, activeOrder, planned);
-        this.renderShops(next.shops, landFor(next), next.corridors ?? emptyCells, next.roomDoors, next.roomWalls, next.generator);
+        const previewCell = activeOrder.type === 'build' || activeOrder.type === 'generator' || activeOrder.type === 'corridor'
+          ? planned : undefined;
+        this.renderShops(next.shops, landFor(next), next.corridors ?? emptyCells, next.roomDoors, next.roomWalls,
+          next.generator, showRamenWorker, previewCell);
       } else {
-        this.renderShops(shops, land, corridors, roomDoors, roomWalls, generator);
+        this.renderShops(shops, land, corridors, roomDoors, roomWalls, generator, showRamenWorker);
       }
     }
     this.drawPlacementGuides(game, land, activeOrder, entrance);
@@ -829,7 +854,8 @@ export class Tower extends Phaser.Scene {
       this.floorRenderer.updateEntry(this.visitorLayout.entry, entryOpen);
     }
     if (!this.preview.current) {
-      this.floorVisitors.update(time, saved, shift, currentFloor === 0);
+      const elapsed = this.simulationClock.advance(delta, simulationSpeed);
+      this.floorVisitors.update(elapsed, saved, shift, currentFloor === 0, simulationSpeed === 0);
     }
   }
 }

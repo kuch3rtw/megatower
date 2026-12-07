@@ -163,7 +163,7 @@
 .control-heading h2 { flex: 1; min-width: 0; margin: 0; font-weight: 650; font-size: 14px; }
 .control-heading > span { color: var(--muted); font: 11px var(--mono); white-space: nowrap; }
 .control-section { min-width: 0; padding: 0 15px 15px; }
-.control-panel .activity-button, .control-panel .open-button, .control-panel .venue-row button, .control-panel .next-day { min-height: 44px; }
+.control-panel .activity-button, .control-panel .open-button, .control-panel .venue-row button { min-height: 44px; }
 .modes, .settings-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .modes { margin-bottom: 12px; }
 .development-actions { margin-top: 9px; }
@@ -210,6 +210,18 @@
 .shop-card[aria-pressed="true"] { border-color: var(--shop); background: #233144; }
 .shop-card:hover:not(:disabled) { border-color: var(--shop); background: #29364b; }
 .shop-card:disabled { opacity: 0.62; }
+.shop-card.story-build-target {
+  border-color: var(--shop);
+  outline: 2px solid var(--shop);
+  outline-offset: -2px;
+  animation: story-build-pulse 1.4s ease-in-out 2;
+}
+@keyframes story-build-pulse {
+  50% { box-shadow: inset 0 0 24px color-mix(in srgb, var(--shop) 40%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shop-card.story-build-target { animation: none; }
+}
 
 .shop-card img { width: 100%; height: clamp(48px, 11dvh, 105px); object-fit: contain; }
 
@@ -261,9 +273,6 @@
 
 .open-button:hover:not(:disabled) { background: #a1f4dd; }
 .open-button:disabled { background: #263d43; color: #a9c5c6; border-color: #3a5b61; }
-.next-day { width: 100%; margin-top: 6px; padding: 4px; border: 0; background: transparent; color: var(--muted); font-size: 11px; }
-.next-day:hover:not(:disabled) { color: #e4effc; }
-.next-day:disabled { opacity: 0.55; }
 
 .game-dialog {
   width: min(440px, calc(100% - 32px));
@@ -418,3 +427,23 @@
 .hud-floor {display:flex;align-items:center;gap:4px;pointer-events:auto;color:#edf2f3;background:#172128;padding:0 8px;border-radius:8px}
 .hud-floor select {height:44px;color:inherit;background:transparent;border:0}
 .room-sheet .offer-strip .offers-list button:hover:not(:disabled){color:#edf2f3;background:#304640}
+
+.developer-toggle {
+  position: relative; z-index: 3; pointer-events: auto;
+  margin-top: 4px; padding: 3px 6px; border: 1px solid #53667b; border-radius: 4px;
+  background: #1d2b40; color: #b6e4db; font: 11px var(--mono);
+}
+.developer-sheet { z-index: 5; }
+.developer-panel {
+  display: grid; gap: 8px; max-height: 65dvh; overflow-y: auto;
+  padding: 0 15px 15px; font-size: 13px;
+}
+.developer-panel fieldset { min-width: 0; margin: 0; border: 1px solid #43536b; border-radius: 6px; }
+.developer-panel p { margin: 0 0 6px; }
+.developer-panel form, .developer-activities { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.developer-panel fieldset button, .developer-panel input {
+  min-height: 34px; padding: 5px 8px; border: 1px solid #43536b; border-radius: 6px;
+  background: #1d2b40; color: #dbe8f9;
+}
+.developer-panel fieldset button:disabled { opacity: 0.55; }
+.developer-activities { margin-bottom: 6px; }

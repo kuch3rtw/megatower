@@ -1,37 +1,87 @@
 import { create } from 'zustand';
 import {
-  buildFloor, campaignVisitorPlan, earn, gameOnFloor, improveGenerator, initial, migrateBusinessZones, migrateFloorGrids,
-  migrateRoomDoors, projectCounterPlacement, projectFurniturePlacement, projectFurniturePurchase, projectFurnitureSale, projectWallEdit,
-  resizeFloorGrid, roomEdges, sandboxGame, saveFloorLayout, servicePayment, shopAt, styleBusiness, upgradeBusiness, visitorPlan,
-  type Game
+  buildFloor, campaignVisitorPlan, earn, gameOnFloor, improveGenerator, initial, landFor, migrateBusinessZones, migrateFloorGrids,
+  migrateRoomDoors, projectCounterPlacement, projectFurniturePlacement, projectFurnitureSale, projectWallEdit,
+  resizeFloorGrid, roomEdges, sandboxGame, saveFloorLayout, servicePayment, shopAt, styleBusiness, upgradeBusiness, visitorPlan
 } from '../../../entities/tower';
-import { readSave, writeSave } from '../api/save';
+import {
+  accessibleRamen, advanceTowerDialogue, canBuildStoryVenue, canBuyStoryFurniture, canSpendOnDevelopment,
+  hasStoryUnlock, needsStoryCustomer, newStoryGame, projectStoryFurniturePurchase, reconcileStory, recordBusinessVisit
+} from '../../../features/story';
+import { debugClock, realClock } from '../../../shared/lib/calendar-clock';
+import { readSave, writeSave, type SaveSlot } from '../api/save';
+import { completeActivities, syncCalendar, type TowerGame } from './calendar';
 import { trafficActivities } from './constants';
 import {
   canPlace, keepsPlacementConnected, placementSpec, projectPlacement
 } from './placement';
-import type { GameStore } from './types';
+import type { GameStore, PlacementOrder, Shift, TrafficActivity } from './types';
+
+const developerSessionKey = 'megatower.developer';
+
+function developerSession(active?: boolean) {
+  if (!import.meta.env.DEV) return false;
+  try {
+    if (active !== undefined) {
+      if (active) sessionStorage.setItem(developerSessionKey, 'true');
+      else sessionStorage.removeItem(developerSessionKey);
+    }
+    return sessionStorage.getItem(developerSessionKey) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+async function loadSlot(slot: SaveSlot, onSaveError?: () => void) {
+  const saved = await readSave(slot);
+  const game = saved ? reconcileStory(migrateBusinessZones(migrateFloorGrids(migrateRoomDoors(saved)))) : newStoryGame();
+  const clock = slot === 'developer' && saved?.calendarDay !== undefined ? debugClock(saved.calendarDay) : realClock;
+  const dated = syncCalendar(game, clock);
+  if (!saved || dated !== game) {
+    try {
+      await writeSave(dated, slot);
+    } catch (error) {
+      if (!onSaveError) throw error;
+      onSaveError();
+    }
+  }
+  return dated;
+}
 
 export const useGame = create<GameStore>((set, get) => {
-  let campaign: { game: Game; error: string } | undefined;
-  function save(game: Game) {
+  let campaign: { game: TowerGame; error: string } | undefined;
+  function save(game: TowerGame) {
     if (get().sandbox) {
       return;
     }
-    void writeSave(game).catch(() => set({ error: 'Не удалось сохранить прогресс' }));
+    const developer = get().developer;
+    void writeSave(game, developer ? 'developer' : 'campaign').catch(() => {
+      if (get().developer === developer && !get().sandbox) set({ error: 'Не удалось сохранить прогресс' });
+    });
   }
 
-  function commitGame(game: Game) {
+  function commitGame(edited: TowerGame) {
+    const game = reconcileStory(edited);
     set({ game });
     save(game);
   }
 
-  function commitViewedFloor(saved: Game, floor: number, edited: Game) {
+  function commitViewedFloor(saved: TowerGame, floor: number, edited: TowerGame) {
     commitGame(saveFloorLayout(saved, floor, edited));
+  }
+
+  function finishActivities(names: readonly TrafficActivity[]) {
+    const { game, ready, resetting, developer } = get();
+    if (!ready || resetting) return;
+    const current = developer ? game : syncCalendar(game, realClock);
+    const next = completeActivities(current, names);
+    if (next !== game) commitGame(next);
   }
 
   return {
     game: initial(),
+    developer: false,
+    simulationSpeed: 1,
     floor: 0,
     order: null,
     running: false,
@@ -49,7 +99,7 @@ export const useGame = create<GameStore>((set, get) => {
     },
     addFloor: () => {
       const { game, ready, resetting } = get();
-      if (ready && !resetting) {
+      if (ready && !resetting && canSpendOnDevelopment(game)) {
         const next = buildFloor(game);
         if (next !== game && next.upperFloors) {
           set({ game: next, order: null, floor: next.upperFloors.length });
@@ -61,7 +111,7 @@ export const useGame = create<GameStore>((set, get) => {
     },
     developGenerator: () => {
       const { game, floor, running, resetting, ready, selectDevelopment } = get();
-      if (floor !== 0 || running || resetting || !ready) {
+      if (floor !== 0 || running || resetting || !ready || !canSpendOnDevelopment(game)) {
         return null;
       }
       if (!game.generator) {
@@ -100,7 +150,7 @@ export const useGame = create<GameStore>((set, get) => {
     },
     upgradeVenue: room => {
       const { game: saved, floor, ready, resetting } = get();
-      if (!ready || resetting) {
+      if (!ready || resetting || !canSpendOnDevelopment(saved)) {
         return null;
       }
       const game = gameOnFloor(saved, floor);
@@ -123,34 +173,70 @@ export const useGame = create<GameStore>((set, get) => {
       commitViewedFloor(saved, floor, next);
       return true;
     },
-    completeActivity: name => {
-      const { game, ready, resetting } = get();
-      const activity = trafficActivities.find(item => item.name === name);
-      if (ready && !resetting && activity && !game.done.includes(name)) {
-        commitGame({ ...game, traffic: game.traffic + activity.traffic, done: [...game.done, name] });
+    completeActivity: name => finishActivities([name]),
+    completeAllActivities: () => {
+      if (import.meta.env.DEV && get().developer) finishActivities(trafficActivities.map(({ name }) => name));
+    },
+    syncDay: () => {
+      const { game, ready, resetting, developer } = get();
+      if (!ready || resetting || developer) return;
+      const next = syncCalendar(game, realClock);
+      if (next !== game) commitGame(next);
+    },
+    advanceCalendar: target => {
+      const { game, ready, resetting, developer } = get();
+      if (!import.meta.env.DEV || !ready || resetting || !developer) return;
+      const next = syncCalendar(game, debugClock(target));
+      if (next !== game) commitGame(next);
+    },
+    setSimulationSpeed: speed => {
+      if (import.meta.env.DEV && get().developer && [0, 1, 5, 10, 60].includes(speed)) {
+        set({ simulationSpeed: speed });
       }
     },
-    advanceDay: () => {
-      const { game, ready, resetting } = get();
-      if (ready && !resetting) {
-        commitGame({ ...game, day: game.day + 1, done: [] });
+    setDeveloper: async active => {
+      const { ready, running, resetting, sandbox, developer } = get();
+      if (!import.meta.env.DEV || !ready || resetting || sandbox || active === developer || (active && running)) return false;
+      get().run(false);
+      set({ resetting: true });
+      try {
+        const game = await loadSlot(active ? 'developer' : 'campaign');
+        developerSession(active);
+        set({ game, developer: active, simulationSpeed: 1, floor: 0, order: null, error: '' });
+        return true;
+      } catch {
+        set({ error: 'Не удалось открыть сохранение' });
+        return false;
+      } finally {
+        set({ resetting: false });
       }
     },
     select: kind => {
-      const { ready, resetting, order } = get();
-      if (ready && !resetting) {
-        set({ order: order?.type === 'build' && order.kind === kind ? null : { type: 'build', kind, destination: null } });
+      const { game, floor, ready, resetting, order, reservedEntrance, shift } = get();
+      if (!ready || resetting || game.story?.active || (game.story && floor !== 0) || !canBuildStoryVenue(game, kind)) return;
+      if (order?.type === 'build' && order.kind === kind) {
+        set({ order: null });
+        return;
       }
+
+      const next: PlacementOrder = { type: 'build', kind, destination: null };
+      if (game.story && floor === 0 && !game.shops.length) {
+        // The vacant lot has a fixed starter cell. Offer its preview before asking for confirmation.
+        next.destination = landFor(game).find(cell =>
+          canPlace(game, next, cell, reservedEntrance) && keepsPlacementConnected(game, next, cell, shift?.entry)
+        ) ?? null;
+      }
+      set({ order: next });
     },
     selectDevelopment: type => {
-      const { ready, resetting } = get();
-      if (ready && !resetting && (type !== 'generator' || get().floor === 0)) {
+      const { game, ready, resetting } = get();
+      if (ready && !resetting && canSpendOnDevelopment(game) && (type !== 'generator' || get().floor === 0)) {
         set({ order: { type, destination: null } });
       }
     },
     setSandbox: active => {
       const { game, error, ready, running, resetting, sandbox } = get();
-      if (!ready || running || resetting || sandbox === active) {
+      if (!import.meta.env.DEV || !ready || running || resetting || get().developer || sandbox === active) {
         return;
       }
       if (active) {
@@ -159,6 +245,7 @@ export const useGame = create<GameStore>((set, get) => {
       } else if (campaign) {
         set({ ...campaign, floor: 0, sandbox: false, order: null });
         campaign = undefined;
+        get().syncDay();
       }
     },
     startMove: from => {
@@ -175,6 +262,8 @@ export const useGame = create<GameStore>((set, get) => {
     },
     confirmPlacement: () => {
       const { game, floor, order, ready, resetting, reservedEntrance, shift } = get();
+      if (shift?.singleVisit || game.story?.active || (order?.type === 'build' && ((game.story && floor !== 0) || !canBuildStoryVenue(game, order.kind)))
+        || (order && order.type !== 'build' && order.type !== 'move' && !canSpendOnDevelopment(game))) return null;
       const viewed = gameOnFloor(game, floor);
       const destination = order?.destination;
       const spec = placementSpec(viewed, order);
@@ -187,7 +276,7 @@ export const useGame = create<GameStore>((set, get) => {
         && !keepsPlacementConnected(viewed, order, destination, shift?.entry))) {
         return null;
       }
-      const saved = saveFloorLayout(game, floor, next);
+      const saved = reconcileStory(saveFloorLayout(game, floor, next));
       const refreshed = floor === 0 && shift && order.type !== 'expand'
         ? campaignVisitorPlan(saved, shift.entry) : shift;
       set({ game: saved, shift: refreshed, order: null });
@@ -218,10 +307,12 @@ export const useGame = create<GameStore>((set, get) => {
       const shop = shopAt(game, room);
       const source = shopAt(game, sourceCell);
       const current = visitorPlan(game);
-      if (!shop || !source || !current) {
+      if (!shop || !source || !current || saved.story?.active
+        || (shop.kind === 0 && !hasStoryUnlock(saved, 'ramen-furniture'))
+        || (purchase && !canBuyStoryFurniture(saved, shop.kind, name))) {
         return false;
       }
-      const next = purchase ? projectFurniturePurchase(game, shop, name, placement)
+      const next = purchase ? projectStoryFurniturePurchase(game, shop, name, placement)
         : name === 'counter' ? projectCounterPlacement(game, current, shop, placement)
         : projectFurniturePlacement(game, current, source, id, placement, shop);
       if (!next) {
@@ -239,26 +330,48 @@ export const useGame = create<GameStore>((set, get) => {
         set({ running: false, shift: null, reservedEntrance: undefined });
         return;
       }
-      if (state.floor !== 0 || !state.game.traffic) {
-        return;
-      }
-      const shift = campaignVisitorPlan(state.game);
-      if (shift?.visits.length) {
+      const { game } = state;
+      if (!state.ready || state.floor !== 0 || game.story?.active) return;
+
+      const storyCustomer = needsStoryCustomer(game);
+      if ((!storyCustomer && !game.traffic) || !hasStoryUnlock(game, 'open-ramen')) return;
+      const plan = campaignVisitorPlan(game);
+      if (!plan) return;
+      const ramen = game.story && accessibleRamen(game, plan);
+      if (game.story && !ramen) return;
+      const shift: Shift = storyCustomer && ramen
+        ? { ...plan, visits: ramen.seats, singleVisit: { servedAtStart: game.served } }
+        : plan;
+      if (shift.visits.length) {
         const { x, y } = shift.entry.outside;
         set({ running: true, shift, order: null, reservedEntrance: { x: Math.round(x), y: Math.round(y) } });
       }
     },
     completeVisit: (shop, equipment) => {
-      const { game, resetting } = get();
-      if (resetting || game.traffic <= 0) {
+      const { game, shift, resetting } = get();
+      if (resetting) return null;
+      const room = shopAt(game, shop);
+      if (game.story && (!room || room.kind !== shop.kind)) return null;
+      const currentShop = room ?? shop;
+      if (shift?.singleVisit) {
+        if (game.served !== shift.singleVisit.servedAtStart || !currentShop.businessId || currentShop.businessId !== shop.businessId
+          || !shift.visits.some(visit => visit.shop.businessId === currentShop.businessId)) return null;
+      } else if (game.traffic <= 0 || (game.story && (!shift || needsStoryCustomer(game)
+        || !hasStoryUnlock(game, 'open-ramen')))) {
         return null;
       }
-      const currentShop = shopAt(game, shop) ?? shop;
-      commitGame(earn({ ...game, traffic: game.traffic - 1 }, currentShop, equipment));
+      const traffic = shift?.singleVisit ? game.traffic : game.traffic - 1;
+      commitGame(recordBusinessVisit(earn({ ...game, traffic }, currentShop, equipment), currentShop));
       return servicePayment(currentShop, equipment);
     },
+    advanceDialogue: cursor => {
+      const { game, ready, resetting } = get();
+      if (!ready || resetting) return;
+      const next = advanceTowerDialogue(game, cursor);
+      if (next !== game) commitGame(next);
+    },
     reset: async () => {
-      const { ready, running, resetting, sandbox } = get();
+      const { ready, running, resetting, sandbox, developer } = get();
       if (!ready || running || resetting) {
         return false;
       }
@@ -266,10 +379,10 @@ export const useGame = create<GameStore>((set, get) => {
         set({ game: sandboxGame(), floor: 0, order: null, error: '' });
         return true;
       }
-      const game = initial();
+      const game = syncCalendar(newStoryGame(), realClock);
       set({ resetting: true });
       try {
-        await writeSave(game);
+        await writeSave(game, developer ? 'developer' : 'campaign');
         set({ game, floor: 0, order: null, error: '' });
         return true;
       } catch {
@@ -282,14 +395,23 @@ export const useGame = create<GameStore>((set, get) => {
   };
 });
 
-export async function load() {
+let loading: Promise<void> | undefined;
+
+export function load() {
+  loading ??= loadSession().finally(() => { loading = undefined; });
+  return loading;
+}
+
+async function loadSession() {
+  const developer = developerSession();
   try {
-    const saved = await readSave();
-    if (saved) {
-      useGame.setState({ game: migrateBusinessZones(migrateFloorGrids(migrateRoomDoors(saved))) });
-    }
+    let error = '';
+    const game = await loadSlot(developer ? 'developer' : 'campaign', () => {
+      error = 'Не удалось сохранить прогресс';
+    });
+    useGame.setState({ game, developer, simulationSpeed: 1, error });
   } catch {
-    useGame.setState({ error: 'Хранилище недоступно' });
+    useGame.setState({ developer, error: 'Хранилище недоступно' });
   } finally {
     useGame.setState({ ready: true });
   }

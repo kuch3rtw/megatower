@@ -456,7 +456,7 @@ export function drawRoomInterior(g: Graphics, room: Shop, group: Shop[], layer: 
   }
   if (room.kind === 0) {
     const position = group.indexOf(room);
-    if (position !== 0) {
+    if (!room.bare && position !== 0) {
       dining(g, room, position === 2, layer, furniture);
     }
     const counter = groupCounter(group);
