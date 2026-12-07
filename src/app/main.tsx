@@ -150,7 +150,7 @@ function App() {
       parent: parent.current,
       width: sceneWidth,
       height: sceneHeight,
-      scale: { mode: Phaser.Scale.RESIZE },
+      scale: { mode: Phaser.Scale.NONE },
       input: { activePointers: 2 },
       scene,
       transparent: true,
@@ -158,8 +158,11 @@ function App() {
     });
 
     const resize = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect;
-      if (width && height) phaser.scale.resize(width, height);
+      const width = Math.round(entry.contentRect.width);
+      const height = Math.round(entry.contentRect.height);
+      if (width > 0 && height > 0 && (phaser.scale.width !== width || phaser.scale.height !== height)) {
+        phaser.scale.resize(width, height);
+      }
     });
     resize.observe(parent.current!);
     return () => {
@@ -313,7 +316,7 @@ function App() {
     <>
     {!firstFrame && <StartupScreen progress={loadingProgress} savedGameReady={ready} />}
     <main className="shell" aria-busy={!firstFrame} ref={node => { if (node) node.inert = !firstFrame; }}>
-      <section style={roomSheet ? {bottom: `${Math.min(sheetHeight, 95)}dvh`} : undefined} className="stage" aria-label="Игровая площадка">
+      <section className="stage" aria-label="Игровая площадка">
         <div className={activeShop ? 'scene is-building' : 'scene'} ref={parent} />
         <div className="scene-labels" ref={sceneLabels} aria-hidden="true" />
       </section>

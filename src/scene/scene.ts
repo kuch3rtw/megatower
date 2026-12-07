@@ -199,6 +199,7 @@ export class Tower extends Phaser.Scene {
     this.pinchDistance = undefined;
     let viewportWidth = this.scale.gameSize.width;
     const resize = (size: Phaser.Structs.Size) => {
+      camera.setSize(size.width, size.height);
       if (size.width !== viewportWidth) {
         viewportWidth = size.width;
         this.resetZoom();
@@ -461,7 +462,7 @@ export class Tower extends Phaser.Scene {
     const { width, height } = this.scale.gameSize;
     this.targetZoom = Math.min(3.25, width / (tileWidth * 1.3), height * 0.38 / tileHeight);
     const point = iso(cell.x, cell.y, 14);
-    this.moveFocus(point.x, point.y - 8);
+    this.moveFocus(point.x, point.y + height * 0.18 / this.targetZoom);
     return () => {
       this.focusedRoom = undefined;
       this.targetZoom = previous.zoom;
