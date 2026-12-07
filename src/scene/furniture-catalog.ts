@@ -1,4 +1,4 @@
-import { groupRooms, sameCell, type Cell, type CounterPlacement, type Game, type Shop } from '../game/engine';
+import { businessLevel, groupRooms, sameCell, type Cell, type CounterPlacement, type Game, type Shop } from '../game/engine';
 import { canFitFurniture, groupCounter, placedFurniture, roomFurniture } from './room-grid';
 import { roomEdges } from './room-edges';
 import { campaignVisitorPlan, furnitureApproachId, hasClearOpening, preservesPublicAccess } from './visitor-routes';
@@ -11,6 +11,7 @@ export function projectFurniturePurchase(game: Game, cell: Cell, name: Product['
   const shop = group?.find(room => sameCell(room, cell));
   const offer = shop && furnitureOffers(shop).find(item => item.name === name);
   if (!shop || !group || !offer || game.cash < offer.price) return null;
+  if (businessLevel(group) < (offer.requiresLevel ?? 1)) return null;
   const furniture = roomFurniture(shop, group.indexOf(shop));
   if (furniture.filter(item => item.name === name).length >= offer.limit) return null;
   const obstacles = furniture.map(item => item.footprint);

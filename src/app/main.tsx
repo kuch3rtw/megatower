@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import Phaser from 'phaser';
-import { businessExpansion, businessLevel, businessUpgradeCost, upgradeBusiness, catalog, expansionLots, serviceRoomNames, gridFor, resizeFloorGrid, FLOOR_COST, gameOnFloor, groupRooms, landFor, roomLimit, sameCell, type FurnitureSprite, type Shop, type WallTool } from '../game/engine';
+import { businessExpansion, businessLevel, businessUpgradeCost, upgradeBusiness, styleBusiness, catalog, expansionLots, serviceRoomNames, gridFor, resizeFloorGrid, FLOOR_COST, gameOnFloor, groupRooms, landFor, roomLimit, sameCell, type FurnitureSprite, type Shop, type WallTool } from '../game/engine';
 import { sceneHeight, sceneWidth, type TowerFixture } from '../scene/scene-art';
 import { furnitureNames, roomFurniture, type Footprint } from '../scene/room-grid';
-import { furnitureOffers } from '../game/furniture-products';
+import { businessUpgradeEffects, furnitureOffers } from '../game/furniture-products';
 import { projectFurnitureSale, resaleValue } from '../scene/furniture-catalog';
 import { Tower } from '../scene/scene';
 import { canPlace, keepsPlacementConnected, developmentTools, load, placementSpec, projectPlacement, useGame } from '../game/store';
@@ -254,6 +254,8 @@ function App() {
   const inspectedGroup = inspected && groupRooms(game.shops).find(group => group.some(shop => sameCell(shop, inspected)));
   const level = inspectedGroup ? businessLevel(inspectedGroup) : inspected?.level;
   const upgradeCost = level === undefined ? undefined : businessUpgradeCost(level);
+
+  const upgradeEffects = inspected && level !== undefined ? businessUpgradeEffects(inspected.kind, level + 1) : null;
 
   function applyBusinessUpgrade(room: Shop) {
     const state = useGame.getState();
@@ -578,19 +580,52 @@ function App() {
               <div className="venue-facts">
                 <h3>Интерьер</h3>
                 <ul>{interior.zones.map(zone => <li key={zone}>{zone}</li>)}</ul>
-                {!preview && level !== undefined && upgradeCost !== undefined && <button type="button" className="dialog-primary"
-                  disabled={controlsDisabled || game.cash < upgradeCost} onClick={() => applyBusinessUpgrade(inspected)}>
-                  Улучшить заведение до ур. {level + 1} · {upgradeCost} CR
-                </button>}
+                {!preview && level !== undefined && upgradeCost !== undefined && upgradeEffects && (
+                  upgradeEffects.furniture.length || upgradeEffects.serviceRoom ? <>
+                    <p className="upgrade-effects">На ур. {level + 1} откроются
+                      {' '}{[...upgradeEffects.furniture.map(offer => furnitureNames[offer.name]),
+                        ...(upgradeEffects.serviceRoom ? [serviceRoomNames[inspected.kind]] : [])].join(' · ')}.</p>
+                    <button type="button" className="dialog-primary" disabled={controlsDisabled || game.cash < upgradeCost}
+                      onClick={() => applyBusinessUpgrade(inspected)}>
+                      Улучшить заведение до ур. {level + 1} · {upgradeCost} CR
+                    </button>
+                  </> : <p className="upgrade-effects">Все улучшения доступны.</p>
+                )}
+                {!preview && <details className="furniture-catalog">
+                  <summary>Оформление</summary>
+                  <form className="room-style-form" key={`${inspected.x}:${inspected.y}`} onSubmit={event => {
+                    event.preventDefault();
+                    const state = useGame.getState();
+                    if (!state.ready || state.resetting || previewMode.current) return;
+                    const values = new FormData(event.currentTarget);
+                    const lighting = values.get('lighting');
+                    state.setViewedFloorGame(styleBusiness(gameOnFloor(state.game, state.floor), inspected, {
+                      finish: values.get('finish') === 'industrial' ? 'industrial' : undefined,
+                      lighting: lighting === 'warm' || lighting === 'cool' ? lighting : undefined,
+                      sign: values.has('sign'), decor: values.has('decor')
+                    }));
+                  }}>
+                    <label>Отделка <select name="finish" defaultValue={inspected.style?.finish ?? ''}>
+                      <option value="">Фирменная</option><option value="industrial">Индустриальная</option>
+                    </select></label>
+                    <label>Подсветка <select name="lighting" defaultValue={inspected.style?.lighting ?? ''}>
+                      <option value="">Фирменная</option><option value="warm">Тёплая</option><option value="cool">Холодная</option>
+                    </select></label>
+                    <label><input type="checkbox" name="sign" defaultChecked={inspected.style?.sign} /> Настенная вывеска</label>
+                    <label><input type="checkbox" name="decor" defaultChecked={inspected.style?.decor} /> Напольные вставки</label>
+                    <button className="dialog-primary" disabled={controlsDisabled}>Применить оформление</button>
+                  </form>
+                </details>}
                 {!preview && <details className="furniture-catalog">
                   <summary>Каталог мебели</summary>
                   {furnitureOffers(inspected).map(offer => {
                     const owned = roomInventory.filter(item => item.name === offer.name).length;
+                    const locked = (level ?? 1) < (offer.requiresLevel ?? 1);
                     return <button key={offer.name} type="button" className="dialog-neutral dialog-primary"
-                      disabled={layoutEditingDisabled || owned >= offer.limit || game.cash < offer.price}
+                      disabled={layoutEditingDisabled || locked || owned >= offer.limit || game.cash < offer.price}
                       onClick={() => buyFurniture(inspected, offer.name, offer.price)}>
                       {furnitureNames[offer.name]} · {offer.price} CR
-                      <small>{offer.base[2]}×{offer.base[3]} · {offer.role} · {owned}/{offer.limit}</small>
+                      <small>{offer.base[2]}×{offer.base[3]} · {offer.role} · {owned}/{offer.limit}{locked && ` · с ур. ${offer.requiresLevel}`}</small>
                     </button>;
                   })}
                 </details>}

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { build, initial, sandboxGame, type Game } from '../game/engine';
+import { build, initial, sandboxGame, servicePayment, upgradeBusiness, type Game } from '../game/engine';
 import { furnitureOffers } from '../game/furniture-products';
 import { projectFurniturePurchase, projectFurnitureSale } from './furniture-catalog';
 import { roomFurniture } from './room-grid';
@@ -39,4 +39,25 @@ test('an unfinished arcade starts empty and a machine creates its first visitor 
   expect(campaignVisitorPlan(blank)?.visits).toHaveLength(0);
   const furnished = projectFurniturePurchase(blank, arcade, 'cyanCabinet', place(1, 0))!;
   expect(campaignVisitorPlan(furnished)?.visits).toHaveLength(1);
+});
+
+test.each([
+  [0, 'communal', { column: 0, row: 1, rotated: false }],
+  [1, 'pinkCabinet', { column: 1, row: 0, rotated: false }],
+  [2, 'display', { column: 2, row: 1, rotated: false }]
+] as const)('business kind %i unlocks %s at level two', (kind, name, placement) => {
+  const start = { ...initial(), cash: 1000 };
+  const rooms = kind === 0 ? build(start, 3, 2, 0) : build({ ...start, shops: [] }, 2, 2, kind);
+  const target = rooms.shops.at(-1)!;
+  expect(projectFurniturePurchase(rooms, target, name, placement)).toBeNull();
+  const upgraded = upgradeBusiness(rooms, target)!;
+  const purchased = projectFurniturePurchase(upgraded, target, name, placement)!;
+  expect(purchased).not.toBeNull();
+  expect(campaignVisitorPlan(purchased)?.visits.some(visit => visit.slot.equipment === name)).toBe(true);
+});
+
+test('payout depends on equipment and remains the same after a level upgrade', () => {
+  const basic = { ...initial().shops[0], kind: 1 };
+  expect(servicePayment({ ...basic, level: 8 }, 'cyanCabinet')).toBe(servicePayment(basic, 'cyanCabinet'));
+  expect(servicePayment(basic, 'pinkCabinet')).toBeGreaterThan(servicePayment(basic, 'cyanCabinet'));
 });

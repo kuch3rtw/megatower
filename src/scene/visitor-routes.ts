@@ -1,5 +1,5 @@
 import { furnitureOffers } from '../game/furniture-products';
-import { groupRooms, sameCell, type Cell, type CounterPlacement, type Game, type Shop } from '../game/engine';
+import { businessLevel, groupRooms, sameCell, type Cell, type CounterPlacement, type Game, type Shop } from '../game/engine';
 import { canFitFurniture, corridorFurniture, counterFootprint, counterSlots, floorCells, groupCounter, placedFurniture, roomFurniture, type Footprint } from './room-grid';
 import type { InteractionSlot } from './interaction-slots';
 import { roomEdgeKey, roomEdges, type RoomEdge } from './room-edges';
@@ -255,7 +255,7 @@ export function projectFurniturePlacement<T extends Quarter>(game: T, current: P
   const paid = shop.transferredFurniture?.[id]?.paid;
   if (paid !== undefined && target !== shop) {
     const offer = furnitureOffers(target).find(item => item.name === name);
-    if (!offer || roomFurniture(target, targetGroup.indexOf(target)).filter(item => item.name === name).length >= offer.limit) {
+    if (!offer || businessLevel(targetGroup) < (offer.requiresLevel ?? 1) || roomFurniture(target, targetGroup.indexOf(target)).filter(item => item.name === name).length >= offer.limit) {
       onBlocked?.('Для этой комнаты предмет недоступен или достигнут лимит.');
       return null;
     }

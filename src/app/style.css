@@ -389,3 +389,6 @@ h1 span { color: var(--mint); font: 10px var(--mono); white-space: nowrap; }
 .furniture-catalog summary { cursor: pointer; margin: 8px 0; }
 .furniture-catalog button { width: 100%; margin-top: 5px; text-align: left; }
 .furniture-catalog small { display: block; opacity: 0.75; margin-top: 2px; }
+.room-style-form { display: grid; gap: 8px; color-scheme: dark; }
+.room-style-form label { display: flex; align-items: center; gap: 8px; }
+.room-style-form select { margin-left: auto; max-width: 62%; font: inherit; }

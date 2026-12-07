@@ -11,6 +11,15 @@ const palettes = [
   { floor: 0x35535b, trim: 0x20323f, wall: 0x365966, light: 0x8befd0, floorMap: 'marketFloor', wallMap: 'marketWall' }
 ] as const;
 
+function shopPalette(shop: Shop) {
+  const base = palettes[shop.kind];
+  const finish = shop.style?.finish === 'industrial'
+    ? { floor: 0x404853, wall: 0x485565, trim: 0x222d3b, floorMap: 'corridorStone', wallMap: 'marketWall' } as const
+    : {};
+  const lighting = shop.style?.lighting;
+  return { ...base, ...finish, light: lighting === 'warm' ? 0xffb46f : lighting === 'cool' ? 0x75edff : base.light };
+}
+
 const warmRim = [0xbe8060, 0x9371b3, 0x72a79e];
 
 export function drawQuarterWalkways(g: Graphics) {
@@ -68,7 +77,7 @@ function topFace(room: Cell, [column, row, width, depth]: Footprint, level: numb
 }
 
 export function floorMaterial(room: Shop) {
-  return { material: palettes[room.kind].floorMap, face: topFace(room, [0, 0, floorCells, floorCells], 0) };
+  return { material: shopPalette(room).floorMap, face: topFace(room, [0, 0, floorCells, floorCells], 0) };
 }
 
 export function corridorMaterial(room: Cell) {
@@ -317,7 +326,7 @@ function cyberMarket(g: Graphics, room: Cell, layer: MaterialLayer, furniture: F
 
 export function drawRoomFloor(g: Graphics, room: Shop, rooms: Cell[]) {
   const { x, y, kind } = room;
-  const p = palettes[kind];
+  const p = shopPalette(room);
   if (!rooms.some(item => item.x === x && item.y === y + 1)) {
     front(g, x - 0.5, y + 0.5, 1, 0, floorHeight, p.trim);
     face(g, room, 'x', 0, floorCells, floorCells, -0.07, 0, warmRim[kind]);
@@ -333,20 +342,26 @@ export function drawRoomFloor(g: Graphics, room: Shop, rooms: Cell[]) {
       surface(g, room, [i + 0.025, j + 0.025, 0.95, 0.95], 0, shade > 6 ? 0xf6c29d : 0x171222, 0.053 + shade * 0.007);
     }
   }
+  if (room.style?.decor) {
+    for (const [x, y] of [[0.35, 0.35], [4.38, 0.35], [0.35, 4.38], [4.38, 4.38]]) {
+      surface(g, room, [x, y, 0.27, 0.27], 0.01, p.light, 0.8);
+    }
+  }
 }
 
 export function drawRoomWall(g: Graphics, edge: RoomEdge, layer: MaterialLayer) {
   const { anchor, axis, exterior, positive, negative, opening } = edge;
   const neutral = { floor: 0x384a57, trim: 0x263645, wall: 0x495f6f, light: 0x8dd9cd, wallMap: 'corridorStone' } as const;
-  const positiveKind = positive?.kind ?? (exterior ? negative?.kind : undefined);
-  const negativeKind = negative?.kind ?? (exterior ? positive?.kind : undefined);
-  const palette = (kind?: number) => kind === undefined ? neutral : palettes[kind];
+  const positiveRoom = positive ?? (exterior ? negative : undefined);
+  const negativeRoom = negative ?? (exterior ? positive : undefined);
+  const palette = (room?: Shop) => room ? shopPalette(room) : neutral;
   const height = roomWallHeight(edge);
   const thickness = 0.12;
   const point = (along: number, across: number, level: number) => axis === 'x'
     ? roomPoint(anchor, along, across, level) : roomPoint(anchor, across, along, level);
-  const drawFace = (start: number, end: number, across: number, kind?: number) => {
-    const p = palette(kind);
+  const drawFace = (start: number, end: number, across: number, room?: Shop) => {
+    const kind = room?.kind;
+    const p = palette(room);
     const strip = (from: number, to: number, low: number, high: number, color: number, alpha = 1) => {
       const first = Math.max(start, from), last = Math.min(end, to);
       if (first < last) polygon(g, [point(first, across, high), point(last, across, high),
@@ -373,24 +388,29 @@ export function drawRoomWall(g: Graphics, edge: RoomEdge, layer: MaterialLayer) 
         strip(i + 0.67, i + 0.75, height * 0.56, height * 0.63, p.light, 0.65);
       }
     }
+    if (height === wallLevels && room?.style?.sign) {
+      strip(1.45, 3.55, height * 0.48, height * 0.85, p.trim);
+      strip(1.55, 3.45, height * 0.53, height * 0.80, p.light);
+      for (const x of [1.73, 2.45, 3.17]) strip(x, x + 0.1, height * 0.59, height * 0.74, p.trim);
+    }
   };
   const segment = (start: number, end: number) => {
     if (end <= start) return;
-    drawFace(start, end, -thickness, negativeKind);
-    drawFace(start, end, thickness, positiveKind);
-    const cap = (from: number, to: number, kind?: number) => {
+    drawFace(start, end, -thickness, negativeRoom);
+    drawFace(start, end, thickness, positiveRoom);
+    const cap = (from: number, to: number, room?: Shop) => {
       polygon(g, [point(start, from, height), point(end, from, height),
-        point(end, to, height), point(start, to, height)], palette(kind).light, 0.78);
+        point(end, to, height), point(start, to, height)], palette(room).light, 0.78);
     };
-    cap(-thickness, 0, negativeKind);
-    cap(0, thickness, positiveKind);
+    cap(-thickness, 0, negativeRoom);
+    cap(0, thickness, positiveRoom);
     polygon(g, [point(end, -thickness, height), point(end, thickness, height),
-      point(end, thickness, 0), point(end, -thickness, 0)], palette(positiveKind).trim);
+      point(end, thickness, 0), point(end, -thickness, 0)], palette(positiveRoom).trim);
   };
   if (opening) {
     segment(0, opening.start);
     segment(opening.end, floorCells);
-    line(g, point(opening.start, 0, 0.08), point(opening.end, 0, 0.08), palette(positiveKind ?? negativeKind).light, 0.8, 1.2);
+    line(g, point(opening.start, 0, 0.08), point(opening.end, 0, 0.08), palette(positiveRoom ?? negativeRoom).light, 0.8, 1.2);
   } else {
     segment(0, floorCells);
   }

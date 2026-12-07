@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { boothPlacement } from './booth-art';
 import { drawCity } from './city-art';
-import { canOpenRoom, catalog, demoBooth, earn, firstBlock, gameOnFloor, groupRooms, landFor, expansionLots, sameCell, type Cell, type Game, type RoomDoor, type Shop, type WallOverrides, type WallTool } from '../game/engine';
+import { canOpenRoom, catalog, demoBooth, earn, servicePayment, firstBlock, gameOnFloor, groupRooms, landFor, expansionLots, sameCell, type Cell, type Game, type RoomDoor, type Shop, type WallOverrides, type WallTool } from '../game/engine';
 import { corridorMaterial, drawCorridor, drawCorridorBench, drawQuarterWalkways, drawRoomAnchors, drawRoomFloor, drawRoomInterior, drawRoomWall, drawWallAnchors, floorMaterial } from './room-art';
 import { materialImage, preloadRoomMaterials, type MaterialLayer } from './room-materials';
 import { box, cellAt, drawCellOutline, drawInteriorWork, drawPlatform, floorViewBounds, drawTowerFacade, drawTowerFixture, glow, groundAt, iso, line, polygon, sceneHeight, sceneWidth, tileHeight, tileWidth, top, towerFloorHeight, type Point, type TowerFixture } from './scene-art';
@@ -1453,8 +1453,8 @@ export class Tower extends Phaser.Scene {
         if (current.game.traffic > 0) {
           ticket.paid = true;
           const currentShop = current.game.shops.find(item => sameCell(item, shop)) ?? shop;
-          current.set(earn({ ...current.game, traffic: current.game.traffic - 1 }, currentShop));
-          this.showRevenue(destination, catalog[currentShop.kind].price * currentShop.level);
+          current.set(earn({ ...current.game, traffic: current.game.traffic - 1 }, currentShop, slot.equipment));
+          this.showRevenue(destination, servicePayment(currentShop, slot.equipment));
         }
         visual.prop?.destroy();
         ticket.prop = visual.prop = undefined;

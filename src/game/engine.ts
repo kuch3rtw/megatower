@@ -9,8 +9,9 @@ export type FurnitureTransfer = {
   paid?: number;
   placement: CounterPlacement;
 };
+export type RoomStyle = { finish?: 'industrial'; lighting?: 'warm' | 'cool'; sign?: boolean; decor?: boolean };
 export type Shop = Cell & {
-  kind: number; level: number; businessId?: string; businessOrder?: number; bare?: boolean; zone?: 'common' | 'service' | 'legacy'; counterPlacement?: CounterPlacement;
+  kind: number; level: number; style?: RoomStyle; businessId?: string; businessOrder?: number; bare?: boolean; zone?: 'common' | 'service' | 'legacy'; counterPlacement?: CounterPlacement;
   furniture?: Record<string, CounterPlacement | null>;
   transferredFurniture?: Record<string, FurnitureTransfer>;
 };
@@ -198,6 +199,12 @@ export function groupRooms(shops: Shop[]) {
   return [...current, ...legacy].sort((a, b) => shops.indexOf(a[0]) - shops.indexOf(b[0]));
 }
 
+export function styleBusiness(game: Game, cell: Cell, style: RoomStyle) {
+  const group = groupRooms(game.shops).find(rooms => rooms.some(room => sameCell(room, cell)));
+  if (!group) return game;
+  return { ...game, shops: game.shops.map(room => group.includes(room) ? { ...room, style } : room) };
+}
+
 export function businessLevel(rooms: readonly Shop[]) {
   return Math.max(...rooms.map(room => room.level));
 }
@@ -323,7 +330,7 @@ export function build(game: Game, x: number, y: number, kind: number): Game {
   const business = expansionBusiness({ ...game, shops }, { x, y }, kind);
   const businessId = business?.[0].businessId ?? nextBusinessId(shops, { x, y });
   const zone = business?.length === commonRoomLimit ? 'service' : 'common';
-  return { ...game, cash: game.cash - catalog[kind].cost, shops: [...shops, { x, y, kind, level: business ? businessLevel(business) : 1, bare: Boolean(business) || kind !== 0, businessId, businessOrder: business?.length ?? 0, zone }] };
+  return { ...game, cash: game.cash - catalog[kind].cost, shops: [...shops, { x, y, kind, level: business ? businessLevel(business) : 1, bare: Boolean(business) || kind !== 0, style: business?.[0].style, businessId, businessOrder: business?.length ?? 0, zone }] };
 }
 
 export function canMove(game: Game, from: Cell, to: Cell): boolean {
@@ -354,4 +361,14 @@ export function moveShop(game: Game, from: Cell, to: Cell): Game {
     roomDoors: game.roomDoors?.filter(edge => !edge.some(cell => sameCell(cell, from))) };
 }
 
-export function earn(g: Game, s: Shop): Game { return { ...g, cash: g.cash + catalog[s.kind].price * s.level, served: g.served + 1 }; }
+const serviceBonuses: Partial<Record<FurnitureSprite, number>> = {
+  booth: 1, communal: 3, pinkCabinet: 4, display: 6
+};
+
+export function servicePayment(shop: Shop, equipment?: FurnitureSprite) {
+  return catalog[shop.kind].price + (equipment ? serviceBonuses[equipment] ?? 0 : 0);
+}
+
+export function earn(g: Game, shop: Shop, equipment?: FurnitureSprite): Game {
+  return { ...g, cash: g.cash + servicePayment(shop, equipment), served: g.served + 1 };
+}

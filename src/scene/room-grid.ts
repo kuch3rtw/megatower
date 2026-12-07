@@ -64,7 +64,7 @@ export function placedFurniture(id: string, { name, base, baseStops, placement }
     const seated = name === 'booth' || name === 'communal';
     const action = seated ? 'eat' : name === 'display' || name === 'shelf' ? 'browse' : 'play';
     return placeInteractionSlot({
-      id: `${id}:visitor:${index}`, role: 'visitor', approach,
+      id: `${id}:visitor:${index}`, equipment: name, role: 'visitor', approach,
       anchor: seated ? anchor : approach, facing, pose: seated ? 'seated' : 'standing', action
     }, base, placement);
   });

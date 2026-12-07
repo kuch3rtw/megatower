@@ -1,8 +1,9 @@
-import type { Cell, CounterPlacement } from '../game/engine';
+import type { Cell, CounterPlacement, FurnitureSprite } from '../game/engine';
 import type { Footprint } from './room-grid';
 
 export type InteractionSlot = {
   id: string;
+  equipment?: FurnitureSprite;
   role: 'worker' | 'visitor';
   approach: Cell;
   anchor: Cell;
