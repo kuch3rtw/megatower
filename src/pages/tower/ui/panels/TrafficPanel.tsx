@@ -20,7 +20,7 @@ export function TrafficPanel({ hidden, game, controlsDisabled, running, onOpen, 
         {running ? 'Башня открыта…' : 'Открыть башню'}<span aria-hidden="true">↗</span>
       </button>
       <p className={styles['traffic-hint']}>Отмечай выполненные дела. Каждое даёт трафик раз за игровой день.</p>
-      <div className={`${styles['activity-list']} ${styles['traffic-activities']}`}>
+      <div className={`${styles['horizontal-strip']} ${styles['traffic-activities']}`}>
         {trafficActivities.map(({ name, traffic }) => {
           const done = game.done.includes(name);
           return (

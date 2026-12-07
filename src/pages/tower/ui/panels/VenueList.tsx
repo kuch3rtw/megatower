@@ -11,7 +11,7 @@ type Props = {
 export function VenueList({ hidden, shops, preview, onOpen }: Props) {
   return (
     <section className={styles['control-section']} hidden={hidden}>
-      <div className={styles['activity-list']}>
+      <div className={styles['horizontal-strip']}>
         {groupRooms(shops).map(group => (
           <div className={styles['venue-group']} key={group.map(room => room.x + ',' + room.y).join('|')}>
             <strong>{catalog[group[0].kind].name}{!preview && ' · ур. ' + businessLevel(group)}</strong>

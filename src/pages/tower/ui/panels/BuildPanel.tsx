@@ -4,6 +4,7 @@ import {
 } from '../../../../entities/tower';
 import { developmentTools } from '../../model/constants';
 import { shopColors, wallTools } from '../appearance';
+import { venues } from '../scene/venues';
 import styles from '../tower.module.less';
 
 type Props = {
@@ -30,7 +31,7 @@ export function BuildPanel({
   const grid = gridFor(game);
   return (
     <section className={styles['control-section']} hidden={hidden}>
-      <div className={styles['shop-grid']}>
+      <div className={`${styles['shop-grid']} ${styles['horizontal-strip']}`}>
         {catalog.map((shop, index) => (
           <button
             type="button"
@@ -40,13 +41,13 @@ export function BuildPanel({
             disabled={controlsDisabled || game.cash < shop.cost}
             onClick={() => onShop(index)}
           >
-            <span className={styles['shop-icon']} aria-hidden="true"><i /></span>
+            <img src={venues[index].image} alt="" />
             <span>{shop.name}</span>
             <small>{shop.cost} CR</small>
           </button>
         ))}
       </div>
-      <div className={styles['development-actions']}>
+      <div className={`${styles['development-actions']} ${styles['horizontal-strip']}`}>
         {(Object.keys(wallTools) as WallTool[]).map(tool => <button key={tool} type="button"
           className={styles['activity-button']} disabled={layoutEditingDisabled} onClick={() => onWall(tool)}>{wallTools[tool]}</button>)}
         <button type="button" className={styles['activity-button']} disabled={controlsDisabled || game.cash < developmentTools.corridor.cost} onClick={() => onDevelopment('corridor')}>Коридор <span>{developmentTools.corridor.cost} CR</span></button>

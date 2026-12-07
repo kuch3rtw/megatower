@@ -56,7 +56,6 @@ export function TowerPage() {
   function openPage(value: typeof page) {
     setPage(value);
     setSheetHeight(value === 'room' ? 30 : 44);
-    if (dialog.current) dialog.current.scrollTop = 0;
   }
   const [gridError, setGridError] = useState('');
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -459,7 +458,7 @@ export function TowerPage() {
       <dialog
         ref={dialog}
         className={`${styles['game-dialog']}${overlay?.type === 'venue' ? ` ${preview ? styles['venue-dialog'] : styles['room-sheet']}` : ''}`}
-        style={roomSheet ? {height: `${sheetHeight}dvh`, maxHeight: `${sheetHeight}dvh`} : undefined}
+        style={roomSheet ? {minHeight: `min(${sheetHeight}dvh, 100%)`} : undefined}
         aria-labelledby="dialog-title"
         onCancel={event => {
           if (resetting) {

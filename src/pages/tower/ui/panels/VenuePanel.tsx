@@ -67,7 +67,7 @@ function RoomSheetHandle({ height, onHeightChange }: { height: number; onHeightC
 }
 
 export function VenuePanel({
-  inspected, shops, cash, preview, controlsDisabled, layoutEditingDisabled, page, openPage, category, setCategory,
+  inspected, shops, cash, preview, controlsDisabled, layoutEditingDisabled, page: requestedPage, openPage, category, setCategory,
   sheetHeight, setSheetHeight, thumbnail, onClose, onExpand, onStyleChange, onBuy, onUpgrade, onMoveFurniture, onMoveVenue
 }: Props) {
   const interior = venues[inspected.kind];
@@ -81,6 +81,8 @@ export function VenuePanel({
   const level = inspectedGroup ? businessLevel(inspectedGroup) : inspected.level;
   const upgradeCost = businessUpgradeCost(level);
   const upgradeEffects = businessUpgradeEffects(inspected.kind, level + 1);
+  const hasUpgrade = upgradeEffects.furniture.length > 0 || upgradeEffects.serviceRoom;
+  const page = requestedPage === 'upgrade' && !hasUpgrade ? 'room' : requestedPage;
   const roomInventory = inspectedGroup
     ? roomFurniture(inspected, inspectedGroup.findIndex(shop => sameCell(shop, inspected))) : [];
   const furnitureChoices = inspectedGroup ? [
@@ -92,8 +94,8 @@ export function VenuePanel({
 
   return (
     <>
-      {roomSheet && <RoomSheetHandle height={sheetHeight} onHeightChange={setSheetHeight} />}
       <header className={styles['dialog-heading']}>
+        {roomSheet && <RoomSheetHandle height={sheetHeight} onHeightChange={setSheetHeight} />}
         {roomSheet && page !== 'room' && <button className={styles['dialog-close']} aria-label="Назад" onClick={() => openPage('room')}>←</button>}
         <div>
           <h2 id="dialog-title">{roomSheet && page === 'catalog' ? 'Обустройство' : roomSheet && page === 'upgrade' ? 'Развитие заведения' : inspected.zone === 'service' ? serviceRoomNames[inspected.kind] : catalog[inspected.kind].name}</h2>
@@ -110,11 +112,56 @@ export function VenuePanel({
           <ul>{interior.zones.map(zone => <li key={zone}>{zone}</li>)}</ul>
           {roomSheet && page === 'room' && <>
             <div className={styles['room-summary']}><span>Комнат <b>{inspectedGroup?.length}</b></span><span>За обслуживание <b>{servicePayment(inspected)} CR</b></span></div>
-            <div className={styles['room-actions']}><button onClick={() => openPage('catalog')}>Мебель</button><button onClick={() => openPage('upgrade')}>Развитие</button><button disabled={layoutEditingDisabled || (inspectedGroup?.length ?? 1) >= roomLimit} onClick={() => onExpand(inspected.kind)}>Расширить</button></div>
+            <div className={styles['room-actions']}>
+              <button onClick={() => openPage('catalog')}><span aria-hidden="true">▤</span>Мебель</button>
+              {hasUpgrade && <button className={styles['room-upgrade']} onClick={() => openPage('upgrade')}><span aria-hidden="true">↑</span>Развитие</button>}
+              <button disabled={layoutEditingDisabled || (inspectedGroup?.length ?? 1) >= roomLimit} onClick={() => onExpand(inspected.kind)}><span aria-hidden="true">⤢</span>Расширить</button>
+            </div>
           </>}
+          {!preview && page === 'catalog' && <section className={`${styles['furniture-catalog']} ${styles['offer-strip']}`}>
+            <nav className={`${styles['category-list']} ${styles['horizontal-strip']}`} aria-label="Категории">{sections.map(section => <button key={section} aria-pressed={category === section} onClick={() => setCategory(section)}>{section}</button>)}</nav><div className={`${styles['offers-list']} ${styles['horizontal-strip']}`}>
+            {offers.filter(item => category === 'Все' || sectionFor(item.name) === category).map(offer => {
+              const owned = roomInventory.filter(item => item.name === offer.name).length;
+              const locked = (level ?? 1) < (offer.requiresLevel ?? 1);
+              return <button key={offer.name} type="button" className={`${styles['dialog-neutral']} ${styles['dialog-primary']}`}
+                disabled={layoutEditingDisabled || locked || owned >= offer.limit || cash < offer.price}
+                onClick={() => onBuy(inspected, offer.name, offer.price)}>
+                <img alt="" src={thumbnail(offer.name)} />
+                <strong>{furnitureNames[offer.name]}</strong>
+                <span className={styles.price}>{offer.price} CR</span>
+                <small>{offer.base[2]}×{offer.base[3]} · {offer.role} · {owned}/{offer.limit}{locked ? ` · с ур. ${offer.requiresLevel}` : owned >= offer.limit ? ' · лимит комнаты' : cash < offer.price ? ` · не хватает ${offer.price - cash} CR` : ''}</small>
+              </button>;
+            })}
+          </div></section>}
+          {roomSheet && page === 'upgrade' && <>
+            <div className={styles['level-change']}>
+              <strong>Уровень {level} <span>→ {level + 1}</span></strong>
+              <span className={styles.price}>{upgradeCost} CR</span>
+            </div>
+            {!!upgradeEffects.furniture.length && <div className={`${styles['horizontal-strip']}`}>
+              {upgradeEffects.furniture.map(product => <div className={styles['unlock-card']} key={product.name}>
+                <img alt="" src={thumbnail(product.name)} />
+                <strong>{furnitureNames[product.name]}</strong>
+                <small>{product.role}</small>
+              </div>)}
+            </div>}
+            {upgradeEffects.serviceRoom && <p>Откроется помещение «{serviceRoomNames[inspected.kind]}».</p>}
+            <button type="button" className={styles['dialog-primary']} disabled={controlsDisabled || cash < upgradeCost}
+              onClick={() => onUpgrade(inspected)}>
+              Модернизировать за {upgradeCost} CR
+            </button>
+            <small>{inspectedGroup && inspectedGroup.length > 1 && `Для всех комнат заведения (${inspectedGroup.length}). `}
+              {cash < upgradeCost && `Не хватает ${upgradeCost - cash} CR.`}</small>
+          </>}
+          {!preview && page === 'catalog' && <div className={`${styles['horizontal-strip']} ${styles['catalog-actions']}`}>
+            {furnitureChoices.map(({ id, label }) => <button key={id} type="button" className={`${styles['dialog-neutral']} ${styles['dialog-primary']}`} disabled={layoutEditingDisabled}
+              onClick={() => onMoveFurniture(inspected, id, label)}>{label}</button>)}
+            <button type="button" className={styles['dialog-primary']} disabled={layoutEditingDisabled}
+              onClick={() => onMoveVenue(inspected)}>Переместить заведение</button>
+          </div>}
           {!preview && page === 'catalog' && <details className={styles['furniture-catalog']}>
             <summary>Оформление</summary>
-            <form className={styles['room-style-form']} key={`${inspected.x}:${inspected.y}`} onSubmit={event => event.preventDefault()} onChange={event => {
+            <form className={`${styles['room-style-form']} ${styles['horizontal-strip']}`} key={`${inspected.x}:${inspected.y}`} onSubmit={event => event.preventDefault()} onChange={event => {
               const values = new FormData(event.currentTarget);
               const lighting = values.get('lighting');
               onStyleChange(inspected, {
@@ -134,38 +181,6 @@ export function VenuePanel({
 
             </form>
           </details>}
-          {!preview && page === 'catalog' && <section className={`${styles['furniture-catalog']} ${styles['offer-strip']}${sheetHeight > 72 ? ` ${styles.full}` : ''}`}>
-            <nav className={styles['category-list']} aria-label="Категории">{sections.map(section => <button key={section} aria-pressed={category === section} onClick={() => setCategory(section)}>{section}</button>)}</nav><div className={styles['offers-list']}>
-            {offers.filter(item => category === 'Все' || sectionFor(item.name) === category).map(offer => {
-              const owned = roomInventory.filter(item => item.name === offer.name).length;
-              const locked = (level ?? 1) < (offer.requiresLevel ?? 1);
-              return <button key={offer.name} type="button" className={`${styles['dialog-neutral']} ${styles['dialog-primary']}`}
-                disabled={layoutEditingDisabled || locked || owned >= offer.limit || cash < offer.price}
-                onClick={() => onBuy(inspected, offer.name, offer.price)}>
-                <img alt="" src={thumbnail(offer.name)} />
-                {furnitureNames[offer.name]} · {offer.price} CR
-                <small>{offer.base[2]}×{offer.base[3]} · {offer.role} · {owned}/{offer.limit}{locked ? ` · с ур. ${offer.requiresLevel}` : owned >= offer.limit ? ' · лимит комнаты' : cash < offer.price ? ` · не хватает ${offer.price - cash} CR` : ''}</small>
-              </button>;
-            })}
-          </div></section>}
-          {!preview && page === 'upgrade' && level !== undefined && upgradeCost !== undefined && upgradeEffects && (
-            upgradeEffects.furniture.length || upgradeEffects.serviceRoom ? <>
-              <h3 className={styles['level-change']}>{level} → {level + 1} · {upgradeCost} CR</h3>
-              {upgradeEffects.furniture.map(product => <div className={styles['unlock-card']} key={product.name}><img alt="" src={thumbnail(product.name)} />{furnitureNames[product.name]}<small>{product.role}</small></div>)}
-              <p>На ур. {level + 1} откроются
-                {' '}{[...upgradeEffects.furniture.map(offer => furnitureNames[offer.name]),
-                  ...(upgradeEffects.serviceRoom ? [serviceRoomNames[inspected.kind]] : [])].join(' · ')}.</p>
-              <button type="button" className={styles['dialog-primary']} disabled={controlsDisabled || cash < upgradeCost}
-                onClick={() => onUpgrade(inspected)}>
-                Улучшить заведение до ур. {level + 1} · {upgradeCost} CR
-              </button>
-              <small>{inspectedGroup && inspectedGroup.length > 1 && `Для всех комнат заведения (${inspectedGroup.length}). `}
-                {cash < upgradeCost && `Не хватает ${upgradeCost - cash} CR.`}</small>
-            </> : <p>Все улучшения доступны.</p>
-          )}
-          {!preview && page === 'catalog' && furnitureChoices.map(({ id, label }) => <button key={id} type="button" className={`${styles['dialog-neutral']} ${styles['dialog-primary']}`} disabled={layoutEditingDisabled}
-            onClick={() => onMoveFurniture(inspected, id, label)}>{label}</button>)}
-          {!preview && page === 'catalog' && <button type="button" className={styles['dialog-primary']} disabled={layoutEditingDisabled} onClick={() => onMoveVenue(inspected)}>Переместить заведение</button>}
         </div>
       </div>
     </>
