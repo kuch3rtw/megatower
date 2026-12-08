@@ -19,7 +19,6 @@ import type { GameStore, PlacementOrder, Shift, TrafficActivity } from './types'
 const developerSessionKey = 'megatower.developer';
 
 function developerSession(active?: boolean) {
-  if (!import.meta.env.DEV) return false;
   try {
     if (active !== undefined) {
       if (active) sessionStorage.setItem(developerSessionKey, 'true');
@@ -174,7 +173,7 @@ export const useGame = create<GameStore>((set, get) => {
     },
     completeActivity: name => finishActivities([name]),
     completeAllActivities: () => {
-      if (import.meta.env.DEV && get().developer) finishActivities(trafficActivities.map(({ name }) => name));
+      if (get().developer) finishActivities(trafficActivities.map(({ name }) => name));
     },
     syncDay: () => {
       const { game, ready, resetting, developer } = get();
@@ -184,18 +183,18 @@ export const useGame = create<GameStore>((set, get) => {
     },
     advanceCalendar: target => {
       const { game, ready, resetting, developer } = get();
-      if (!import.meta.env.DEV || !ready || resetting || !developer) return;
+      if (!ready || resetting || !developer) return;
       const next = syncCalendar(game, debugClock(target));
       if (next !== game) commitGame(next);
     },
     setSimulationSpeed: speed => {
-      if (import.meta.env.DEV && get().developer && [0, 1, 5, 10, 60].includes(speed)) {
+      if (get().developer && [0, 1, 5, 10, 60].includes(speed)) {
         set({ simulationSpeed: speed });
       }
     },
     setDeveloper: async active => {
       const { ready, running, resetting, sandbox, developer } = get();
-      if (!import.meta.env.DEV || !ready || resetting || sandbox || active === developer || (active && running)) return false;
+      if (!ready || resetting || sandbox || active === developer || (active && running)) return false;
       get().run(false);
       set({ resetting: true });
       try {

@@ -239,7 +239,7 @@ const TowerPage = () => {
                         <div className={styles['brand-mark']} aria-hidden="true"><i /><i /><i /></div>
                         <div>
                             <h1>MEGATOWER <span>// 2099</span></h1>
-                            {import.meta.env.DEV && developer ? <button type="button" className={styles['developer-toggle']}
+                            {developer ? <button type="button" className={styles['developer-toggle']}
                                 aria-expanded={developerPanel} onClick={() => { setMenu(null); showDeveloperPanel(!developerPanel); }}>Режим разработчика</button> :
                                 <div className={`${styles.signal}${preview ? ` ${styles.preview}` : ''}`}>{status}</div>}
                         </div>
@@ -321,7 +321,7 @@ const TowerPage = () => {
 
                 {storyDialogue && <StoryDialogue {...storyDialogue} onAdvance={advanceDialogue} />}
 
-                {import.meta.env.DEV && developer && developerPanel && <DeveloperPanel
+                {developer && developerPanel && <DeveloperPanel
                     onClose={() => showDeveloperPanel(false)}
                     onExit={() => void changeDeveloper(false)}
                     onReset={() => {

@@ -38,6 +38,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 test('revenue unlocks construction during a shift, keeping the entrance and updating the visitor plan', () => {
@@ -432,7 +433,8 @@ test('a legacy save remains playable without starting the story', async () => {
 });
 
 
-test('developer progression handles partial, successful and missed days across a month without changing the campaign', async () => {
+test.each([true, false])('developer progression keeps the campaign separate with Vite DEV=%s', async dev => {
+  vi.stubEnv('DEV', dev);
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(2026, 11, 7, 12));
   const baseline = { ...useGame.getState().game, calendarDay: realClock.today() };
@@ -476,6 +478,7 @@ test('developer progression handles partial, successful and missed days across a
   });
 
   commands.setSimulationSpeed(60);
+  expect(useGame.getState().simulationSpeed).toBe(60);
   vi.setSystemTime(new Date(2026, 11, 7, 21));
   commands.syncDay();
   expect(useGame.getState().game.calendarDay).toBe(day + 30);

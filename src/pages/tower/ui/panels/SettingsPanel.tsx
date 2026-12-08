@@ -40,7 +40,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                 <button type="button" aria-pressed={towerPreview} disabled={!ready || running || resetting || developer} onClick={() => showMode('tower')}>Превью башни</button>
                 {import.meta.env.DEV && !developer && <button type="button" aria-pressed={sandbox}
                     disabled={!ready || running || resetting} onClick={() => showMode('sandbox')}>Тестовый квартал</button>}
-                {import.meta.env.DEV && !developer && <button type="button"
+                {!developer && <button type="button"
                     disabled={!ready || running || resetting || sandbox || preview} onClick={() => void changeDeveloper(true)}>Режим разработчика</button>}
             </div>
             {!preview && <form className={styles['floor-grid-form']} key={`${floor}:${grid.width}:${grid.height}`} onSubmit={event => {

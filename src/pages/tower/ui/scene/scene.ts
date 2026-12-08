@@ -221,13 +221,11 @@ export class Tower extends Phaser.Scene {
     this.rain = this.add.graphics().setDepth(1400);
     this.prepareInteriorSprites();
     this.floorVisitors.prepareSprites();
-    if (import.meta.env.DEV) {
-      this.events.on(Phaser.Scenes.Events.PRE_UPDATE, this.setSimulationTiming, this);
-      this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-        this.events.off(Phaser.Scenes.Events.PRE_UPDATE, this.setSimulationTiming, this);
-        this.anims.globalTimeScale = 1;
-      });
-    }
+    this.events.on(Phaser.Scenes.Events.PRE_UPDATE, this.setSimulationTiming, this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.events.off(Phaser.Scenes.Events.PRE_UPDATE, this.setSimulationTiming, this);
+      this.anims.globalTimeScale = 1;
+    });
     // The scene uses the smaller canvas textures after extracting the atlas frames.
     for (const key of [
       ...Object.keys(interiorAtlases).map(atlas => `interior-${atlas}`),
