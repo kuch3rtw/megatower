@@ -1,4 +1,3 @@
-import { useRef } from 'react';
 import {
   businessLevel, businessUpgradeCost, businessUpgradeEffects, catalog, furnitureDefinition, furnitureOffers,
   groupRooms, roomFurniture, roomLimit, sameCell, servicePayment,
@@ -19,8 +18,6 @@ type Props = {
   openPage: (page: VenueView) => void;
   category: string;
   setCategory: (category: string) => void;
-  sheetHeight: number;
-  setSheetHeight: (height: number) => void;
   thumbnail: (name: FurnitureSprite) => string | undefined;
   onClose: () => void;
   onExpand: (kind: number) => void;
@@ -36,43 +33,9 @@ type Props = {
   onMoveVenue: (shop: Shop) => void;
 };
 
-function RoomSheetHandle({ height, onHeightChange }: { height: number; onHeightChange: (height: number) => void }) {
-  const dragStart = useRef<{ y: number; height: number } | null>(null);
-  const cycleHeight = () => onHeightChange(height < 40 ? 44 : height < 72 ? 100 : 30);
-
-  return (
-    <button className={styles['sheet-handle']} aria-label="Изменить высоту панели"
-      onPointerDown={event => {
-        dragStart.current = { y: event.clientY, height };
-        event.currentTarget.setPointerCapture(event.pointerId);
-      }}
-      onPointerMove={event => {
-        const start = dragStart.current;
-        if (start) {
-          const delta = (start.y - event.clientY) / window.innerHeight * 100;
-          onHeightChange(Math.max(30, Math.min(100, start.height + delta)));
-        }
-      }}
-      onPointerUp={event => {
-        const start = dragStart.current;
-        dragStart.current = null;
-        if (start && Math.abs(start.y - event.clientY) > 4) {
-          onHeightChange(height < 37 ? 30 : height < 72 ? 44 : 100);
-        } else {
-          cycleHeight();
-        }
-      }}
-      onPointerCancel={() => {
-        onHeightChange(dragStart.current?.height ?? 44);
-        dragStart.current = null;
-      }}
-      onClick={event => { if (!event.detail) cycleHeight(); }} />
-  );
-}
-
 export function VenuePanel({
   inspected, shops, cash, preview, controlsDisabled, layoutEditingDisabled, page: requestedPage, openPage, category, setCategory,
-  sheetHeight, setSheetHeight, thumbnail, onClose, onExpand, onStyleChange, furnitureLocked, expansionLocked, developmentLocked, coveredByStory, canBuy, onBuy, onUpgrade, onMoveFurniture, onMoveVenue
+  thumbnail, onClose, onExpand, onStyleChange, furnitureLocked, expansionLocked, developmentLocked, coveredByStory, canBuy, onBuy, onUpgrade, onMoveFurniture, onMoveVenue
 }: Props) {
   const interior = venueArt(inspected.kind);
   if (!interior) return null;
@@ -98,10 +61,9 @@ export function VenuePanel({
   return (
     <>
       <header className={styles['dialog-heading']}>
-        {roomSheet && <RoomSheetHandle height={sheetHeight} onHeightChange={setSheetHeight} />}
         {roomSheet && page !== 'room' && <button className={styles['dialog-close']} aria-label="Назад" onClick={() => openPage('room')}>←</button>}
         <div>
-          <h2 id="dialog-title">{roomSheet && page === 'catalog' ? 'Обустройство' : roomSheet && page === 'upgrade' ? 'Развитие заведения' : inspected.zone === 'service' ? catalog[inspected.kind].serviceRoomName : catalog[inspected.kind].name}</h2>
+          <h2 id="dialog-title" tabIndex={-1}>{roomSheet && page === 'catalog' ? 'Обустройство' : roomSheet && page === 'upgrade' ? 'Развитие заведения' : inspected.zone === 'service' ? catalog[inspected.kind].serviceRoomName : catalog[inspected.kind].name}</h2>
           {!preview && <span>Уровень {level} · клетка {inspected.x}, {inspected.y}</span>}
         </div>
         <button type="button" className={styles['dialog-close']} aria-label="Закрыть" onClick={() => onClose()}>×</button>
@@ -155,8 +117,10 @@ export function VenuePanel({
               onClick={() => onUpgrade(inspected)}>
               Модернизировать за {upgradeCost} CR
             </button>
-            <small>{inspectedGroup && inspectedGroup.length > 1 && `Для всех комнат заведения (${inspectedGroup.length}). `}
-              {cash < upgradeCost && `Не хватает ${upgradeCost - cash} CR.`}</small>
+            {((inspectedGroup?.length ?? 0) > 1 || cash < upgradeCost) && <small className={styles['upgrade-note']}>
+              {inspectedGroup && inspectedGroup.length > 1 && `Для всех комнат заведения (${inspectedGroup.length}). `}
+              {cash < upgradeCost && `Не хватает ${upgradeCost - cash} CR.`}
+            </small>}
           </>}
           {!preview && !furnitureLocked && page === 'catalog' && <div className={`${styles['horizontal-strip']} ${styles['catalog-actions']}`}>
             {furnitureChoices.map(({ id, label }) => <button key={id} type="button" className={`${styles['dialog-neutral']} ${styles['dialog-primary']}`} disabled={layoutEditingDisabled}

@@ -30,23 +30,27 @@ type Props = {
     resetProgress: () => Promise<void>;
 };
 
-const initialSheet = { page: 'room' as VenueView, category: 'Все', sheetHeight: 30 };
+const initialSheet = { page: 'room' as VenueView, category: 'Все' };
 
 export const TowerDialog = memo(function TowerDialog({
     dialogRef, overlay, close, storyOpen, preview, sandbox, resetting, error, game, savedGame,
     controlsDisabled, layoutEditingDisabled, keepCatalog, canBuildKind, thumbnail, buyFurniture,
     startFurnitureEdit, sellInspectedFurniture, applyBusinessUpgrade, resetProgress
 }: Props) {
-    const [{ page, category, sheetHeight }, setSheet] = useState(initialSheet);
-    const openPage = (page: VenueView) => setSheet(sheet => ({ ...sheet, page, sheetHeight: page === 'room' ? 30 : 44 }));
+    const [{ page, category }, setSheet] = useState(initialSheet);
+    const openPage = (page: VenueView) => setSheet(sheet => ({ ...sheet, page }));
     const setCategory = (category: string) => setSheet(sheet => ({ ...sheet, category }));
-    const setSheetHeight = (sheetHeight: number) => setSheet(sheet => ({ ...sheet, sheetHeight }));
 
     useEffect(() => {
         const dialog = dialogRef.current;
         if (!dialog) return;
         const open = Boolean(overlay) && !storyOpen;
-        if (open && !dialog.open) dialog.showModal();
+        if (open && !dialog.open) {
+            dialog.showModal();
+            if (overlay?.type !== 'reset') {
+                dialog.querySelector<HTMLElement>('#dialog-title')?.focus({ preventScroll: true });
+            }
+        }
         if (!open && dialog.open) dialog.close();
     }, [dialogRef, overlay, storyOpen]);
 
@@ -56,7 +60,6 @@ export const TowerDialog = memo(function TowerDialog({
 
     const viewedRoom = overlay?.type === 'venue' ? overlay.shop : null;
     const inspected = viewedRoom && (preview ? viewedRoom : game.shops.find(room => sameCell(room, viewedRoom)));
-    const roomSheet = Boolean(inspected && !preview);
     const selectedFurniture = overlay?.type === 'furniture' ? overlay : null;
     const saleRoom = selectedFurniture && game.shops.find(room => sameCell(room, selectedFurniture.shop));
     const refund = selectedFurniture && saleRoom ? resaleValue(saleRoom, selectedFurniture.id) : 0;
@@ -65,7 +68,6 @@ export const TowerDialog = memo(function TowerDialog({
         <dialog
             ref={dialogRef}
             className={`${styles['game-dialog']}${overlay?.type === 'venue' ? ` ${preview ? styles['venue-dialog'] : styles['room-sheet']}` : ''}`}
-            style={roomSheet ? { minHeight: `min(${sheetHeight}dvh, 100%)` } : undefined}
             aria-labelledby="dialog-title"
             onCancel={event => {
                 if (resetting) {
@@ -81,7 +83,7 @@ export const TowerDialog = memo(function TowerDialog({
             {inspected && <VenuePanel inspected={inspected} shops={game.shops} cash={game.cash} preview={preview}
                 controlsDisabled={controlsDisabled} layoutEditingDisabled={layoutEditingDisabled}
                 page={page} openPage={openPage} category={category} setCategory={setCategory}
-                sheetHeight={sheetHeight} setSheetHeight={setSheetHeight} thumbnail={thumbnail}
+                thumbnail={thumbnail}
                 onClose={close}
                 onExpand={kind => { useGame.getState().select(kind); close(); }}
                 onStyleChange={(room, style) => { if (!preview) useGame.getState().changeVenueStyle(room, style); }}
@@ -100,7 +102,7 @@ export const TowerDialog = memo(function TowerDialog({
                 <>
                     <header className={styles['dialog-heading']}>
                         <div>
-                            <h2 id="dialog-title">{furnitureDefinition(selectedFurniture.name).label}</h2>
+                            <h2 id="dialog-title" tabIndex={-1}>{furnitureDefinition(selectedFurniture.name).label}</h2>
                             <span>{catalog[selectedFurniture.shop.kind].name}</span>
                         </div>
                         <button type="button" className={styles['dialog-close']} aria-label="Закрыть" onClick={close}>×</button>

@@ -24,6 +24,10 @@
   content: "";
 }
 .scene { cursor: grab; touch-action: none; }
+.masthead, .game-dock, .control-heading, .dialog-heading, .shell button, .furniture-catalog summary {
+  -webkit-user-select: none;
+  user-select: none;
+}
 .scene.is-building { cursor: crosshair; }
 .scene:active { cursor: grabbing; }
 .scene canvas { display: block; image-rendering: pixelated; }
@@ -71,22 +75,33 @@
   margin: 0;
   pointer-events: none;
 }
-.resources > div { display: flex; align-items: baseline; gap: 7px; padding: 6px 8px; border: 1px solid #46576c; border-radius: 7px; background: #131d2bed; }
-.resources dt { color: #adbbcf; font-size: 10px; }
-.resources dd { margin: 0; color: #e2edfa; font: 700 13px var(--mono); }
-.resources > div:first-child dd { color: var(--mint); }
-.resources dd span { font-size: 0.8em; }
+.resource-stat, .hud-floor {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 8px;
+  border: 1px solid #46576c;
+  border-radius: 8px;
+  background: #131d2bed;
+}
+.resource-stat { gap: 7px; }
+.resource-stat dt { color: #adbbcf; font-size: 10px; line-height: 16px; }
+.resource-stat dd { margin: 0; color: #e2edfa; font: 700 13px/16px var(--mono); }
+.resource-stat:first-of-type dd { color: var(--mint); }
+.hud-floor { gap: 4px; pointer-events: auto; color: #edf2f3; font-size: 13px; }
+.hud-floor select { min-height: 42px; color: inherit; background: transparent; border: 0; }
 .field-actions {
   position: absolute;
   inset: auto max(12px, env(safe-area-inset-right)) calc(88px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   display: grid; justify-items: center; gap: 8px; pointer-events: none;
 }
-.camera-controls { display: flex; align-self: end; justify-self: end; gap: 4px; pointer-events: auto; }
+.camera-controls { display: flex; align-self: end; justify-self: end; gap: 8px; pointer-events: auto; }
 .camera-controls button { font: 17px var(--mono); }
 .camera-controls button:hover:not(:disabled), .settings-button:hover { background: #2a405a; }
 .floor-picker {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px;
-  width: min(100%, 382px); padding: 5px; border: 1px solid #596b7d; border-radius: 12px;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+  width: min(100%, 382px); padding: 8px; border: 1px solid #596b7d; border-radius: 12px;
   background: #152034f2; pointer-events: auto;
 }
 .floor-picker button {
@@ -112,16 +127,17 @@
 .world-error { position: absolute; top: calc(98px + env(safe-area-inset-top)); left: 12px; padding: 6px 8px; background: #231e32; border-radius: 6px; }
 .game-dock {
   position: absolute; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom)); transform: translateX(-50%);
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px;
-  width: min(calc(100% - 24px), 382px); padding: 5px; border: 1px solid #56697f; border-radius: 14px;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+  width: min(calc(100% - 24px), 382px); padding: 8px; border: 1px solid #56697f; border-radius: 14px;
   background: #192329; box-shadow: 0 6px 22px #0b101984;
 }
 .game-dock button {
-  display: grid; justify-items: center; gap: 2px; min-height: 53px; padding: 5px;
+  display: grid; place-content: center; justify-items: center; gap: 4px; min-height: 53px; padding: 5px 1px;
   border: 1px solid transparent; border-radius: 9px; background: transparent; color: #d3e2f2; font-size: 11px;
 }
 .game-dock button span { font-size: 21px; line-height: 1; color: var(--mint); }
-.game-dock button[aria-expanded="true"], .game-dock button:hover:not(:disabled) { background: #263950; border-color: #486982; color: #f0fff9; }
+.game-dock button:hover:not(:disabled) { background: #263950; border-color: #486982; }
+.game-dock button[aria-expanded="true"] { background: #274047; border-color: #78ebcc; color: #f0fff9; }
 .game-dock button:disabled { opacity: 0.45; }
 .control-panel, .game-dialog.room-sheet {
   position: absolute;
@@ -136,6 +152,9 @@
 }
 .control-panel {
   z-index: 2;
+  max-height: calc(100dvh - env(safe-area-inset-top) - 12px);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
   padding-bottom: env(safe-area-inset-bottom);
 }
 .control-panel, .room-sheet[open] { animation: sheet-enter 200ms ease-out; }
@@ -159,11 +178,21 @@
 .horizontal-strip::-webkit-scrollbar { display: none; }
 .horizontal-strip > * { flex-shrink: 0; }
 .horizontal-strip :focus-visible { outline-offset: 0; }
-.control-heading { display: flex; align-items: center; gap: 8px; padding: 8px 15px; }
-.control-heading h2 { flex: 1; min-width: 0; margin: 0; font-weight: 650; font-size: 14px; }
+.control-heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 15px;
+  background: var(--sheet);
+  border-bottom: 1px solid var(--sheet-line);
+}
+.control-heading h2 { flex: 1; min-width: 0; margin: 0; font-weight: 700; font-size: 16px; }
 .control-heading > span { color: var(--muted); font: 11px var(--mono); white-space: nowrap; }
-.control-section { min-width: 0; padding: 0 15px 15px; }
-.control-panel .activity-button, .control-panel .open-button, .control-panel .venue-row button { min-height: 44px; }
+.control-section { min-width: 0; padding: 12px 15px 15px; }
+.control-panel .activity-button, .control-panel .open-button { min-height: 44px; }
 .modes, .settings-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .modes { margin-bottom: 12px; }
 .development-actions { margin-top: 9px; }
@@ -173,10 +202,10 @@
 .floor-grid-form legend, .floor-grid-form label { font-size: 11px; }
 .floor-grid-form label { display: grid; gap: 4px; flex: 1 1 52px; }
 .floor-grid-form input { width: 100%; min-width: 0; font: inherit; color: inherit; background: #192330; border: 1px solid #46566a; border-radius: 4px; padding: 6px; }
-.floor-grid-form button { padding: 6px 9px; }
+.floor-grid-form button { min-height: 44px; padding: 6px 12px; }
 .floor-grid-form small { color: #ff9a9e; }
 .development-count { margin: 8px 0 0; color: var(--muted); font: 11px var(--mono); }
-.modes button, .reset-progress, .grid-toggle { min-height: 44px; padding: 7px 12px; border: 1px solid #43536b; border-radius: 6px; color: #dbe8f9; background: #1d2b40; font-size: 13px; }
+.modes button, .reset-progress, .grid-toggle, .floor-grid-form button { min-height: 44px; padding: 7px 12px; border: 1px solid #43536b; border-radius: 6px; color: #dbe8f9; background: #1d2b40; font-size: 13px; }
 .modes button[aria-pressed="true"], .grid-toggle[aria-pressed="true"] { border-color: #77aa9d; background: #274047; }
 .reset-progress { color: #f2c4cd; border-color: #795160; }
 .modes button:disabled, .reset-progress:disabled { opacity: 0.55; }
@@ -246,15 +275,6 @@
 .activity-button > span:last-child { flex: none; color: var(--mint); font: 11px var(--mono); }
 .activity-button:disabled { opacity: 0.63; }
 .activity-button:hover:not(:disabled) { border-color: #548075; background: #21323d; }
-.venue-group { display: grid; gap: 5px; }
-.venue-group { align-content: start; min-width: 130px; }
-.venue-group > strong { color: #b8cbcf; font-size: 13px; }
-.venue-row { display: flex; align-items: stretch; gap: 5px; }
-.venue-row button { border: 1px solid #303d53; border-radius: 6px; background: #192334; color: #e0e9f4; font-size: 12px; }
-.venue-row button:hover:not(:disabled) { background: #21323d; border-color: #548075; }
-.venue-row button:disabled { opacity: 0.53; }
-.venue-open { flex: 1; min-width: 0; padding: 7px 9px; text-align: left; }
-.venue-open small { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; }
 
 .open-button {
   display: flex;
@@ -277,7 +297,8 @@
 .game-dialog {
   width: min(440px, calc(100% - 32px));
   max-height: calc(100% - 32px);
-  overflow: clip;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
   padding: clamp(16px, 2.4vw, 26px);
   border: 1px solid #43536b;
   border-radius: 12px;
@@ -288,6 +309,7 @@
 
 .game-dialog::backdrop { background: #070b16c8; }
 .game-dialog h2 { margin: 0; font-size: clamp(18px, 2.9vw, 25px); }
+.game-dialog h2[tabindex="-1"]:focus { outline: none; }
 .game-dialog p { margin: 12px 0 18px; color: #adc0d6; font-size: 14px; line-height: 1.5; }
 .game-dialog p.storage-error { color: #ffafb6; }
 .dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
@@ -300,9 +322,9 @@
 .dialog-primary:disabled, .dialog-actions button:disabled { opacity: 0.58; }
 
 .venue-dialog { width: min(850px, calc(100% - 32px)); }
-.dialog-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .dialog-heading span { display: block; margin-top: 4px; color: var(--muted); font: 11px var(--mono); }
-.dialog-close { flex: none; width: 44px; height: 44px; border: 1px solid #43536b; border-radius: 6px; color: #d7e3f7; background: #212f44; font-size: 21px; line-height: 1; }
+.dialog-close { flex: none; width: 44px; height: 44px; padding: 0; border: 1px solid #43536b; border-radius: 6px; color: #d7e3f7; background: #212f44; font-size: 21px; line-height: 1; }
 .dialog-close:hover { background: #344968; }
 .venue-view { display: grid; grid-template-columns: minmax(0, 1fr) minmax(145px, 23%); gap: 16px; margin-top: 15px; }
 .venue-image {
@@ -337,7 +359,7 @@
 }
 
 .furniture-catalog summary { cursor: pointer; margin: 8px 0; }
-.furniture-catalog button { width: 100%; margin-top: 5px; text-align: left; }
+.furniture-catalog button { width: 100%; margin-top: 5px; }
 .furniture-catalog small { display: block; opacity: 0.75; margin-top: 2px; }
 .room-style-form { display: grid; gap: 8px; color-scheme: dark; }
 .room-style-form label { display: flex; align-items: center; gap: 8px; }
@@ -347,6 +369,7 @@
   position: fixed;
   max-width: 100%;
   max-height: 100%;
+  overflow: clip;
   padding: 8px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
 .room-sheet::backdrop { background: transparent; }
@@ -363,15 +386,6 @@
 .room-sheet .venue-view { display: block; margin-top: 8px; }
 .room-sheet .venue-facts { padding: 0; border: 0; background: transparent; }
 .room-sheet .venue-facts p { margin: 8px 0; }
-.sheet-handle {
-  position: absolute;
-  inset: 0 52px 0 0;
-  background: none;
-  border: 0;
-  border-radius: 8px;
-  touch-action: none;
-}
-.sheet-handle:has(+ button) { left: 52px; }
 .room-summary, .room-actions { display: flex; gap: 8px; }
 .room-summary {
   margin: 12px 0;
@@ -391,14 +405,15 @@
   padding: 8px;
   min-height: 44px;
 }
-.room-actions button { flex: 1; min-width: 0; font-size: 13px; }
+.room-actions button { flex: 1; flex-direction: column; gap: 4px; min-width: 0; font-size: 13px; }
 .room-actions button:disabled { opacity: 0.6; }
-.room-actions button span { display: block; margin-bottom: 4px; color: var(--mint); font-size: 22px; }
+.room-actions button span { color: var(--mint); font-size: 22px; line-height: 1; }
 .room-actions .room-upgrade span { color: var(--credits); }
+.category-list { margin-bottom: 8px; }
 .category-list button { width: auto; margin: 0; border-radius: 24px; padding-inline: 14px; }
 .category-list button[aria-pressed="true"] { background: #78d8c6; color: #132c28; }
 .offers-list button, .unlock-card { flex: 1 0 112px; min-width: 0; }
-.offers-list button strong, .offers-list button .price { display: block; }
+.offers-list button { flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
 .offers-list img, .unlock-card img {
   display: block;
   height: clamp(35px, 9dvh, 74px);
@@ -411,7 +426,16 @@
 .level-change { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 10px; }
 .level-change strong span { color: var(--mint); }
 .level-change .price { padding: 4px 10px; border: 1px solid #796942; border-radius: 12px; }
-.room-sheet .catalog-actions { margin-top: 8px; }
+.room-sheet .catalog-actions { margin-top: 10px; }
+.room-sheet .furniture-catalog summary {
+  min-height: 44px;
+  padding: 12px;
+  margin-top: 10px;
+  border: 1px solid var(--sheet-line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.upgrade-note { display: block; margin-top: 8px; color: var(--muted); }
 .room-sheet .catalog-actions button { width: auto; margin: 0; white-space: nowrap; }
 .room-sheet .room-style-form { display: flex; }
 .room-sheet .room-style-form label {
@@ -423,9 +447,19 @@
   font-size: 13px;
 }
 .room-sheet .room-style-form select { max-width: none; margin: 0; }
+
+@media (min-width: 520px) and (max-height: 430px) {
+  .room-sheet .venue-facts:has(.offer-strip) {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: 8px 16px;
+    align-items: start;
+  }
+  .room-sheet .offer-strip { grid-row: span 2; }
+  .room-sheet .catalog-actions, .room-sheet .furniture-catalog summary { margin-top: 0; }
+}
+
 .wallet {color:#f2cc70;background:#111820ed;padding:10px 14px;border-radius:12px}
-.hud-floor {display:flex;align-items:center;gap:4px;pointer-events:auto;color:#edf2f3;background:#172128;padding:0 8px;border-radius:8px}
-.hud-floor select {height:44px;color:inherit;background:transparent;border:0}
 .room-sheet .offer-strip .offers-list button:hover:not(:disabled){color:#edf2f3;background:#304640}
 
 .developer-toggle {

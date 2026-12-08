@@ -7,7 +7,7 @@ import {
 import { placementSpec } from '../model/placement';
 import { useGame } from '../model/store';
 import { useTowerSession } from '../model/use-tower-session';
-import { previewShops, towerPreviewFloors } from './scene/venues';
+import { towerPreviewFloors } from './scene/venues';
 import type { TowerFixture } from './scene/scene-art';
 import { useTowerScene } from './scene/use-tower-scene';
 import { useLayoutEditing } from './use-layout-editing';
@@ -18,7 +18,6 @@ import { PlacementActions } from './panels/PlacementActions';
 import { SettingsPanel } from './panels/SettingsPanel';
 import { TowerDialog } from './panels/TowerDialog';
 import { TrafficPanel } from './panels/TrafficPanel';
-import { VenueList } from './panels/VenueList';
 import { menus, menuTitles } from './menu-config';
 import { StartupScreen } from './StartupScreen';
 import type { Menu, Overlay, TowerMode } from './types';
@@ -205,17 +204,19 @@ const TowerPage = () => {
     }, [firstFrame]);
 
     const storyGoal = storyObjective?.completed ? undefined : storyObjective?.goal;
+    const ramen = game.shops.find(shop => shop.kind === 0 && shop.zone !== 'service');
+    const openRamen = ramen && <button type="button" onClick={() => inspectVenue(ramen)}>Открыть лапшичную</button>;
     let objectiveAction;
     if (storyGoal === 'ramen-built') {
         objectiveAction = <button type="button" onClick={() => setMenu('build')}>Открыть строительство</button>;
     } else if (storyGoal === 'ramen-equipped') {
-        objectiveAction = <button type="button" onClick={() => setMenu('venues')}>Открыть заведения</button>;
+        objectiveAction = openRamen;
     } else if (storyGoal === 'first-customer-served' || storyGoal === 'ramen-visited') {
         objectiveAction = <button type="button" disabled={floor !== 0} onClick={() => setMenu('traffic')}>Открыть отчёт</button>;
     } else if (storyGoal === 'ramen-capacity') {
         objectiveAction = (
             <>
-                <button type="button" onClick={() => setMenu('venues')}>Открыть заведения</button>
+                {openRamen}
                 {canBuildKind(0) && game.cash >= catalog[0].cost
                     ? <button type="button" onClick={() => setMenu('build')}>Открыть строительство</button>
                     : <button type="button" disabled={floor !== 0} onClick={() => setMenu('traffic')}>Открыть отчёт</button>}
@@ -247,18 +248,18 @@ const TowerPage = () => {
                     <strong className={styles['wallet']} aria-label="Баланс">{game.cash} CR</strong>
                 </header>
 
-                {!floorPreview && <dl className={styles['resources']}>
+                {!floorPreview && <div className={styles['resources']}>
                     {!preview && <label className={styles['hud-floor']}>Этаж <select aria-label="Этаж" value={floor} disabled={controlsDisabled}
                         onChange={event => viewCampaignFloor(Number(event.target.value))}>{Array.from({ length: floorCount }, (_, i) => <option key={i} value={i}>{String(i + 1).padStart(2, '0')}</option>)}</select></label>}
-                    <div>
+                    <dl className={styles['resource-stat']}>
                         <dt>Трафик</dt>
                         <dd>{game.traffic}</dd>
-                    </div>
-                    <div>
+                    </dl>
+                    <dl className={styles['resource-stat']}>
                         <dt>Обслужено</dt>
                         <dd>{game.served}</dd>
-                    </div>
-                </dl>}
+                    </dl>
+                </div>}
 
                 <div className={styles['field-actions']}>
                     {!menu && !overlay && !order && !furnitureEdit && !wallTool && storyObjective && (
@@ -314,7 +315,7 @@ const TowerPage = () => {
                         type="button"
                         key={item.id}
                         aria-expanded={menu === item.id}
-                        disabled={(preview && item.id !== 'venues' && item.id !== 'settings') || (floor > 0 && item.id === 'traffic')}
+                        disabled={(preview && item.id !== 'settings') || (floor > 0 && item.id === 'traffic')}
                         onClick={() => { showDeveloperPanel(false); setMenu(menu === item.id ? null : item.id); }}
                     ><span aria-hidden="true">{item.icon}</span>{item.label}</button>)}
                 </nav>}
@@ -352,8 +353,6 @@ const TowerPage = () => {
                         onOpen={openTower}
                         onActivity={completeActivity} />
 
-                    <VenueList hidden={menu !== 'venues'} shops={floorPreview?.shops ?? (preview ? previewShops : game.shops)}
-                        preview={preview} onOpen={inspectVenue} />
                     <SettingsPanel hidden={menu !== 'settings'} floor={floor} grid={grid} ready={ready} running={running}
                         resetting={resetting} sandbox={sandbox} preview={preview} towerPreview={Boolean(floorPreview)}
                         developer={developer} controlsDisabled={controlsDisabled} layoutEditingDisabled={layoutEditingDisabled}
