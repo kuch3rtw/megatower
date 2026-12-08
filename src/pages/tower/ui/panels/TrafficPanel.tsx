@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { Game } from '../../../../entities/tower';
 import { trafficActivities } from '../../model/constants';
 import type { TrafficActivity } from '../../model/types';
@@ -14,7 +15,7 @@ type Props = {
   onActivity: (name: TrafficActivity) => void;
 };
 
-export function TrafficPanel({ hidden, game, controlsDisabled, running, canOpen, openLabel, onOpen, onActivity }: Props) {
+export const TrafficPanel = memo(function TrafficPanel({ hidden, game, controlsDisabled, running, canOpen, openLabel, onOpen, onActivity }: Props) {
   return (
     <section className={styles['control-section']} hidden={hidden}>
       <button type="button" className={styles['open-button']} disabled={controlsDisabled || running || !canOpen} onClick={onOpen}>
@@ -39,4 +40,4 @@ export function TrafficPanel({ hidden, game, controlsDisabled, running, canOpen,
       </div>
     </section>
   );
-}
+});

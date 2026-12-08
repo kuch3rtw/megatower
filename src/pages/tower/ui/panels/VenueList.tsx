@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { businessLevel, catalog, groupRooms, serviceRoomNames, type Shop } from '../../../../entities/tower';
 import styles from '../tower.module.less';
 
@@ -8,7 +9,7 @@ type Props = {
   onOpen: (shop: Shop) => void;
 };
 
-export function VenueList({ hidden, shops, preview, onOpen }: Props) {
+export const VenueList = memo(function VenueList({ hidden, shops, preview, onOpen }: Props) {
   return (
     <section className={styles['control-section']} hidden={hidden}>
       <div className={styles['horizontal-strip']}>
@@ -27,4 +28,4 @@ export function VenueList({ hidden, shops, preview, onOpen }: Props) {
       </div>
     </section>
   );
-}
+});

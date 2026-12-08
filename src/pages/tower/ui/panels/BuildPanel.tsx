@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import {
   businessExpansion, catalog, expansionLots, FLOOR_COST, GENERATOR_COST, generatorSite, gridFor, groupRooms,
   landFor, type Game, type WallTool
@@ -28,7 +28,7 @@ type Props = {
   onAddFloor: () => void;
 };
 
-export function BuildPanel({
+export const BuildPanel = memo(function BuildPanel({
   hidden, game, savedGame, floor, floorCount, power, selectedKind, highlightedKind, controlsDisabled, layoutEditingDisabled,
   canBuildKind, developmentLocked, onShop, onWall, onDevelopment, onGenerator, onAddFloor
 }: Props) {
@@ -78,4 +78,4 @@ export function BuildPanel({
       <p className={styles['development-count']}>Открыто клеток {landFor(game).length} из {grid.width * grid.height}</p>
     </section>
   );
-}
+});
