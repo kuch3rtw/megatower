@@ -19,23 +19,17 @@ import { box, front, glow, iso, line, polygon, side, top, type Graphics } from '
 import { roomPoint, tableOutline } from './room-projection';
 import type { Material, MaterialLayer } from './room-materials';
 import type { FurnitureLayer } from './interior-sprites';
-
-const palettes = [
-  { floor: 0x704638, trim: 0x3e2730, wall: 0x854d38, light: 0xffc187, floorMap: 'ramenFloor', wallMap: 'ramenWall' },
-  { floor: 0x48365a, trim: 0x2d233e, wall: 0x664078, light: 0xf6a3fd, floorMap: 'arcadeFloor', wallMap: 'arcadeWall' },
-  { floor: 0x35535b, trim: 0x20323f, wall: 0x365966, light: 0x8befd0, floorMap: 'marketFloor', wallMap: 'marketWall' }
-] as const;
+import { venueArt } from '../venue-appearance';
+import { catalog } from '../../../../entities/tower';
 
 function shopPalette(shop: Shop) {
-  const base = palettes[shop.kind];
+  const base = venueArt(shop.kind).palette;
   const finish = shop.style?.finish === 'industrial'
     ? { floor: 0x404853, wall: 0x485565, trim: 0x222d3b, floorMap: 'corridorStone', wallMap: 'marketWall' } as const
     : {};
   const lighting = shop.style?.lighting;
   return { ...base, ...finish, light: lighting === 'warm' ? 0xffb46f : lighting === 'cool' ? 0x75edff : base.light };
 }
-
-const warmRim = [0xbe8060, 0x9371b3, 0x72a79e];
 
 export function drawQuarterWalkways(g: Graphics) {
   polygon(g, top(1.11, 1.14, 2.81, 2.79, 0), 0x344251);
@@ -340,15 +334,15 @@ function cyberMarket(g: Graphics, room: Cell, layer: MaterialLayer, furniture: F
 }
 
 export function drawRoomFloor(g: Graphics, room: Shop, rooms: Cell[]) {
-  const { x, y, kind } = room;
+  const { x, y } = room;
   const p = shopPalette(room);
   if (!rooms.some(item => item.x === x && item.y === y + 1)) {
     front(g, x - 0.5, y + 0.5, 1, 0, floorHeight, p.trim);
-    face(g, room, 'x', 0, floorCells, floorCells, -0.07, 0, warmRim[kind]);
+    face(g, room, 'x', 0, floorCells, floorCells, -0.07, 0, p.rim);
   }
   if (!rooms.some(item => item.x === x + 1 && item.y === y)) {
     side(g, x + 0.5, y - 0.5, 1, 0, floorHeight, p.trim);
-    face(g, room, 'y', floorCells, 0, floorCells, -0.07, 0, warmRim[kind]);
+    face(g, room, 'y', floorCells, 0, floorCells, -0.07, 0, p.rim);
   }
   surface(g, room, [0, 0, floorCells, floorCells], 0, p.floor);
   for (let i = 0; i < floorCells; i++) {
@@ -448,13 +442,13 @@ export function drawRoomInterior(g: Graphics, room: Shop, group: Shop[], layer: 
     for (const { name, base } of roomFurniture({ ...room, transferredFurniture: undefined }, group.indexOf(room))) {
       if (name === 'shelf' || name === 'planter') furniture(name, room, base);
     }
-    if (room.kind === 0) {
+    if (catalog[room.kind].sharedCounter) {
       const counter = groupCounter(group);
       if (counter.shop === room) furniture('counter', room, counter.footprint, counter.placement.rotated);
     }
     return;
   }
-  if (room.kind === 0) {
+  if (catalog[room.kind].sharedCounter) {
     const position = group.indexOf(room);
     if (!room.bare && position !== 0) {
       dining(g, room, position === 2, layer, furniture);
@@ -464,10 +458,14 @@ export function drawRoomInterior(g: Graphics, room: Shop, group: Shop[], layer: 
       && !room.counterPlacement) {
       kitchen(g, room, layer);
     }
-  } else if (room.kind === 1) {
+  } else if (catalog[room.kind].id === 'arcade') {
     arcade(g, room, layer, furniture);
-  } else {
+  } else if (catalog[room.kind].id === 'market') {
     cyberMarket(g, room, layer, furniture);
+  } else {
+    for (const { name, base } of roomFurniture({ ...room, transferredFurniture: undefined }, group.indexOf(room))) {
+      furniture(name, room, base);
+    }
   }
 }
 

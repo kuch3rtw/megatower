@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { gameOnFloor, initial, roomEdgeKey, sameCell } from '../../../../src/entities/tower';
 import { getStoryDialogue, getStoryObjective } from '../../../../src/features/story';
 import { parseCalendarDate, realClock } from '../../../../src/shared/lib/calendar-clock';
+import { selectedPlacement } from '../../../../src/pages/tower/model/placement';
 import { load, useGame } from '../../../../src/pages/tower/model/store';
 
 const { readSave, writeSave } = vi.hoisted(() => ({ readSave: vi.fn(), writeSave: vi.fn() }));
@@ -61,6 +62,58 @@ test('revenue unlocks construction during a shift, keeping the entrance and upda
   expect(useGame.getState().shift?.visits).toHaveLength(shift!.visits.length);
   expect(useGame.getState().game.cash).toBe(4);
   expect(useGame.getState().game.shops).toHaveLength(2);
+});
+
+test('selected placement rejects a reserved entry and refreshes when the entry clears', () => {
+  writeSave.mockResolvedValue(1);
+  const destination = { x: 3, y: 2 };
+  useGame.setState(({ game }) => ({
+    game: { ...game, cash: 500 },
+    order: { type: 'build', kind: 0, destination },
+    reservedEntrance: destination
+  }));
+  const blocked = useGame.getState();
+  expect(selectedPlacement(blocked)).toMatchObject({ valid: false, reason: 'unavailable' });
+  expect(blocked.confirmPlacement()).toBeNull();
+
+  useGame.setState({ reservedEntrance: undefined });
+  const available = useGame.getState();
+  const result = selectedPlacement(available);
+  expect(result).toMatchObject({ valid: true, next: { cash: 380 } });
+  expect(selectedPlacement(available)).toBe(result);
+  expect(available.confirmPlacement()).toMatchObject(destination);
+  expect(writeSave).toHaveBeenCalledOnce();
+});
+
+test('the placement preview preserves the projected move when the ground-floor access check rejects it', () => {
+  const from = { x: 3, y: 2 };
+  const destination = { x: 5, y: 5 };
+  useGame.setState(({ game }) => ({
+    game: {
+      ...game,
+      shops: [...game.shops, { ...from, kind: 1, level: 1 }],
+      land: [{ x: 2, y: 2 }, from, destination]
+    },
+    order: { type: 'move', from, destination }
+  }));
+  const state = useGame.getState();
+  expect(selectedPlacement(state)).toMatchObject({
+    valid: false, reason: 'disconnected', next: { shops: [state.game.shops[0], { ...destination, kind: 1 }] }
+  });
+  expect(state.confirmPlacement()).toBeNull();
+  expect(writeSave).not.toHaveBeenCalled();
+});
+
+test('a selected generator can be previewed only on the ground floor', () => {
+  const destination = { x: 3, y: 3 };
+  useGame.setState(({ game }) => ({
+    game: { ...game, cash: 500, upperFloors: [{ land: [destination], shops: [], corridors: [] }] },
+    floor: 1,
+    order: { type: 'generator', destination }
+  }));
+  const state = useGame.getState();
+  expect(selectedPlacement(state)).toMatchObject({ valid: false, reason: 'blocked' });
+  expect(state.confirmPlacement()).toBeNull();
 });
 
 test('sandbox grants construction space and keeps its edits out of the campaign save', async () => {

@@ -26,7 +26,7 @@ import styles from './tower.module.less';
 
 const TowerPage = () => {
     const {
-        game: savedGame, floor, order, running, reservedEntrance, ready, resetting, sandbox, developer, error, entry
+        game: savedGame, floor, order, running, ready, resetting, sandbox, developer, error, placement
     } = useTowerSession();
     const [overlay, setOverlay] = useState<Overlay | null>(null);
     const { parent, labels, tower, previewMode, loadingProgress, firstFrame, furnitureChoice, wallChoice } =
@@ -303,8 +303,8 @@ const TowerPage = () => {
                             <button type="button" className={styles['confirm-build']} disabled={!wallChoice.valid || layoutEditingDisabled} onClick={confirmWallEdit}>Применить</button>
                         </div>
                     </div>}
-                    {activeShop && !preview && !menu && <PlacementActions activeShop={activeShop} game={game} floor={floor}
-                        order={order} entry={entry} reservedEntrance={reservedEntrance}
+                    {activeShop && !preview && !menu && <PlacementActions activeShop={activeShop} game={game}
+                        order={order} placement={placement}
                         onCancel={cancelPlacement} onConfirm={applyPlacement} />}
                 </div>
                 {error && <p className={`${styles['storage-error']} ${styles['world-error']}`} role="alert">{error}</p>}

@@ -1,8 +1,9 @@
-import { catalog, serviceBonuses } from './constants';
+import { catalog } from './constants';
+import { furnitureDefinition } from './furniture-definitions';
 import type { FurnitureSprite, Game, Shop } from './types';
 
 export function servicePayment(shop: Shop, equipment?: FurnitureSprite) {
-  return catalog[shop.kind].price + (equipment ? serviceBonuses[equipment] ?? 0 : 0);
+  return catalog[shop.kind].price + (equipment ? furnitureDefinition(equipment)?.serviceBonus ?? 0 : 0);
 }
 
 export function earn(g: Game, shop: Shop, equipment?: FurnitureSprite): Game {

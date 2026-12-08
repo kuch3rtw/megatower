@@ -8,8 +8,7 @@ export {
   catalog,
   demoBooth,
   firstBlock,
-  roomLimit,
-  serviceRoomNames
+  roomLimit
 } from './model/constants';
 export type {
   Cell,
@@ -35,6 +34,7 @@ export {
   canExpand,
   canMove,
   canOpenRoom,
+  canPlaceGenerator,
   expand,
   expansionBusiness,
   expansionLots,
@@ -76,7 +76,7 @@ export {
   roomWallHeight
 } from './model/room-edges';
 export type { Wall } from './model/types';
-export { corridorSides, doorway, floorCells, floorHeight, furnitureNames, interiors, wallLevels } from './model/room-grid-config';
+export { corridorSides, doorway, floorCells, floorHeight, interiors, wallLevels } from './model/room-grid-config';
 export {
   canFitFurniture,
   corridorFurniture,
@@ -99,3 +99,6 @@ export {
   sameVisitRoute,
   visitorPlan
 } from './model/visitor-routes';
+
+export { furnitureDefinition } from './model/furniture-definitions';
+export type { VenueId } from './model/venue-catalog';

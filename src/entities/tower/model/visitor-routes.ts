@@ -1,3 +1,4 @@
+import { catalog } from './venue-catalog';
 import { furnitureOffers } from './furniture-products';
 import { businessLevel, groupRooms } from './engine';
 import { sameCell } from './grid';
@@ -35,7 +36,7 @@ function roomNavigation(room: Cell, groups: Shop[][], rooms: Cell[]) {
   const group = groups.find(shops => shops.some(shop => shop === room));
   const shop = group?.find(item => item === room);
   const layout = shop && group ? floorPlan(shop, group.indexOf(shop)) : { obstacles: [], slots: [] };
-  if (shop?.kind === 0 && group) {
+  if (shop && group && catalog[shop.kind].sharedCounter) {
     const counter = groupCounter(group);
     if (counter.shop === shop) {
       layout.obstacles.push(counter.footprint);
@@ -216,7 +217,7 @@ export function sameVisitRoute(a: Visit, b: Visit) {
 
 export function projectCounterPlacement<T extends Quarter>(game: T, current: Plan, target: Shop, placement: CounterPlacement): T | null {
   const group = groupRooms(game.shops).find(rooms => rooms.includes(target));
-  if (!group || target.kind !== 0) {
+  if (!group || !catalog[target.kind].sharedCounter) {
     return null;
   }
   const footprint = counterFootprint(placement);
@@ -267,7 +268,7 @@ export function projectFurniturePlacement<T extends Quarter>(game: T, current: P
   const moved = placedFurniture(id, transfer);
   const obstacles = roomFurniture(target, targetGroup.indexOf(target))
     .filter(item => target !== shop || item.id !== id).map(item => item.footprint);
-  if (target.kind === 0) {
+  if (catalog[target.kind].sharedCounter) {
     const counter = groupCounter(targetGroup);
     if (counter.shop === target) {
       obstacles.push(counter.footprint);

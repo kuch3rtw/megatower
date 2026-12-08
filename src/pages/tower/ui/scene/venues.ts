@@ -48,30 +48,3 @@ export const previewShops: Shop[] = [
 
 export const previewCorridors: Cell[] = [{ x: 4, y: 2 }, { x: 4, y: 3 }];
 export const previewLand: Cell[] = [...previewShops, ...previewCorridors];
-
-export const venues = [
-  {
-    key: 'ramen-board',
-    board: new URL('../assets/venues/ramen-board.png', import.meta.url).href,
-    image: new URL('../assets/venues/ramen-cutaway.png', import.meta.url).href,
-    anchorY: 0.62,
-    tileWidth: 111,
-    zones: ['Открытая кухня', 'Стойка с посадкой', 'Столик в нише']
-  },
-  {
-    key: 'arcade-board',
-    board: new URL('../assets/venues/arcade-board.png', import.meta.url).href,
-    image: new URL('../assets/venues/arcade-cutaway.png', import.meta.url).href,
-    anchorY: 0.577,
-    tileWidth: 112,
-    zones: ['Ряд игровых автоматов', 'Площадка ритм-игры', 'Свободный проход']
-  },
-  {
-    key: 'cyber-board',
-    board: new URL('../assets/venues/cyber-board.png', import.meta.url).href,
-    image: new URL('../assets/venues/cyber-cutaway.png', import.meta.url).href,
-    anchorY: 0.55,
-    tileWidth: 113,
-    zones: ['Витрина электроники', 'Ремонтный стол', 'Касса и стеллажи']
-  }
-];

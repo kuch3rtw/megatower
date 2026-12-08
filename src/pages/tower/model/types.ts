@@ -10,7 +10,7 @@ export type PlacementOrder = ({ type: 'build'; kind: number } | { type: 'move'; 
   destination: Cell | null;
 };
 
-type FurnitureEdit = {
+export type FurnitureEdit = {
   source: Cell;
   room: Cell;
   placement: CounterPlacement;

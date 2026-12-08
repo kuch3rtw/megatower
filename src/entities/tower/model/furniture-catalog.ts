@@ -1,3 +1,4 @@
+import { catalog } from './venue-catalog';
 import { businessLevel, groupRooms } from './engine';
 import { sameCell } from './grid';
 import type { Cell, CounterPlacement, Game, Shop } from './types';
@@ -19,7 +20,7 @@ export function projectFurniturePurchase(game: Game, cell: Cell, name: Product['
   const furniture = roomFurniture(shop, group.indexOf(shop));
   if (furniture.filter(item => item.name === name).length >= offer.limit) return null;
   const obstacles = furniture.map(item => item.footprint);
-  if (shop.kind === 0) {
+  if (catalog[shop.kind].sharedCounter) {
     const counter = groupCounter(group);
     if (counter.shop === shop) obstacles.push(counter.footprint);
   }

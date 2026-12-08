@@ -1,8 +1,8 @@
+import { venueArt } from '../venue-appearance';
 import { memo, useEffect, useState, type RefObject } from 'react';
-import { catalog, furnitureNames, resaleValue, sameCell, type FurnitureSprite, type Game, type Shop } from '../../../../entities/tower';
+import { catalog, furnitureDefinition, resaleValue, sameCell, type FurnitureSprite, type Game, type Shop } from '../../../../entities/tower';
 import { canBuyStoryFurniture, canSpendOnDevelopment, hasStoryUnlock, storyCoversFurniture } from '../../../../features/story';
 import { useGame } from '../../model/store';
-import { shopColors } from '../appearance';
 import type { Overlay, VenueView } from '../types';
 import styles from '../tower.module.less';
 import { VenuePanel } from './VenuePanel';
@@ -100,19 +100,19 @@ export const TowerDialog = memo(function TowerDialog({
                 <>
                     <header className={styles['dialog-heading']}>
                         <div>
-                            <h2 id="dialog-title">{furnitureNames[selectedFurniture.name]}</h2>
+                            <h2 id="dialog-title">{furnitureDefinition(selectedFurniture.name).label}</h2>
                             <span>{catalog[selectedFurniture.shop.kind].name}</span>
                         </div>
                         <button type="button" className={styles['dialog-close']} aria-label="Закрыть" onClick={close}>×</button>
                     </header>
-                    <div className={`${styles['furniture-image']} ${shopColors[selectedFurniture.shop.kind]}`}>
-                        <img src={selectedFurniture.image} alt={furnitureNames[selectedFurniture.name]}
+                    <div className={`${styles['furniture-image']} ${venueArt(selectedFurniture.shop.kind).colorClass}`}>
+                        <img src={selectedFurniture.image} alt={furnitureDefinition(selectedFurniture.name).label}
                             className={selectedFurniture.flipped ? styles['furniture-image-flipped'] : undefined} />
                     </div>
                     <p>Размер на сетке — {selectedFurniture.footprint[2]} × {selectedFurniture.footprint[3]}</p>
                     {!preview && <div className={styles['dialog-actions']}>
                         <button type="button" className={styles['dialog-primary']} disabled={layoutEditingDisabled}
-                            onClick={() => startFurnitureEdit(selectedFurniture.shop, selectedFurniture.id, furnitureNames[selectedFurniture.name])}>Переставить</button>
+                            onClick={() => startFurnitureEdit(selectedFurniture.shop, selectedFurniture.id, furnitureDefinition(selectedFurniture.name).label)}>Переставить</button>
                         {selectedFurniture.id !== 'counter' && <button type="button" className={styles['dialog-neutral']} disabled={layoutEditingDisabled}
                             onClick={() => { if (window.confirm(`Продать предмет за ${refund} CR?`)) sellInspectedFurniture(selectedFurniture.shop, selectedFurniture.id); }}>
                             {refund ? `Продать за ${refund} CR` : 'Убрать'}

@@ -17,7 +17,7 @@ import { box, cellAt, drawPlatform, glow, iso, polygon, top, type Point } from '
 import { emptyCells, interiorWorkEnd, interiorWorkStart, sceneryDepth } from './scene-config';
 import { groundBounds, orderByOcclusion } from './scene-depth';
 import type { Construction, FloorRenderState, InteriorLayers, ScenePart, Scenery } from './scene-types';
-import { venues } from './venues';
+import { venueArt } from '../venue-appearance';
 
 const previewOpacity = 0.4;
 
@@ -94,7 +94,7 @@ export class FloorRenderer {
   }
 
   private addRoom(cell: Cell, kind: number) {
-    const art = venues[kind];
+    const art = venueArt(kind);
     const point = iso(cell.x, cell.y);
     const image = this.scene.add.image(point.x, point.y, art.key);
     return image.setOrigin(0.5, art.anchorY).setScale(art.tileWidth / image.width);
@@ -319,7 +319,7 @@ export class FloorRenderer {
         .strokePoints(visit.path.map(({ x, y }) => iso(x, y, floorHeight)));
     }
     for (const group of groupRooms(shops)) {
-      const counter = group[0].kind === 0 ? groupCounter(group) : undefined;
+      const counter = catalog[group[0].kind].sharedCounter ? groupCounter(group) : undefined;
       group.forEach((shop, rank) => {
         const slots = roomFurniture(shop, rank).flatMap(item => item.slots);
         if (counter?.shop === shop) slots.push(...counterSlots(counter.placement));

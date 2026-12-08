@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { businessLevel, catalog, groupRooms, serviceRoomNames, type Shop } from '../../../../entities/tower';
+import { businessLevel, catalog, groupRooms, type Shop } from '../../../../entities/tower';
 import styles from '../tower.module.less';
 
 type Props = {
@@ -19,7 +19,7 @@ export const VenueList = memo(function VenueList({ hidden, shops, preview, onOpe
             {group.map(shop => (
               <div key={`${shop.x}:${shop.y}`} className={styles['venue-row']}>
                 <button type="button" className={styles['venue-open']} onClick={() => onOpen(shop)}>
-                  {shop.zone === 'service' ? serviceRoomNames[shop.kind] : 'Зал'}<small>Клетка {shop.x}, {shop.y}</small>
+                  {shop.zone === 'service' ? catalog[shop.kind].serviceRoomName : 'Зал'}<small>Клетка {shop.x}, {shop.y}</small>
                 </button>
               </div>
             ))}

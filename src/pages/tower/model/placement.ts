@@ -1,53 +1,88 @@
 import {
-  build, buildCorridor, canBuild, canExpand, canMove, canOpenRoom, catalog, CORRIDOR_COST, expand,
-  expansionBusiness, improveGenerator, LAND_COST, moveShop, preservesPublicAccess, sameCell, shopAt,
+  build, canBuild, canMove, catalog,
+  expansionBusiness, gameOnFloor, moveShop, preservesPublicAccess, sameCell, shopAt,
   type Cell, type Entry, type Game
 } from '../../../entities/tower';
 
-import { canBuildStoryVenue, type StoryGame } from '../../../features/story';
+import { canBuildStoryVenue, canSpendOnDevelopment, type StoryGame } from '../../../features/story';
 import { developmentTools } from './constants';
-import type { PlacementOrder } from './types';
-
-function placementKind(game: Game, order: PlacementOrder | null) {
-  if (!order) {
-    return null;
-  }
-  return order.type === 'build' ? order.kind : order.type === 'move' ? shopAt(game, order.from)?.kind ?? null : null;
-}
+import type { GameStore, PlacementOrder } from './types';
 
 export function placementSpec(game: Game, order: PlacementOrder | null) {
-  if (order?.type === 'generator' || order?.type === 'corridor' || order?.type === 'expand') {
-    return developmentTools[order.type];
+  if (!order) return null;
+  if (order.type === 'build') return catalog[order.kind];
+  if (order.type === 'move') {
+    const source = shopAt(game, order.from);
+    return source ? catalog[source.kind] : null;
   }
-  const kind = placementKind(game, order);
-  return kind === null ? null : catalog[kind];
+  return developmentTools[order.type];
 }
 
 export function canPlace(game: StoryGame, order: PlacementOrder, cell: Cell, entrance?: Cell) {
-  if (entrance && order.type !== 'expand' && sameCell(entrance, cell)) {
-    return false;
+  if (entrance && order.type !== 'expand' && sameCell(entrance, cell)) return false;
+  if (order.type === 'build') {
+    return canBuildStoryVenue(game, order.kind) && canBuild(game, cell.x, cell.y, order.kind)
+      && (!game.story || !game.shops.length || Boolean(expansionBusiness(game, cell, order.kind)));
   }
-  switch (order.type) {
-    case 'generator': return improveGenerator(game, cell) !== game;
-    case 'build':
-      return canBuildStoryVenue(game, order.kind) && canBuild(game, cell.x, cell.y, order.kind)
-        && (!game.story || !game.shops.length || Boolean(expansionBusiness(game, cell, order.kind)));
-    case 'move': return canMove(game, order.from, cell);
-    case 'expand': return game.cash >= LAND_COST && canExpand(game, cell);
-    case 'corridor': return game.cash >= CORRIDOR_COST && canOpenRoom(game, cell);
-  }
+  if (order.type === 'move') return canMove(game, order.from, cell);
+  return developmentTools[order.type].canTarget(game, cell);
 }
 
-export function projectPlacement(game: Game, order: PlacementOrder, destination: Cell): Game {
-  switch (order.type) {
-    case 'generator': return improveGenerator(game, destination);
-    case 'build': return build(game, destination.x, destination.y, order.kind);
-    case 'move': return moveShop(game, order.from, destination);
-    case 'expand': return expand(game, destination);
-    case 'corridor': return buildCorridor(game, destination);
-  }
+function projectPlacement(game: Game, order: PlacementOrder, destination: Cell): Game {
+  if (order.type === 'build') return build(game, destination.x, destination.y, order.kind);
+  if (order.type === 'move') return moveShop(game, order.from, destination);
+  return developmentTools[order.type].project(game, destination);
 }
 
-export function keepsPlacementConnected(game: Game, order: PlacementOrder, cell: Cell, entry?: Entry) {
-  return order.type === 'expand' || preservesPublicAccess(game, projectPlacement(game, order, cell), entry);
+type PlacementSession = Pick<GameStore, 'game' | 'floor' | 'ready' | 'resetting' | 'order' | 'reservedEntrance' | 'shift'>;
+type PlacementFailure = 'unavailable' | 'blocked' | 'disconnected';
+type PlacementResult =
+  | { valid: true; next: Game; color: number }
+  | { valid: false; reason: PlacementFailure; next?: Game };
+
+export function assessPlacement(session: PlacementSession, order: PlacementOrder, destination: Cell): PlacementResult {
+  const { game, floor, ready, resetting, reservedEntrance, shift } = session;
+  const development = order.type === 'build' || order.type === 'move' ? null : developmentTools[order.type];
+  if (!ready || resetting || shift?.singleVisit || game.story?.active
+    || (order.type === 'build' && game.story && floor !== 0)
+    || (development?.groundOnly && floor !== 0)
+    || (development && !canSpendOnDevelopment(game))) {
+    return { valid: false, reason: 'blocked' };
+  }
+
+  const viewed = gameOnFloor(game, floor);
+  const spec = placementSpec(viewed, order);
+  if (!spec || !canPlace(viewed, order, destination, floor === 0 ? reservedEntrance : undefined)) {
+    return { valid: false, reason: 'unavailable' };
+  }
+
+  const next = projectPlacement(viewed, order, destination);
+  if (next === viewed) return { valid: false, reason: 'unavailable' };
+  if (floor === 0 && (development?.requiresPublicAccess ?? true) && !preservesPublicAccess(viewed, next, shift?.entry)) {
+    return { valid: false, reason: 'disconnected', next };
+  }
+  return { valid: true, next, color: spec.color };
+}
+
+// React and Phaser read the same assessment for the selected cell.
+const selectedPlacements = new WeakMap<PlacementOrder, { session: Omit<PlacementSession, 'order'>; result: PlacementResult }>();
+
+export function selectedPlacement(session: PlacementSession): PlacementResult | null {
+  const { order } = session;
+  if (!order?.destination) return null;
+
+  const cached = selectedPlacements.get(order);
+  if (cached) {
+    const { session: previous, result } = cached;
+    if (previous.game === session.game && previous.floor === session.floor
+      && previous.ready === session.ready && previous.resetting === session.resetting
+      && previous.reservedEntrance === session.reservedEntrance && previous.shift === session.shift) {
+      return result;
+    }
+  }
+
+  const result = assessPlacement(session, order, order.destination);
+  const { game, floor, ready, resetting, reservedEntrance, shift } = session;
+  selectedPlacements.set(order, { session: { game, floor, ready, resetting, reservedEntrance, shift }, result });
+  return result;
 }

@@ -1,4 +1,7 @@
-import { hasStoryUnlock, projectStoryFurniturePurchase } from '../../../../features/story';
+import { hasStoryUnlock } from '../../../../features/story';
+import { FurniturePlacement } from '../../model/furniture-placement';
+import { assessFurnitureEdit } from '../../model/layout-edits';
+import { edgePoint, WallToolPreview } from './wall-tool-preview';
 import { SimulationClock } from '../../model/simulation-clock';
 import Phaser from 'phaser';
 import { boothPlacement } from './booth-art';
@@ -7,7 +10,6 @@ import {
   canOpenRoom,
   firstBlock,
   gameOnFloor,
-  groupRooms,
   landFor,
   expansionLots,
   sameCell,
@@ -21,19 +23,10 @@ import {
   doorway,
   floorCells,
   floorHeight,
-  groupCounter,
-  interiors,
   placedFootprint,
-  roomFurniture,
   type Footprint,
-  furnitureOffers,
-  projectWallEdit,
-  roomEdges,
   roomWallHeight,
-  type RoomEdge,
   campaignVisitorPlan,
-  projectCounterPlacement,
-  projectFurniturePlacement,
   visitorPlan,
 } from '../../../../entities/tower';
 import { drawQuarterWalkways } from './room-art';
@@ -58,7 +51,7 @@ import {
   type Point,
   type TowerFixture
 } from './scene-art';
-import { canPlace, placementSpec, projectPlacement } from '../../model/placement';
+import { canPlace, placementSpec, selectedPlacement } from '../../model/placement';
 import {
   previewCorridors,
   previewLand,
@@ -66,9 +59,9 @@ import {
   towerPreviewFloors,
   towerPreviewLand,
   towerPreviewStructure,
-  venues,
   withTowerSupports
 } from './venues';
+import { venueAppearance } from '../venue-appearance';
 import { interiorAtlases, interiorFrames, interiorSpritePlacement, type Furniture } from './interior-sprites';
 import { footprintCorners, roomPoint } from './room-projection';
 import { interiorLayerAt, interiorLayerCuts } from './interior-layers';
@@ -96,10 +89,7 @@ export class Tower extends Phaser.Scene {
   private readonly towerFixtures = new Map<number, (Cell & { kind: TowerFixture })[]>();
   private furniturePreview!: Phaser.GameObjects.Graphics;
   private furnitureGhost?: Phaser.GameObjects.Image;
-  private furnitureGroup?: Shop[];
-  private furnitureItem?: { id: string; name: Furniture; base: Footprint; source: Cell; purchase?: true };
-  private furnitureTarget?: { room: Cell; column: number; row: number };
-  private furnitureRotated = false;
+  private furniturePlacement: FurniturePlacement | null = null;
   private interiorGridVisible = false;
   private grid!: Phaser.GameObjects.Graphics;
   private cursor!: Phaser.GameObjects.Graphics;
@@ -114,7 +104,6 @@ export class Tower extends Phaser.Scene {
     focusedRoom?: Cell;
     preview: boolean;
   };
-  private wallGuides?: { game: Game; tool: WallTool | null; selection?: string; valid: boolean };
   private lastAtmosphereFrame = -Infinity;
   private atmosphereCorridors?: Cell[];
   private rainCount = 113;
@@ -123,11 +112,8 @@ export class Tower extends Phaser.Scene {
   private displayedCorridors?: Cell[];
   private displayedDoors?: RoomDoor[];
   private displayedWalls?: WallOverrides;
-  private wallTool: WallTool | null = null;
-  private wallSelection?: string;
-  private wallSelectionValid = false;
-  private wallPreview!: Phaser.GameObjects.Graphics;
-  private displayedPlacement: Cell | null = null;
+  private walls?: WallToolPreview;
+  private displayedPlacement: ReturnType<typeof selectedPlacement> = null;
   private visitorLayout: ReturnType<typeof visitorPlan> = null;
 
   private readonly simulationClock = new SimulationClock();
@@ -173,7 +159,7 @@ export class Tower extends Phaser.Scene {
     for (const [atlas, url] of Object.entries(interiorAtlases)) {
       this.load.image(`interior-${atlas}`, url);
     }
-    for (const venue of venues) {
+    for (const venue of Object.values(venueAppearance)) {
       this.load.image(venue.key, venue.board);
     }
   }
@@ -185,7 +171,6 @@ export class Tower extends Phaser.Scene {
     this.cameraControls.snapToTarget();
     this.viewedFloor = undefined;
     this.placementGuides = undefined;
-    this.wallGuides = undefined;
     this.lastAtmosphereFrame = -Infinity;
     this.atmosphereCorridors = undefined;
     this.rainCount = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0
@@ -222,7 +207,7 @@ export class Tower extends Phaser.Scene {
     for (const cell of firstBlock) {
       polygon(parcel, top(cell.x - 0.48, cell.y - 0.48, 0.96, 0.96, 2), 0x313d4d);
     }
-    for (const venue of venues) {
+    for (const venue of Object.values(venueAppearance)) {
       this.textures.get(venue.key).setFilter(Phaser.Textures.FilterMode.LINEAR);
     }
     this.grid = this.add.graphics().setDepth(4);
@@ -232,7 +217,7 @@ export class Tower extends Phaser.Scene {
       () => this.preview.current || this.displayedCampaignFloor === 0);
     this.furniturePreview = this.add.graphics().setDepth(751);
     this.atmosphere = this.add.graphics().setDepth(180);
-    this.wallPreview = this.add.graphics().setDepth(754);
+    this.walls = new WallToolPreview(this.add.graphics().setDepth(754), this.onWallSelection);
     this.rain = this.add.graphics().setDepth(1400);
     this.prepareInteriorSprites();
     this.floorVisitors.prepareSprites();
@@ -260,13 +245,14 @@ export class Tower extends Phaser.Scene {
   }
 
   private selectAt(point: Point) {
-    if (this.furnitureGroup) return;
+    if (this.furniturePlacement) return;
     if (this.towerFloor !== null && this.towerTool) {
       this.placeTowerFixture(cellAt({ x: point.x, y: point.y + floorHeight }));
       return;
     }
-    if (this.wallTool && !this.preview.current) {
-      this.pickWall(point);
+    if (this.walls?.active && !this.preview.current) {
+      const { game, floor } = this.getSession();
+      this.walls.pick(gameOnFloor(game, floor), point, 15 / this.cameras.main.zoom);
       return;
     }
     const state = this.getSession();
@@ -284,75 +270,20 @@ export class Tower extends Phaser.Scene {
   }
 
   setWallTool(tool: WallTool | null) {
-    this.wallTool = tool;
-    this.wallSelection = undefined;
-    this.wallSelectionValid = false;
-    this.onWallSelection(false, false);
-  }
-
-  private wallPoint(edge: RoomEdge, along: number, height = 0) {
-    return edge.axis === 'x' ? roomPoint(edge.anchor, along, 0, height) : roomPoint(edge.anchor, 0, along, height);
-  }
-
-  private pickWall(point: Point) {
-    const { game, floor } = this.getSession();
-    const viewed = gameOnFloor(game, floor);
-    let distance = 15 / this.cameras.main.zoom;
-    let selected: string | undefined;
-    for (const [key, edge] of roomEdges(viewed)) {
-      if (edge.exterior) continue;
-      const a = this.wallPoint(edge, 0);
-      const b = this.wallPoint(edge, floorCells);
-      const x = b.x - a.x, y = b.y - a.y;
-      const amount = Phaser.Math.Clamp(((point.x - a.x) * x + (point.y - a.y) * y) / (x * x + y * y), 0, 1);
-      const error = Math.hypot(point.x - a.x - amount * x, point.y - a.y - amount * y);
-      if (error < distance) {
-        selected = key;
-        distance = error;
-      }
-    }
-    this.wallSelection = selected;
-    this.wallSelectionValid = Boolean(selected && this.wallTool && projectWallEdit(viewed, selected, this.wallTool, floor === 0));
-    this.onWallSelection(this.wallSelectionValid, Boolean(selected));
+    this.walls?.activate(tool);
   }
 
   confirmWallEdit() {
-    if (!this.wallTool || !this.wallSelection || this.preview.current) return false;
-    const edge = this.getSession().confirmWallEdit(this.wallSelection, this.wallTool);
+    const selection = this.walls?.selected;
+    if (!selection || this.preview.current) return false;
+
+    const { tool, key } = selection;
+    const edge = this.getSession().confirmWallEdit(key, tool);
     if (!edge) return false;
-    const removing = this.wallTool === 'remove';
-    this.animateConstruction([], removing ? 0xffbd88 : 0x9bffe9, 680, undefined, { edge, tool: this.wallTool });
+
+    this.animateConstruction([], tool === 'remove' ? 0xffbd88 : 0x9bffe9, 680, undefined, { edge, tool });
     this.setWallTool(null);
     return true;
-  }
-
-  private drawWallTool(game: Game) {
-    const tool = this.wallTool;
-    const selection = this.wallSelection;
-    const valid = this.wallSelectionValid;
-    const previous = this.wallGuides;
-    if (previous?.tool === tool && (!tool || (previous.game === game && previous.selection === selection && previous.valid === valid))) {
-      return;
-    }
-    this.wallGuides = { game, tool, selection, valid };
-    this.wallPreview.clear();
-    if (!this.wallTool) return;
-    for (const [key, edge] of roomEdges(game)) {
-      if (edge.exterior) continue;
-      const selected = this.wallSelection === key;
-      const solid = this.wallTool === 'wall';
-      const door = this.wallTool === 'door';
-      const a = this.wallPoint(edge, 0, selected && solid ? 0.1 : 0);
-      const b = this.wallPoint(edge, floorCells, selected && solid ? 0.1 : 0);
-      const color = selected ? (this.wallSelectionValid ? 0x91fbed : 0xff8292) : 0x749aa4;
-      if (selected && door) {
-        line(this.wallPreview, a, this.wallPoint(edge, 1), color, 1, 3);
-        line(this.wallPreview, this.wallPoint(edge, floorCells - 1), b, color, 1, 3);
-        line(this.wallPreview, this.wallPoint(edge, 1), this.wallPoint(edge, floorCells - 1), color, 0.45, 1);
-      } else {
-        line(this.wallPreview, a, b, color, selected ? 1 : 0.58, selected ? 3 : 1);
-      }
-    }
   }
 
   private viewBounds(focusOnRooms = false) {
@@ -494,85 +425,57 @@ export class Tower extends Phaser.Scene {
   }
 
   beginFurniturePlacement(room: Shop, id: string) {
-    const state = this.getSession();
-    const shops = gameOnFloor(state.game, state.floor).shops;
-    const group = groupRooms(shops).find(items => items.some(item => sameCell(item, room)));
-    const shop = group?.find(item => sameCell(item, room));
-    if (!group || !shop || !this.furniturePreview) {
-      return false;
-    }
-    const counter = id === 'counter' && shop.kind === 0 ? groupCounter(group) : null;
-    const item = counter ? { id, name: 'counter' as const, base: interiors.kitchen.furnished, placement: counter.placement }
-      : roomFurniture(shop, group.indexOf(shop)).find(entry => entry.id === id);
-    if (!item) {
-      return false;
-    }
-    this.furnitureItem = { ...item, source: counter?.shop ?? shop };
-    this.furnitureGroup = counter ? group : shops.filter(room => room.kind === shop.kind);
-    this.furnitureRotated = item.placement.rotated;
-    this.furnitureTarget = { room: counter?.shop ?? shop, column: item.placement.column, row: item.placement.row };
-    this.drawFurniturePreview();
-    return true;
+    const { game, floor } = this.getSession();
+    return this.startFurniturePlacement(FurniturePlacement.move(gameOnFloor(game, floor), room, id));
   }
 
   beginFurniturePurchase(room: Shop, name: Furniture) {
     const { game, floor } = this.getSession();
-    const shop = gameOnFloor(game, floor).shops.find(item => sameCell(item, room));
-    const offer = shop && furnitureOffers(shop).find(item => item.name === name);
-    if (!shop || !offer || !this.furniturePreview) return false;
-    this.furnitureItem = { id: name, name, base: offer.base, source: shop, purchase: true };
-    this.furnitureGroup = [shop];
-    this.furnitureTarget = undefined;
-    this.furnitureRotated = false;
+    return this.startFurniturePlacement(FurniturePlacement.purchase(gameOnFloor(game, floor), room, name));
+  }
+
+  private startFurniturePlacement(draft: FurniturePlacement | null) {
+    if (!draft || !this.furniturePreview) return false;
+
+    this.furniturePlacement = draft;
     this.drawFurniturePreview();
     return true;
   }
 
   cancelFurniturePlacement() {
-    this.furnitureGroup = undefined;
-    this.furnitureItem = undefined;
-    this.furnitureTarget = undefined;
+    this.furniturePlacement = null;
     this.furniturePreview?.clear();
     this.furnitureGhost?.setVisible(false);
     this.onFurnitureValidity(false);
   }
 
   rotateFurniturePreview() {
-    this.furnitureRotated = !this.furnitureRotated;
+    this.furniturePlacement?.rotate();
     this.drawFurniturePreview();
   }
 
   confirmFurniturePlacement() {
-    const target = this.furnitureTarget;
-    const item = this.furnitureItem;
-    if (!target || !item || this.preview.current || !this.furnitureGroup?.some(room => sameCell(room, target.room))) {
-      return false;
-    }
-    const placement = { column: target.column, row: target.row, rotated: this.furnitureRotated };
-    if (!this.getSession().confirmFurnitureEdit({ ...item, room: target.room, placement })) {
-      return false;
-    }
+    const draft = this.furniturePlacement;
+    const edit = draft?.selection();
+    if (!draft || !edit || this.preview.current || !draft.canTarget(edit.room)) return false;
+    if (!this.getSession().confirmFurnitureEdit(edit)) return false;
+
     this.cancelFurniturePlacement();
-    this.animateConstruction([target.room], 0x8ff7dd, 440);
+    this.animateConstruction([edit.room], 0x8ff7dd, 440);
     return true;
   }
 
   private pickFurnitureCell(point: Point, dragging = false) {
-    if (!this.furnitureGroup) {
-      return false;
-    }
+    const draft = this.furniturePlacement;
+    if (!draft) return false;
+
     const floor = groundAt({ x: point.x, y: point.y + floorHeight });
     const room = { x: Math.floor(floor.x + 0.5), y: Math.floor(floor.y + 0.5) };
-    if (!dragging && !this.furnitureGroup.some(shop => sameCell(shop, room))) {
-      return false;
-    }
+    if (!dragging && !draft.canTarget(room)) return false;
+
     const column = Math.floor((floor.x - room.x + 0.5) * floorCells);
     const row = Math.floor((floor.y - room.y + 0.5) * floorCells);
-    if (!this.furnitureTarget || !sameCell(this.furnitureTarget.room, room)
-      || column !== this.furnitureTarget.column || row !== this.furnitureTarget.row) {
-      this.furnitureTarget = { room, column, row };
-      this.drawFurniturePreview();
-    }
+    if (draft.select({ room, column, row })) this.drawFurniturePreview();
     return true;
   }
 
@@ -580,38 +483,30 @@ export class Tower extends Phaser.Scene {
     const g = this.furniturePreview;
     g.clear();
     this.furnitureGhost?.setVisible(false);
-    const item = this.furnitureItem;
-    if (!this.furnitureTarget || !item) {
+    const draft = this.furniturePlacement;
+    const edit = draft?.selection();
+    if (!draft || !edit) {
       this.onFurnitureValidity(false);
       return;
     }
-    const { room, column, row } = this.furnitureTarget;
-    const target = this.floorRenderer.interiorAt(room);
-    const placement = { column, row, rotated: this.furnitureRotated };
-    const footprint = placedFootprint(item.base, placement);
-    const quarter = this.displayedShops && { shops: this.displayedShops, corridors: this.displayedCorridors, roomDoors: this.displayedDoors, roomWalls: this.displayedWalls };
-    const source = quarter?.shops.find(shop => sameCell(shop, item.source));
-    const allowedRoom = target && this.furnitureGroup?.some(shop => sameCell(shop, room));
-    const state = this.getSession();
-    const currentGame = gameOnFloor(state.game, state.floor);
-    let reason = allowedRoom ? 'Для этого положения нет доступного прохода.' : 'Выбери комнату того же типа.';
-    const accessible = Boolean(allowedRoom && target && (item.purchase
-      ? projectStoryFurniturePurchase(currentGame, target, item.name, placement)
-      : quarter && source && this.visitorLayout && (item.name === 'counter'
-        ? projectCounterPlacement(quarter, this.visitorLayout, target, placement)
-        : projectFurniturePlacement(quarter, this.visitorLayout, source, item.id, placement, target, message => { reason = message; }))));
-    this.onFurnitureValidity(accessible, accessible ? undefined : reason);
+    const { name, base, room, placement } = edit;
+    const { rotated } = placement;
+    const footprint = placedFootprint(base, placement);
+    const result = draft.canTarget(room) && this.floorRenderer.interiorAt(room)
+      ? assessFurnitureEdit(this.getSession(), edit) : null;
+    const accessible = Boolean(result?.next);
+    this.onFurnitureValidity(accessible, accessible ? undefined : result?.reason ?? 'Выбери комнату того же типа.');
     const color = accessible ? 0x78ebcc : 0xff8292;
     const corners = footprintCorners(room, footprint);
     polygon(g, corners, color, 0.28);
     g.lineStyle(2, color, 1).strokePoints(corners, true);
-    const texture = `interior-sprite-${item.name}`;
+    const texture = `interior-sprite-${name}`;
     if (this.textures.exists(texture)) {
       this.furnitureGhost ??= this.add.image(0, 0, texture).setDepth(752).setAlpha(0.65);
       this.furnitureGhost.setTexture(texture);
-      const fit = item.name === 'booth' ? boothPlacement(room, footprint, this.furnitureRotated)
-        : interiorSpritePlacement(interiorFrames[item.name], room, footprint, this.furnitureRotated);
-      this.furnitureGhost.setPosition(fit.point.x, fit.point.y).setVisible(true).setFlipX(this.furnitureRotated)
+      const fit = name === 'booth' ? boothPlacement(room, footprint, rotated)
+        : interiorSpritePlacement(interiorFrames[name], room, footprint, rotated);
+      this.furnitureGhost.setPosition(fit.point.x, fit.point.y).setVisible(true).setFlipX(rotated)
         .setOrigin(fit.originX, fit.originY).setDisplaySize(fit.width, fit.height);
     }
   }
@@ -638,18 +533,18 @@ export class Tower extends Phaser.Scene {
         const { edge, tool } = effect.wall;
         const fade = Math.sin(progress * Math.PI);
         const height = roomWallHeight(edge) * (tool === 'remove' ? 1 - progress : progress);
-        const a = this.wallPoint(edge, 0, height);
-        const b = this.wallPoint(edge, floorCells, height);
+        const a = edgePoint(edge, 0, height);
+        const b = edgePoint(edge, floorCells, height);
         const opening = tool === 'door' ? doorway : tool === 'remove' ? edge.opening : undefined;
         if (opening) {
-          line(g, a, this.wallPoint(edge, opening.start, height), effect.color, fade, 2);
-          line(g, this.wallPoint(edge, opening.end, height), b, effect.color, fade, 2);
+          line(g, a, edgePoint(edge, opening.start, height), effect.color, fade, 2);
+          line(g, edgePoint(edge, opening.end, height), b, effect.color, fade, 2);
         } else {
           line(g, a, b, effect.color, fade, 2);
         }
         for (const along of [0.5, floorCells / 2, floorCells - 0.5]) {
           if (opening && along > opening.start && along < opening.end) continue;
-          const point = this.wallPoint(edge, along, height);
+          const point = edgePoint(edge, along, height);
           glow(g, point.x, point.y, 10 + progress * 7, effect.color, fade * 0.2);
         }
         continue;
@@ -781,7 +676,8 @@ export class Tower extends Phaser.Scene {
   }
 
   update(time: number, delta: number) {
-    const { game: saved, floor: currentFloor, running, shift, reservedEntrance, order, sandbox, simulationSpeed } = this.getSession();
+    const session = this.getSession();
+    const { game: saved, floor: currentFloor, running, shift, reservedEntrance, order, sandbox, simulationSpeed } = session;
     if (this.viewedFloor?.saved !== saved || this.viewedFloor.floor !== currentFloor) {
       this.viewedFloor = { saved, floor: currentFloor, game: gameOnFloor(saved, currentFloor) };
     }
@@ -809,11 +705,12 @@ export class Tower extends Phaser.Scene {
     const activeOrder = this.preview.current ? null : order;
     const entrance = currentFloor === 0 ? reservedEntrance : undefined;
     const spec = placementSpec(game, activeOrder);
-    const planned = activeOrder?.destination ?? null;
+    const planned = activeOrder?.destination;
+    const placement = activeOrder ? selectedPlacement(session) : null;
     const shiftChanged = this.floorVisitors.syncShift(shift);
     const showRamenWorker = currentFloor === 0
       && (sandbox || Boolean(saved.story && hasStoryUnlock(saved, 'open-ramen')));
-    if (showRamenWorker !== this.displayedRamenWorker || generator !== this.displayedGenerator || shops !== this.displayedShops || land !== this.displayedLand || corridors !== this.displayedCorridors || planned !== this.displayedPlacement || shiftChanged || roomDoors !== this.displayedDoors || roomWalls !== this.displayedWalls) {
+    if (showRamenWorker !== this.displayedRamenWorker || generator !== this.displayedGenerator || shops !== this.displayedShops || land !== this.displayedLand || corridors !== this.displayedCorridors || placement !== this.displayedPlacement || shiftChanged || roomDoors !== this.displayedDoors || roomWalls !== this.displayedWalls) {
       this.displayedRamenWorker = showRamenWorker;
       this.displayedShops = shops;
       this.displayedLand = land;
@@ -821,11 +718,11 @@ export class Tower extends Phaser.Scene {
       this.displayedCorridors = corridors;
       this.displayedDoors = roomDoors;
       this.displayedWalls = roomWalls;
-      this.displayedPlacement = planned;
-      if (activeOrder && planned) {
-        const next = projectPlacement(game, activeOrder, planned);
+      this.displayedPlacement = placement;
+      if (activeOrder && placement?.next) {
+        const { next } = placement;
         const previewCell = activeOrder.type === 'build' || activeOrder.type === 'generator' || activeOrder.type === 'corridor'
-          ? planned : undefined;
+          ? planned ?? undefined : undefined;
         this.renderShops(next.shops, landFor(next), next.corridors ?? emptyCells, next.roomDoors, next.roomWalls,
           next.generator, showRamenWorker, previewCell);
       } else {
@@ -844,10 +741,10 @@ export class Tower extends Phaser.Scene {
       }
     }
     if (planned && activeOrder && spec) {
-      const tint = canPlace(game, activeOrder, planned, entrance) ? spec.color : 0xd57386;
+      const tint = placement?.valid ? spec.color : 0xd57386;
       drawCellOutline(this.cursor, planned.x, planned.y, tint, 1);
     }
-    this.drawWallTool(game);
+    this.walls?.draw(game, session);
     this.drawAtmosphere(time, corridors);
     const entryOpen = this.preview.current || running;
     if (this.visitorLayout && (this.preview.current || currentFloor === 0)) {

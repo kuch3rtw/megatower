@@ -83,9 +83,13 @@ export function generatorSite(game: Game) {
   return landFor(game).find(cell => isFreeCell(game, cell));
 }
 
+export function canPlaceGenerator(game: Game, cell: Cell) {
+  return game.cash >= GENERATOR_COST && !game.generator && isFreeCell(game, cell);
+}
+
 export function improveGenerator(game: Game, destination?: Cell): Game {
   if (game.cash < GENERATOR_COST) return game;
-  if (destination && (game.generator || !isFreeCell(game, destination))) return game;
+  if (destination && !canPlaceGenerator(game, destination)) return game;
   const site = game.generator ?? destination ?? generatorSite(game);
   if (!site) return game;
   const level = generatorCapacity(game) + (game.generator ? 1 : 0);
@@ -284,7 +288,7 @@ export function build(game: Game, x: number, y: number, kind: number): Game {
   const business = expansionBusiness({ ...game, shops }, { x, y }, kind);
   const businessId = business?.[0].businessId ?? nextBusinessId(shops, { x, y });
   const zone = business?.length === commonRoomLimit ? 'service' : 'common';
-  return { ...game, cash: game.cash - catalog[kind].cost, shops: [...shops, { x, y, kind, level: business ? businessLevel(business) : 1, bare: Boolean(business) || kind !== 0, style: business?.[0].style, businessId, businessOrder: business?.length ?? 0, zone }] };
+  return { ...game, cash: game.cash - catalog[kind].cost, shops: [...shops, { x, y, kind, level: business ? businessLevel(business) : 1, bare: Boolean(business) || !catalog[kind].furnishedByDefault, style: business?.[0].style, businessId, businessOrder: business?.length ?? 0, zone }] };
 }
 
 export function canMove(game: Game, from: Cell, to: Cell): boolean {

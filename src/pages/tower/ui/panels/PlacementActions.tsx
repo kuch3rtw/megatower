@@ -1,16 +1,14 @@
 import { memo } from 'react';
-import { groupRooms, roomLimit, sameCell, serviceRoomNames, type Cell, type Entry, type Game } from '../../../../entities/tower';
-import { canPlace, keepsPlacementConnected, projectPlacement, type placementSpec } from '../../model/placement';
+import { catalog, groupRooms, roomLimit, sameCell, type Cell, type Game } from '../../../../entities/tower';
+import type { placementSpec, selectedPlacement } from '../../model/placement';
 import type { PlacementOrder } from '../../model/types';
 import styles from '../tower.module.less';
 
 type Props = {
     activeShop: NonNullable<ReturnType<typeof placementSpec>>;
     game: Game;
-    floor: number;
     order: PlacementOrder | null;
-    entry?: Entry;
-    reservedEntrance?: Cell;
+    placement: ReturnType<typeof selectedPlacement>;
     onCancel: () => void;
     onConfirm: () => void;
 };
@@ -24,26 +22,24 @@ function placementHint(game: Game, order: PlacementOrder | null) {
     return 'Выбери соседнее помещение';
 }
 
-function businessNote(game: Game, order: PlacementOrder, destination: Cell) {
+function businessNote(projected: Game, order: PlacementOrder, destination: Cell) {
     if (order.type !== 'build' && order.type !== 'move') return undefined;
-    const projected = projectPlacement(game, order, destination);
     const rooms = groupRooms(projected.shops).find(group => group.some(room => sameCell(room, destination)));
     if (!rooms) return undefined;
     if (rooms.length === 1) return 'Отдельное заведение';
 
     const service = rooms.find(room => sameCell(room, destination) && room.zone === 'service');
-    return service ? serviceRoomNames[service.kind] : `Общий интерьер · ${rooms.length}/${roomLimit} комнаты`;
+    return service ? catalog[service.kind].serviceRoomName : `Общий интерьер · ${rooms.length}/${roomLimit} комнаты`;
 }
 
 export const PlacementActions = memo(function PlacementActions({
-    activeShop, game, floor, order, entry, reservedEntrance, onCancel, onConfirm
+    activeShop, game, order, placement, onCancel, onConfirm
 }: Props) {
     const destination = order?.destination;
-    const connected = !order || !destination || floor !== 0
-        || keepsPlacementConnected(game, order, destination, entry);
-    const placeable = order && destination && connected
-        && canPlace(game, order, destination, floor === 0 ? reservedEntrance : undefined);
-    const note = placeable && order && destination ? businessNote(game, order, destination) : undefined;
+    const note = placement?.valid && order && destination ? businessNote(placement.next, order, destination) : undefined;
+    const failureLabel = placement?.valid === false && placement.reason === 'disconnected' ? 'Нужен проход от входа'
+        : placement?.valid === false && placement.reason === 'blocked' ? 'Строительство недоступно'
+            : 'Клетка недоступна';
     const moving = order?.type === 'move';
     const confirmedLabel = order?.type === 'expand' ? 'Открыть участок' : moving ? 'Переместить сюда' : 'Построить';
 
@@ -59,8 +55,8 @@ export const PlacementActions = memo(function PlacementActions({
             </span>
             <div className={styles['placement-actions']}>
                 <button type="button" onClick={onCancel}>Отмена</button>
-                {destination && <button type="button" className={styles['confirm-build']} disabled={!placeable} onClick={onConfirm}>
-                    {placeable ? confirmedLabel : connected ? 'Клетка недоступна' : 'Нужен проход от входа'}
+                {destination && <button type="button" className={styles['confirm-build']} disabled={!placement?.valid} onClick={onConfirm}>
+                    {placement?.valid ? confirmedLabel : failureLabel}
                 </button>}
             </div>
         </div>

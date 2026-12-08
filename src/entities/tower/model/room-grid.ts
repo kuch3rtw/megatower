@@ -1,3 +1,5 @@
+import { catalog, serviceFurnishings } from './venue-catalog';
+import { furnitureDefinition } from './furniture-definitions';
 import type { Cell, CounterPlacement, Footprint, FurnitureSprite, FurnitureTransfer, Shop } from './types';
 import { corridorSides, floorCells, floorHeight, interiors, levelHeight } from './room-grid-config';
 import { ramenFurniture } from './ramen-furniture';
@@ -22,8 +24,8 @@ export function placedFurniture(id: string, { name, base, baseStops, placement }
       anchor.x += facing.x * 0.4;
       anchor.y += facing.y * 0.4;
     }
-    const seated = name === 'booth' || name === 'communal';
-    const action = seated ? 'eat' : name === 'display' || name === 'shelf' ? 'browse' : 'play';
+    const action = furnitureDefinition(name)?.action ?? 'play';
+    const seated = action === 'eat';
     return placeInteractionSlot({
       id: `${id}:visitor:${index}`, equipment: name, role: 'visitor', approach,
       anchor: seated ? anchor : approach, facing, pose: seated ? 'seated' : 'standing', action
@@ -34,24 +36,12 @@ export function placedFurniture(id: string, { name, base, baseStops, placement }
 
 function roomFurnitureDefaults(shop: Pick<Shop, 'kind' | 'furniture' | 'zone' | 'bare'>, rank: number) {
   if (shop.bare) return [];
-  const item = (name: FurnitureSprite, base: Footprint, baseStops: Cell[] = []) => {
+  const defaults = shop.zone === 'service' ? serviceFurnishings : catalog[shop.kind].furnishings(rank);
+  return defaults.map(({ name, base, baseStops }) => {
     const id = furnitureId(name, base);
     const placement = shop.furniture?.[id] ?? { column: base[0], row: base[1], rotated: false };
     return placedFurniture(id, { name, base, baseStops, placement });
-  };
-  if (shop.zone === 'service') return [item('shelf', [2, 2, 1, 1]), item('planter', [4, 4, 1, 1])];
-  if (shop.kind === 0) {
-    if (rank === 0) return [];
-    if (rank === 2) return [item('communal', interiors.communal.furnished, [{ x: 1.75, y: 2.75 }, { x: 3.25, y: 2.75 }]),
-      item('planter', interiors.communal.planter)];
-    return [item('booth', interiors.booths[0], [{ x: 2.25, y: 1.75 }]),
-      item('booth', interiors.booths[1], [{ x: 2.75, y: 2.75 }]), item('planter', interiors.boothPlanter)];
-  }
-  if (shop.kind === 1) return [item('cyanCabinet', interiors.arcade.cabinets[0], [{ x: 1.75, y: 1.25 }]),
-    item('pinkCabinet', interiors.arcade.cabinets[1], [{ x: 3.75, y: 1.25 }]),
-    item('dance', interiors.arcade.stage, [{ x: 2.75, y: 2.75 }])];
-  return [item('shelf', interiors.market.shelf, [{ x: 1.25, y: 2.25 }]),
-    item('display', interiors.market.display, [{ x: 2.75, y: 3.25 }]), item('planter', interiors.market.planter)];
+  });
 }
 
 export function roomFurniture(shop: Pick<Shop, 'kind' | 'furniture' | 'transferredFurniture' | 'zone' | 'bare'>, rank: number) {

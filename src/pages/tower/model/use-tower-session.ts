@@ -1,13 +1,13 @@
 import { useEffect } from 'react';
 import { useShallow } from 'zustand/react/shallow';
+import { selectedPlacement } from './placement';
 import { load, useGame } from './store';
 
 export function useTowerSession() {
-    const state = useGame(useShallow(({
-        game, floor, order, running, reservedEntrance, ready, resetting, sandbox, developer, error, shift
-    }) => ({
-        game, floor, order, running, reservedEntrance, ready, resetting, sandbox, developer, error, entry: shift?.entry
-    })));
+    const state = useGame(useShallow(session => {
+        const { game, floor, order, running, ready, resetting, sandbox, developer, error } = session;
+        return { game, floor, order, running, ready, resetting, sandbox, developer, error, placement: selectedPlacement(session) };
+    }));
 
     useEffect(() => {
         void load();

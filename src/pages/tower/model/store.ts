@@ -1,20 +1,19 @@
 import { create } from 'zustand';
 import {
   buildFloor, campaignVisitorPlan, earn, gameOnFloor, improveGenerator, initial, landFor, migrateBusinessZones, migrateFloorGrids,
-  migrateRoomDoors, projectCounterPlacement, projectFurniturePlacement, projectFurnitureSale, projectWallEdit,
-  resizeFloorGrid, roomEdges, sandboxGame, saveFloorLayout, servicePayment, shopAt, styleBusiness, upgradeBusiness, visitorPlan
+  migrateRoomDoors, projectFurnitureSale,
+  resizeFloorGrid, sandboxGame, saveFloorLayout, servicePayment, shopAt, styleBusiness, upgradeBusiness
 } from '../../../entities/tower';
 import {
-  accessibleRamen, advanceTowerDialogue, canBuildStoryVenue, canBuyStoryFurniture, canSpendOnDevelopment,
-  hasStoryUnlock, needsStoryCustomer, newStoryGame, projectStoryFurniturePurchase, reconcileStory, recordBusinessVisit
+  accessibleRamen, advanceTowerDialogue, canBuildStoryVenue, canSpendOnDevelopment,
+  hasStoryUnlock, needsStoryCustomer, newStoryGame, reconcileStory, recordBusinessVisit
 } from '../../../features/story';
 import { debugClock, realClock } from '../../../shared/lib/calendar-clock';
 import { readSave, writeSave, type SaveSlot } from '../api/save';
 import { completeActivities, syncCalendar, type TowerGame } from './calendar';
-import { trafficActivities } from './constants';
-import {
-  canPlace, keepsPlacementConnected, placementSpec, projectPlacement
-} from './placement';
+import { developmentTools, trafficActivities } from './constants';
+import { assessPlacement, canPlace } from './placement';
+import { assessFurnitureEdit, assessWallEdit } from './layout-edits';
 import type { GameStore, PlacementOrder, Shift, TrafficActivity } from './types';
 
 const developerSessionKey = 'megatower.developer';
@@ -212,7 +211,8 @@ export const useGame = create<GameStore>((set, get) => {
       }
     },
     select: kind => {
-      const { game, floor, ready, resetting, order, reservedEntrance, shift } = get();
+      const session = get();
+      const { game, floor, ready, resetting, order } = session;
       if (!ready || resetting || game.story?.active || (game.story && floor !== 0) || !canBuildStoryVenue(game, kind)) return;
       if (order?.type === 'build' && order.kind === kind) {
         set({ order: null });
@@ -223,14 +223,14 @@ export const useGame = create<GameStore>((set, get) => {
       if (game.story && floor === 0 && !game.shops.length) {
         // The vacant lot has a fixed starter cell. Offer its preview before asking for confirmation.
         next.destination = landFor(game).find(cell =>
-          canPlace(game, next, cell, reservedEntrance) && keepsPlacementConnected(game, next, cell, shift?.entry)
+          assessPlacement(session, next, cell).valid
         ) ?? null;
       }
       set({ order: next });
     },
     selectDevelopment: type => {
       const { game, ready, resetting } = get();
-      if (ready && !resetting && canSpendOnDevelopment(game) && (type !== 'generator' || get().floor === 0)) {
+      if (ready && !resetting && canSpendOnDevelopment(game) && (!developmentTools[type].groundOnly || get().floor === 0)) {
         set({ order: { type, destination: null } });
       }
     },
@@ -261,64 +261,36 @@ export const useGame = create<GameStore>((set, get) => {
       }
     },
     confirmPlacement: () => {
-      const { game, floor, order, ready, resetting, reservedEntrance, shift } = get();
-      if (shift?.singleVisit || game.story?.active || (order?.type === 'build' && ((game.story && floor !== 0) || !canBuildStoryVenue(game, order.kind)))
-        || (order && order.type !== 'build' && order.type !== 'move' && !canSpendOnDevelopment(game))) return null;
-      const viewed = gameOnFloor(game, floor);
-      const destination = order?.destination;
-      const spec = placementSpec(viewed, order);
-      if (!ready || resetting || (order?.type === 'generator' && floor !== 0) || !order || !destination || !spec
-        || !canPlace(viewed, order, destination, floor === 0 ? reservedEntrance : undefined)) {
-        return null;
-      }
-      const next = projectPlacement(viewed, order, destination);
-      if (next === viewed || (floor === 0 && order.type !== 'expand'
-        && !keepsPlacementConnected(viewed, order, destination, shift?.entry))) {
-        return null;
-      }
-      const saved = reconcileStory(saveFloorLayout(game, floor, next));
+      const session = get();
+      const { game, floor, order, shift } = session;
+      if (!order?.destination) return null;
+
+      const destination = order.destination;
+      const result = assessPlacement(session, order, destination);
+      if (!result.valid) return null;
+
+      const saved = reconcileStory(saveFloorLayout(game, floor, result.next));
       const refreshed = floor === 0 && shift && order.type !== 'expand'
         ? campaignVisitorPlan(saved, shift.entry) : shift;
       set({ game: saved, shift: refreshed, order: null });
       save(saved);
-      return { ...destination, color: spec.color };
+      return { ...destination, color: result.color };
     },
     cancelPlacement: () => set({ order: null }),
     confirmWallEdit: (key, tool) => {
-      const { game: saved, floor, resetting, running } = get();
-      if (resetting || (running && floor === 0)) {
-        return null;
-      }
-      const game = gameOnFloor(saved, floor);
-      const next = projectWallEdit(game, key, tool, floor === 0);
-      const edge = roomEdges(game).get(key);
-      if (!next || !edge) {
-        return null;
-      }
-      commitViewedFloor(saved, floor, next);
-      return edge;
+      const session = get();
+      const result = assessWallEdit(session, key, tool);
+      if (!result) return null;
+
+      commitViewedFloor(session.game, session.floor, result.next);
+      return result.edge;
     },
-    confirmFurnitureEdit: ({ source: sourceCell, room, placement, id, name, purchase }) => {
-      const { game: saved, floor, ready, running, order, resetting } = get();
-      if (!ready || (running && floor === 0) || order || resetting) {
-        return false;
-      }
-      const game = gameOnFloor(saved, floor);
-      const shop = shopAt(game, room);
-      const source = shopAt(game, sourceCell);
-      const current = visitorPlan(game);
-      if (!shop || !source || !current || saved.story?.active
-        || (shop.kind === 0 && !hasStoryUnlock(saved, 'ramen-furniture'))
-        || (purchase && !canBuyStoryFurniture(saved, shop.kind, name))) {
-        return false;
-      }
-      const next = purchase ? projectStoryFurniturePurchase(game, shop, name, placement)
-        : name === 'counter' ? projectCounterPlacement(game, current, shop, placement)
-        : projectFurniturePlacement(game, current, source, id, placement, shop);
-      if (!next) {
-        return false;
-      }
-      commitViewedFloor(saved, floor, next);
+    confirmFurnitureEdit: edit => {
+      const session = get();
+      const { next } = assessFurnitureEdit(session, edit);
+      if (!next) return false;
+
+      commitViewedFloor(session.game, session.floor, next);
       return true;
     },
     run: running => {

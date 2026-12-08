@@ -1,5 +1,4 @@
 import { ramenFurniture } from './ramen-furniture';
-import type { FurnitureSprite } from './types';
 
 export const floorCells = 5;
 export const wallLevels = 2;
@@ -24,12 +23,6 @@ export const interiors = {
   arcade: { cabinets: [[1, 0, 1, 1], [3, 0, 1, 1]], stage: [2, 3, 2, 2] },
   market: { shelf: [0, 1, 1, 3], display: [3, 2, 2, 2], planter: [0, 4, 1, 1] }
 } as const;
-
-export const furnitureNames: Record<FurnitureSprite, string> = {
-  counter: 'Стойка', booth: 'Кабинка', communal: 'Стол с табуретами', planter: 'Кашпо',
-  cyanCabinet: 'Бирюзовый автомат', pinkCabinet: 'Розовый автомат', dance: 'Танцевальная площадка',
-  shelf: 'Стеллаж', display: 'Витрина'
-};
 
 export const corridorSides = [
   { delta: [-1, 0], path: [0, 1.3, 1.3, 2.4], bench: [0.16, 1.45, 0.66, 2.10], lip: [0.14, 1.45, 0.16, 2.10], marker: [0.07, 2.11, 0.13, 0.78] },

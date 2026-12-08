@@ -1,6 +1,9 @@
+import type { FurnitureSprite } from './furniture-definitions';
+
+export type { FurnitureSprite } from './furniture-definitions';
+
 export type Cell = { x: number; y: number };
 export type CounterPlacement = { column: number; row: number; rotated: boolean };
-export type FurnitureSprite = 'booth' | 'communal' | 'counter' | 'cyanCabinet' | 'pinkCabinet' | 'dance' | 'display' | 'shelf' | 'planter';
 export type Footprint = readonly [column: number, row: number, width: number, depth: number];
 export type FurnitureTransfer = {
   name: FurnitureSprite;

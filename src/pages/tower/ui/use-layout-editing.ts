@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import { furnitureNames, type FurnitureSprite, type Shop, type WallTool } from '../../../entities/tower';
+import { furnitureDefinition, type FurnitureSprite, type Shop, type WallTool } from '../../../entities/tower';
 import type { PlacementOrder } from '../model/types';
 import type { Tower } from './scene/scene';
 import type { Menu, Overlay } from './types';
@@ -69,7 +69,7 @@ export function useLayoutEditing({
         if (!tower.current?.beginFurniturePurchase(shop, name)) return false;
 
         const cost = price ? `${price} CR` : 'за счёт задания';
-        setFurnitureEdit({ label: `${furnitureNames[name]} · ${cost}`, returnToCatalog: shop });
+        setFurnitureEdit({ label: `${furnitureDefinition(name).label} · ${cost}`, returnToCatalog: shop });
         setOverlay(null);
         return true;
     }, [cancelPlacement, tower, setOverlay]);

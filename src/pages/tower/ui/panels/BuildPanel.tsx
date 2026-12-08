@@ -4,8 +4,8 @@ import {
   landFor, type Game, type WallTool
 } from '../../../../entities/tower';
 import { developmentTools } from '../../model/constants';
-import { shopColors, wallTools } from '../appearance';
-import { venues } from '../scene/venues';
+import { wallTools } from '../appearance';
+import { venueArt } from '../venue-appearance';
 import styles from '../tower.module.less';
 
 type Props = {
@@ -40,17 +40,17 @@ export const BuildPanel = memo(function BuildPanel({
   return (
     <section className={styles['control-section']} hidden={hidden}>
       <div className={`${styles['shop-grid']} ${styles['horizontal-strip']}`}>
-        {catalog.map((shop, index) => (
+        {Object.values(catalog).map(shop => (
           <button
             type="button"
-            key={shop.name}
-            ref={index === highlightedKind ? highlightedCard : undefined}
-            className={`${styles['shop-card']} ${shopColors[index]}${index === highlightedKind && !hidden ? ` ${styles['story-build-target']}` : ''}`}
-            aria-pressed={selectedKind === index}
-            disabled={controlsDisabled || !canBuildKind(index) || game.cash < shop.cost}
-            onClick={() => onShop(index)}
+            key={shop.id}
+            ref={shop.kind === highlightedKind ? highlightedCard : undefined}
+            className={`${styles['shop-card']} ${venueArt(shop.kind).colorClass}${shop.kind === highlightedKind && !hidden ? ` ${styles['story-build-target']}` : ''}`}
+            aria-pressed={selectedKind === shop.kind}
+            disabled={controlsDisabled || !canBuildKind(shop.kind) || game.cash < shop.cost}
+            onClick={() => onShop(shop.kind)}
           >
-            <img src={venues[index].image} alt="" />
+            <img src={venueArt(shop.kind).image} alt="" />
             <span>{shop.name}</span>
             <small>{shop.cost} CR</small>
           </button>

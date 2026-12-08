@@ -1,11 +1,10 @@
 import { useRef } from 'react';
 import {
-  businessLevel, businessUpgradeCost, businessUpgradeEffects, catalog, furnitureNames, furnitureOffers,
-  groupRooms, roomFurniture, roomLimit, sameCell, servicePayment, serviceRoomNames,
+  businessLevel, businessUpgradeCost, businessUpgradeEffects, catalog, furnitureDefinition, furnitureOffers,
+  groupRooms, roomFurniture, roomLimit, sameCell, servicePayment,
   type FurnitureSprite, type RoomStyle, type Shop
 } from '../../../../entities/tower';
-import { venues } from '../scene/venues';
-import { shopColors } from '../appearance';
+import { venueArt } from '../venue-appearance';
 import type { VenueView } from '../types';
 import styles from '../tower.module.less';
 
@@ -75,13 +74,12 @@ export function VenuePanel({
   inspected, shops, cash, preview, controlsDisabled, layoutEditingDisabled, page: requestedPage, openPage, category, setCategory,
   sheetHeight, setSheetHeight, thumbnail, onClose, onExpand, onStyleChange, furnitureLocked, expansionLocked, developmentLocked, coveredByStory, canBuy, onBuy, onUpgrade, onMoveFurniture, onMoveVenue
 }: Props) {
-  const interior = venues[inspected.kind];
+  const interior = venueArt(inspected.kind);
   if (!interior) return null;
 
   const roomSheet = !preview;
   const offers = furnitureOffers(inspected);
-  const sectionFor = (name: FurnitureSprite) => name === 'planter' ? 'Декор' : inspected.kind === 1 ? 'Техника' : 'Зал';
-  const sections = ['Все', ...new Set(offers.map(item => sectionFor(item.name)))];
+  const sections = ['Все', ...new Set(offers.map(item => item.category))];
   const inspectedGroup = groupRooms(shops).find(group => group.some(shop => sameCell(shop, inspected)));
   const level = inspectedGroup ? businessLevel(inspectedGroup) : inspected.level;
   const upgradeCost = businessUpgradeCost(level);
@@ -91,9 +89,9 @@ export function VenuePanel({
   const roomInventory = inspectedGroup
     ? roomFurniture(inspected, inspectedGroup.findIndex(shop => sameCell(shop, inspected))) : [];
   const furnitureChoices = inspectedGroup ? [
-    ...(inspected.kind === 0 ? [{ id: 'counter', label: furnitureNames.counter }] : []),
+    ...(catalog[inspected.kind].sharedCounter ? [{ id: 'counter', label: furnitureDefinition('counter').label }] : []),
     ...roomInventory.map((item, index) => ({
-      id: item.id, label: item.name === 'booth' ? `${furnitureNames.booth} ${index + 1}` : furnitureNames[item.name]
+      id: item.id, label: item.name === 'booth' ? `${furnitureDefinition('booth').label} ${index + 1}` : furnitureDefinition(item.name).label
     }))
   ] : [];
 
@@ -103,13 +101,13 @@ export function VenuePanel({
         {roomSheet && <RoomSheetHandle height={sheetHeight} onHeightChange={setSheetHeight} />}
         {roomSheet && page !== 'room' && <button className={styles['dialog-close']} aria-label="Назад" onClick={() => openPage('room')}>←</button>}
         <div>
-          <h2 id="dialog-title">{roomSheet && page === 'catalog' ? 'Обустройство' : roomSheet && page === 'upgrade' ? 'Развитие заведения' : inspected.zone === 'service' ? serviceRoomNames[inspected.kind] : catalog[inspected.kind].name}</h2>
+          <h2 id="dialog-title">{roomSheet && page === 'catalog' ? 'Обустройство' : roomSheet && page === 'upgrade' ? 'Развитие заведения' : inspected.zone === 'service' ? catalog[inspected.kind].serviceRoomName : catalog[inspected.kind].name}</h2>
           {!preview && <span>Уровень {level} · клетка {inspected.x}, {inspected.y}</span>}
         </div>
         <button type="button" className={styles['dialog-close']} aria-label="Закрыть" onClick={() => onClose()}>×</button>
       </header>
       <div className={styles['venue-view']}>
-        <div className={`${styles['venue-image']} ${shopColors[inspected.kind]}`}>
+        <div className={`${styles['venue-image']} ${interior.colorClass}`}>
           <img src={interior.image} alt={`${catalog[inspected.kind].name}. ${interior.zones.join(', ')}.`} />
         </div>
         <div className={styles['venue-facts']}>
@@ -125,7 +123,7 @@ export function VenuePanel({
           </>}
           {!preview && !furnitureLocked && page === 'catalog' && <section className={`${styles['furniture-catalog']} ${styles['offer-strip']}`}>
             <nav className={`${styles['category-list']} ${styles['horizontal-strip']}`} aria-label="Категории">{sections.map(section => <button key={section} aria-pressed={category === section} onClick={() => setCategory(section)}>{section}</button>)}</nav><div className={`${styles['offers-list']} ${styles['horizontal-strip']}`}>
-            {offers.filter(item => category === 'Все' || sectionFor(item.name) === category).map(offer => {
+            {offers.filter(item => category === 'Все' || item.category === category).map(offer => {
               const owned = roomInventory.filter(item => item.name === offer.name).length;
               const covered = coveredByStory(offer.name);
               const price = covered ? 0 : offer.price;
@@ -134,7 +132,7 @@ export function VenuePanel({
                 disabled={layoutEditingDisabled || !canBuy(offer.name) || locked || owned >= offer.limit || cash < price}
                 onClick={() => onBuy(inspected, offer.name, price)}>
                 <img alt="" src={thumbnail(offer.name)} />
-                <strong>{furnitureNames[offer.name]}</strong>
+                <strong>{furnitureDefinition(offer.name).label}</strong>
                 <span className={styles.price}>{covered ? 'За счёт задания' : `${price} CR`}</span>
                 <small>{offer.base[2]}×{offer.base[3]} · {offer.role} · {owned}/{offer.limit}{locked ? ` · с ур. ${offer.requiresLevel}` : owned >= offer.limit ? ' · лимит комнаты' : cash < price ? ` · не хватает ${price - cash} CR` : ''}</small>
               </button>;
@@ -148,11 +146,11 @@ export function VenuePanel({
             {!!upgradeEffects.furniture.length && <div className={`${styles['horizontal-strip']}`}>
               {upgradeEffects.furniture.map(product => <div className={styles['unlock-card']} key={product.name}>
                 <img alt="" src={thumbnail(product.name)} />
-                <strong>{furnitureNames[product.name]}</strong>
+                <strong>{furnitureDefinition(product.name).label}</strong>
                 <small>{product.role}</small>
               </div>)}
             </div>}
-            {upgradeEffects.serviceRoom && <p>Откроется помещение «{serviceRoomNames[inspected.kind]}».</p>}
+            {upgradeEffects.serviceRoom && <p>Откроется помещение «{catalog[inspected.kind].serviceRoomName}».</p>}
             <button type="button" className={styles['dialog-primary']} disabled={controlsDisabled || developmentLocked || cash < upgradeCost}
               onClick={() => onUpgrade(inspected)}>
               Модернизировать за {upgradeCost} CR
