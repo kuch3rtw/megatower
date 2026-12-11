@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#11151b">
+  <title>KOMACHI · MEGATOWER LAB</title>
+  <link rel="stylesheet" href="/src/pages/lab/lab.css">
+</head>
+<body>
+  <header><strong>MEGATOWER <b>LAB</b></strong><a href="./">К башне ↗</a></header>
+  <main>
+    <canvas width="1856" height="1440" aria-label="Лапшичная KOMACHI, семь на шесть клеток"></canvas>
+    <output>Собираем комнату…</output>
+  </main>
+  <footer id="tools">
+    <div class="name">KOMACHI <span>7 × 6</span></div>
+    <div class="group">
+      <button id="walls" aria-pressed="true">Стены</button>
+      <button id="furniture" aria-pressed="true">Мебель</button>
+      <button id="grid" aria-pressed="false">Сетка</button>
+    </div>
+    <div class="group">
+      <button id="minus" aria-label="Отдалить">−</button>
+      <button id="reset" title="Показать всю комнату">100%</button>
+      <button id="plus" aria-label="Приблизить">+</button>
+    </div>
+  </footer>
+  <footer id="editor" hidden>
+    <div class="info"><strong id="label"></strong><small id="hint" role="status"></small></div>
+    <div class="group">
+      <button id="rotate" title="Повернуть (R)">↺ 90°</button>
+      <button id="cancel" title="Отменить (Esc)">Отмена</button>
+      <button id="apply" title="Применить (Enter)">Готово</button>
+    </div>
+  </footer>
+  <script type="module" src="/src/pages/lab/main.ts"></script>
+</body>
+</html>

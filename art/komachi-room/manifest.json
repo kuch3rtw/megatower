@@ -1,0 +1,471 @@
+{
+  "tilePx": [
+    256,
+    128
+  ],
+  "wallHeight": 3,
+  "items": {
+    "floor/kitchen0_1x": {
+      "size": [
+        64,
+        32
+      ],
+      "anchor": [
+        32,
+        16
+      ],
+      "scale": 1
+    },
+    "floor/kitchen0": {
+      "size": [
+        256,
+        128
+      ],
+      "anchor": [
+        128,
+        64
+      ],
+      "scale": 4
+    },
+    "floor/kitchen1_1x": {
+      "size": [
+        64,
+        32
+      ],
+      "anchor": [
+        32,
+        16
+      ],
+      "scale": 1
+    },
+    "floor/kitchen1": {
+      "size": [
+        256,
+        128
+      ],
+      "anchor": [
+        128,
+        64
+      ],
+      "scale": 4
+    },
+    "floor/kitchen2_1x": {
+      "size": [
+        64,
+        32
+      ],
+      "anchor": [
+        32,
+        16
+      ],
+      "scale": 1
+    },
+    "floor/kitchen2": {
+      "size": [
+        256,
+        128
+      ],
+      "anchor": [
+        128,
+        64
+      ],
+      "scale": 4
+    },
+    "floor/kitchen3_1x": {
+      "size": [
+        64,
+        32
+      ],
+      "anchor": [
+        32,
+        16
+      ],
+      "scale": 1
+    },
+    "floor/kitchen3": {
+      "size": [
+        256,
+        128
+      ],
+      "anchor": [
+        128,
+        64
+      ],
+      "scale": 4
+    },
+    "floor/hall0_1x": {
+      "size": [
+        64,
+        32
+      ],
+      "anchor": [
+        32,
+        16
+      ],
+      "scale": 1
+    },
+    "floor/hall0": {
+      "size": [
+        256,
+        128
+      ],
+      "anchor": [
+        128,
+        64
+      ],
+      "scale": 4
+    },
+    "floor/hall1_1x": {
+      "size": [
+        64,
+        32
+      ],
+      "anchor": [
+        32,
+        16
+      ],
+      "scale": 1
+    },
+    "floor/hall1": {
+      "size": [
+        256,
+        128
+      ],
+      "anchor": [
+        128,
+        64
+      ],
+      "scale": 4
+    },
+    "floor/hall2_1x": {
+      "size": [
+        64,
+        32
+      ],
+      "anchor": [
+        32,
+        16
+      ],
+      "scale": 1
+    },
+    "floor/hall2": {
+      "size": [
+        256,
+        128
+      ],
+      "anchor": [
+        128,
+        64
+      ],
+      "scale": 4
+    },
+    "floor/hall3_1x": {
+      "size": [
+        64,
+        32
+      ],
+      "anchor": [
+        32,
+        16
+      ],
+      "scale": 1
+    },
+    "floor/hall3": {
+      "size": [
+        256,
+        128
+      ],
+      "anchor": [
+        128,
+        64
+      ],
+      "scale": 4
+    },
+    "wall/tile_0": {
+      "size": [
+        256,
+        624
+      ],
+      "anchor": [
+        128,
+        544
+      ],
+      "scale": 4
+    },
+    "wall/tile_90": {
+      "size": [
+        256,
+        624
+      ],
+      "anchor": [
+        128,
+        544
+      ],
+      "scale": 4
+    },
+    "wall/tile_180": {
+      "size": [
+        256,
+        624
+      ],
+      "anchor": [
+        128,
+        544
+      ],
+      "scale": 4
+    },
+    "wall/tile_270": {
+      "size": [
+        256,
+        624
+      ],
+      "anchor": [
+        128,
+        544
+      ],
+      "scale": 4
+    },
+    "wall/menu_0": {
+      "size": [
+        256,
+        624
+      ],
+      "anchor": [
+        128,
+        544
+      ],
+      "scale": 4
+    },
+    "wall/menu_90": {
+      "size": [
+        256,
+        624
+      ],
+      "anchor": [
+        128,
+        544
+      ],
+      "scale": 4
+    },
+    "wall/menu_180": {
+      "size": [
+        256,
+        624
+      ],
+      "anchor": [
+        128,
+        544
+      ],
+      "scale": 4
+    },
+    "wall/menu_270": {
+      "size": [
+        256,
+        624
+      ],
+      "anchor": [
+        128,
+        544
+      ],
+      "scale": 4
+    },
+    "wall/extract_0": {
+      "size": [
+        256,
+        624
+      ],
+      "anchor": [
+        128,
+        544
+      ],
+      "scale": 4
+    },
+    "wall/extract_90": {
+      "size": [
+        256,
+        624
+      ],
+      "anchor": [
+        128,
+        544
+      ],
+      "scale": 4
+    },
+    "wall/extract_180": {
+      "size": [
+        256,
+        624
+      ],
+      "anchor": [
+        128,
+        544
+      ],
+      "scale": 4
+    },
+    "wall/extract_270": {
+      "size": [
+        256,
+        624
+      ],
+      "anchor": [
+        128,
+        544
+      ],
+      "scale": 4
+    },
+    "wall/window_0": {
+      "size": [
+        256,
+        624
+      ],
+      "anchor": [
+        128,
+        544
+      ],
+      "scale": 4
+    },
+    "wall/window_90": {
+      "size": [
+        256,
+        624
+      ],
+      "anchor": [
+        128,
+        544
+      ],
+      "scale": 4
+    },
+    "wall/window_180": {
+      "size": [
+        256,
+        624
+      ],
+      "anchor": [
+        128,
+        544
+      ],
+      "scale": 4
+    },
+    "wall/window_270": {
+      "size": [
+        256,
+        624
+      ],
+      "anchor": [
+        128,
+        544
+      ],
+      "scale": 4
+    },
+    "wall/slats_0": {
+      "size": [
+        256,
+        624
+      ],
+      "anchor": [
+        128,
+        544
+      ],
+      "scale": 4
+    },
+    "wall/slats_90": {
+      "size": [
+        256,
+        624
+      ],
+      "anchor": [
+        128,
+        544
+      ],
+      "scale": 4
+    },
+    "wall/slats_180": {
+      "size": [
+        256,
+        624
+      ],
+      "anchor": [
+        128,
+        544
+      ],
+      "scale": 4
+    },
+    "wall/slats_270": {
+      "size": [
+        256,
+        624
+      ],
+      "anchor": [
+        128,
+        544
+      ],
+      "scale": 4
+    },
+    "trim/threshold_x": {
+      "size": [
+        192,
+        160
+      ],
+      "anchor": [
+        96,
+        64
+      ],
+      "scale": 4
+    },
+    "trim/threshold_y": {
+      "size": [
+        192,
+        160
+      ],
+      "anchor": [
+        96,
+        64
+      ],
+      "scale": 4
+    },
+    "trim/edge_x": {
+      "size": [
+        192,
+        160
+      ],
+      "anchor": [
+        96,
+        64
+      ],
+      "scale": 4
+    },
+    "trim/edge_y": {
+      "size": [
+        192,
+        160
+      ],
+      "anchor": [
+        96,
+        64
+      ],
+      "scale": 4
+    },
+    "trim/corner": {
+      "size": [
+        256,
+        624
+      ],
+      "anchor": [
+        128,
+        544
+      ],
+      "scale": 4
+    },
+    "trim/end": {
+      "size": [
+        256,
+        624
+      ],
+      "anchor": [
+        128,
+        544
+      ],
+      "scale": 4
+    }
+  }
+}

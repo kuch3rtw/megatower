@@ -7,6 +7,7 @@ export default defineConfig({
   },
   build: {
     rollupOptions: {
+      input: ['index.html', 'lab.html'],
       output: {
         manualChunks: { phaser: ['phaser'] }
       }
@@ -27,6 +28,6 @@ export default defineConfig({
         { src: 'icons/pwa-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
       ]
     },
-    workbox: { maximumFileSizeToCacheInBytes: 3 * 1024 * 1024 }
+    workbox: { navigateFallbackDenylist: [/\/lab\.html/], maximumFileSizeToCacheInBytes: 3 * 1024 * 1024 }
   })]
 });

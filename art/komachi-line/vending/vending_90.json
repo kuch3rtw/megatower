@@ -1,0 +1,39 @@
+{
+  "tilePx": [
+    256,
+    128
+  ],
+  "footprint": [
+    1,
+    1
+  ],
+  "spriteSize": [
+    272,
+    544
+  ],
+  "anchorGroundCenter": [
+    136,
+    464
+  ],
+  "rotationDegreesCCW": 90,
+  "bounds": [
+    [
+      0.0075,
+      0.0165,
+      0.0
+    ],
+    [
+      0.9995,
+      0.969,
+      2.445
+    ]
+  ],
+  "workCell": [
+    1,
+    0
+  ],
+  "npcFacing": [
+    -1,
+    0
+  ]
+}
