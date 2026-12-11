@@ -1,9 +1,9 @@
-import { cells, keyOf, names, points, specs, type Item } from './layout';
+import { stages, type Room, inside, cells, keyOf, names, points, specs, type Item } from './layout';
 
 type Cell = { x: number; y: number };
 const directions = [[0,1],[1,0],[0,-1],[-1,0]];
 const facing = (dx: number, dy: number) => directions.findIndex(([x,y]) => dx === x && dy === y)*90;
-const id = (p: Cell) => p.y*7+p.x;
+
 
 const tasks = [
   ['komachi', 'Берёт продукты', 1.5],
@@ -13,10 +13,11 @@ const tasks = [
   ['bar', 'Подаёт рамен', 2.6],
 ] as const;
 
-export function route(items: Item[], from: Cell, kind: Item['kind']) {
+export function route(items: Item[], from: Cell, kind: Item['kind'], room: Room = stages[0]) {
+  const id = (p: Cell) => p.y*room.columns+p.x;
   const occupied = new Set(items.flatMap(item => cells(item).map(([x,y]) => id({x,y}))));
   const targets = items.flatMap((item,i) => item.kind !== kind ? [] :
-    points(items,i,item).filter(p => !p.guest && !p.blocked)
+    points(items,i,item,room).filter(p => !p.guest && !p.blocked)
       .map(p => ({...p, angle:facing(...specs[keyOf(item)].npcFacing)})));
   const queue = [{cell:from, path:[] as Cell[]}];
   const visited = new Set([id(from)]);
@@ -25,7 +26,7 @@ export function route(items: Item[], from: Cell, kind: Item['kind']) {
     if (target) return {path, angle:target.angle};
     for (const [dx,dy] of directions) {
       const next = {x:cell.x+dx,y:cell.y+dy};
-      if (next.x<0 || next.y<0 || next.x>=7 || next.y>=6 ||
+      if (!inside(next.x,next.y,room) ||
           occupied.has(id(next)) || visited.has(id(next))) continue;
       visited.add(id(next));
       queue.push({cell:next,path:[...path,next]});
@@ -43,11 +44,22 @@ export class Chef {
   servings = 0;
   private targetAngle = 0;
 
-  constructor(private items: Item[], start = {x:2,y:1}) {
-    const free = Array.from({length:42},(_,i) => ({x:i%7,y:Math.floor(i/7)}))
+  constructor(private items: Item[], start = {x:2,y:1}, private room: Room = stages[0]) {
+    const {columns,rows} = room;
+    const free = Array.from({length:columns*rows},(_,i) => ({x:i%columns,y:Math.floor(i/columns)}))
       .filter(p => !items.some(item => cells(item).some(([x,y]) => x===p.x && y===p.y)));
     const distance = (p: Cell) => Math.abs(p.x-start.x)+Math.abs(p.y-start.y);
     this.cell = free.sort((a,b) => distance(a)-distance(b))[0];
+  }
+
+  expand(room: Room) {
+    this.room = room;
+    // Existing paths stay valid because only new cells receive furniture.
+    if (this.blocked) {
+      this.blocked = '';
+      this.step--;
+      this.advance();
+    }
   }
 
   private advance() {
@@ -58,7 +70,7 @@ export class Chef {
       return;
     }
     const [kind] = tasks[++this.step];
-    const plan = route(this.items,this.cell,kind);
+    const plan = route(this.items,this.cell,kind,this.room);
     if (!plan) {
       this.blocked = 'Нет пути · ' + names[kind];
       return;

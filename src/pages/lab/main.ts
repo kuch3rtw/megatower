@@ -1,8 +1,14 @@
 import { Chef } from "./chef";
+import { canvasOffset, centered, constrain, dimensions, project } from './camera';
 import { draw, drawChef, ready, pick, delta } from './room';
-import { initial, names, size, rotate, conflict, points, type Item } from './layout';
+import { stages, initial, names, size, rotate, conflict, points, type Item } from './layout';
 
 const canvas = document.querySelector('canvas')!;
+let level = 0;
+let room = stages[level];
+const base = dimensions(room);
+canvas.width = base.width;
+canvas.height = base.height;
 const stage = document.querySelector('main')!;
 const status = document.querySelector('output')!;
 const button = (id: string) => document.getElementById(id) as HTMLButtonElement;
@@ -17,9 +23,14 @@ const background = document.createElement('canvas');
 background.width = canvas.width;
 background.height = canvas.height;
 const screen = canvas.getContext('2d')!;
-function paint() {
-  screen.clearRect(0,0,canvas.width,canvas.height);
-  screen.drawImage(background,0,0);
+let previousActor: ReturnType<typeof drawChef> | undefined;
+function paint(full = false) {
+  // Restore the old sprite bounds before drawing the next frame.
+  if (full || previousActor) {
+    const [left,top,w,h] = full ? [0,0,canvas.width,canvas.height] : previousActor!;
+    screen.clearRect(left,top,w,h);
+    screen.drawImage(background,left,top,w,h,left,top,w,h);
+  }
   const editing = selected >= 0 || !layers.furniture;
   button('pause').disabled = editing;
   button('speed').disabled = editing;
@@ -28,7 +39,7 @@ function paint() {
   const frame = chef.frame;
   const label = editing ? 'Смена на паузе' : frame.label;
   if (action.textContent !== label) action.textContent = label;
-  if (!editing) drawChef(screen,items,frame);
+  previousActor = editing ? undefined : drawChef(screen,items,frame,room);
 }
 button('pause').onclick = () => {
   paused = !paused;
@@ -53,28 +64,31 @@ function animate(now: number) {
 }
 function render() {
   const item = items[selected];
+  perimeter.hidden = !!item || !stages[level+1];
   button('tools').hidden = !!item;
   button('editor').hidden = !item;
   if (item) {
-    const error = conflict(items,selected,item);
-    const slots = points(items,selected,item);
+    const error = conflict(items,selected,item,room);
+    const slots = points(items,selected,item,room);
     const blocked = slots.some(p => p.blocked);
     button('label').textContent = names[item.kind] + ' · ' + size(item).join('×') +
       (item.kind === 'stool' ? '' : ' · ' + item.angle + '°');
     const hint = button('hint');
-    hint.textContent = error || (blocked ? '× Подход перекрыт' : item.kind === 'stool' ?
+    hint.textContent = error || (item.kind === 'table' ?
+      (blocked ? '× Проверьте места и поворот стульев' : 'Г — места для гостей') :
+      blocked ? '× Подход перекрыт' : item.kind === 'stool' || item.kind === 'chair' ?
       'Перетащите на свободную клетку' : 'Р — рабочая точка' + (item.kind === 'bar' ? ' · Г — гость' : ''));
     hint.classList.toggle('warn', !!error || blocked);
     button('rotate').hidden = item.kind === 'stool';
     button('apply').disabled = !!error;
   }
-  draw(background.getContext('2d')!, layers, items, selected);
-  paint();
+  draw(background.getContext('2d')!, layers, items, selected, room);
+  paint(true);
 }
 function finish(save: boolean) {
-  if (!original || (save && conflict(items,selected,items[selected]))) return;
+  if (!original || (save && conflict(items,selected,items[selected],room))) return;
   if (!save) items[selected] = original;
-  else if (items[selected] !== original) chef = new Chef(items,chef.cell);
+  else if (items[selected] !== original) chef = new Chef(items,chef.cell,room);
   original = undefined;
   selected = -1;
   drag = undefined;
@@ -99,6 +113,8 @@ window.onkeydown = e => {
 ready.then(() => {
   render();
   loaded = true;
+  button('expand').disabled = false;
+  view(1);
   requestAnimationFrame(animate);
   status.remove();
   for (const id of ['walls', 'furniture', 'grid'] as const) {
@@ -113,24 +129,77 @@ ready.then(() => {
   console.error(error);
 });
 let zoom = 1, x = 0, y = 0;
-function view(scale: number, dx = 0, dy = 0) {
-  zoom = Math.min(4, Math.max(1, scale));
-  const w = stage.clientWidth, h = stage.clientHeight;
-  const fit = Math.min(w / canvas.width, h / canvas.height) * zoom;
-  const limitX = Math.max(0, (canvas.width * fit - w) / 2);
-  const limitY = Math.max(0, (canvas.height * fit - h) / 2);
-  x = Math.max(-limitX, Math.min(limitX, x + dx));
-  y = Math.max(-limitY, Math.min(limitY, y + dy));
-  canvas.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
-  button('reset').textContent = Math.round(zoom * 100) + '%';
+// Keep cell size independent of the current expansion level.
+function baseScale() {
+  return 1.15 * Math.min(stage.clientWidth/base.width,stage.clientHeight/base.height);
 }
-button('plus').onclick = () => view(zoom * 1.25);
-button('minus').onclick = () => view(zoom / 1.25);
-button('reset').onclick = () => view(1);
-window.onresize = () => view(zoom);
+function fitZoom() {
+  return Math.min(stage.clientWidth/canvas.width,stage.clientHeight/canvas.height)/baseScale();
+}
+function clampZoom(scale: number) {
+  return Math.min(4,Math.max(fitZoom(),scale));
+}
+const perimeter = document.getElementById('perimeter')!;
+const tapes = perimeter.querySelectorAll<HTMLElement>('.tape');
+const locks = perimeter.querySelectorAll<HTMLButtonElement>('.lock');
+
+function placePerimeter(left: number, top: number, scale: number) {
+  const next = stages[level+1];
+  if (!next) return;
+  const {columns,rows} = room;
+  const corners = [project(room,0,rows),project(room,columns,rows),project(room,columns,0)];
+  tapes.forEach((tape,i) => {
+    const [u,v] = corners[i], [endU,endV] = corners[i+1];
+    const length = (endU-u)*scale;
+    const rise = (endV-v)*scale;
+    const startX = left+u*scale, startY = top+(v-66)*scale;
+    tape.style.width = length+'px';
+    tape.style.transform = `translate(${startX}px,${startY}px) skewY(${Math.atan2(rise,length)}rad)`;
+    locks[i].style.transform = `translate(${startX+length/2}px,${startY+rise/2}px) translate(-50%,-50%)`;
+    locks[i].title = 'Расширить до '+next.columns+'×'+next.rows;
+    locks[i].setAttribute('aria-label',locks[i].title);
+  });
+}
+function view(scale: number, dx = 0, dy = 0) {
+  zoom = clampZoom(scale);
+  const w = stage.clientWidth, h = stage.clientHeight;
+  const fit = baseScale()*zoom;
+  ({x,y} = constrain(level,fit,w,h,x+dx,y+dy));
+  const offset = canvasOffset(room,fit);
+  const left = w/2+x+offset.left, top = h/2+y+offset.top;
+  canvas.style.transform = `translate(${left}px,${top}px) scale(${fit})`;
+  placePerimeter(left,top,fit);
+  button('reset').textContent = Math.round(zoom * 100) + '%';
+  button('reset').title = Math.abs(zoom-fitZoom())<.001 ? 'Вернуть 100%' : 'Показать всю комнату';
+}
+button('plus').onclick = () => view(zoom < 1 ? Math.min(1,zoom*1.25) : zoom*1.25);
+button('minus').onclick = () => view(zoom > 1 ? Math.max(1,zoom/1.25) : zoom/1.25);
+button('reset').onclick = () => {
+  const full = Math.abs(zoom-fitZoom()) >= .001;
+  const target = full ? centered(room,baseScale()*fitZoom()) : {x:0,y:0};
+  view(full ? fitZoom() : 1,target.x-x,target.y-y);
+};
+locks.forEach(lock => lock.onclick = () => button('expand').click());
+button('expand').onclick = () => {
+  if (selected >= 0 || !stages[level+1]) return;
+  room = stages[++level];
+  items.push(...room.additions);
+  const bounds = dimensions(room);
+  canvas.width = background.width = bounds.width;
+  canvas.height = background.height = bounds.height;
+  chef.expand(room);
+  const next = stages[level+1];
+  button('size').textContent = room.columns + ' × ' + room.rows;
+  canvas.setAttribute('aria-label', 'Лапшичная KOMACHI, ' + room.columns + ' на ' + room.rows + ' клеток');
+  button('expand').textContent = next ? 'Расширить до ' + next.columns + '×' + next.rows : 'Максимальный размер';
+  button('expand').disabled = !next;
+  render();
+  view(zoom);
+};
+new ResizeObserver(() => view(zoom)).observe(stage);
 stage.onwheel = e => {
   e.preventDefault();
-  const next = Math.min(4, Math.max(1, zoom * Math.exp(-e.deltaY * .002)));
+  const next = clampZoom(zoom * Math.exp(-e.deltaY * .002));
   const rect = stage.getBoundingClientRect();
   view(next, (e.clientX-rect.left-rect.width/2-x)*(1-next/zoom),
     (e.clientY-rect.top-rect.height/2-y)*(1-next/zoom));
@@ -138,7 +207,7 @@ stage.onwheel = e => {
 const pointers = new Map<number, PointerEvent>();
 let drag: {start: PointerEvent; item: Item; scale: number} | undefined;
 stage.onpointerdown = e => {
-  if (!loaded || e.button !== 0) return;
+  if (!loaded || e.button !== 0 || (e.target instanceof Element && e.target.closest(".lock"))) return;
   stage.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, e);
   if (pointers.size > 1) {
@@ -152,7 +221,7 @@ stage.onpointerdown = e => {
   const scale = Math.min(rect.width/canvas.width, rect.height/canvas.height);
   const u = (e.clientX-rect.left-rect.width/2)/scale + canvas.width/2;
   const v = (e.clientY-rect.top-rect.height/2)/scale + canvas.height/2;
-  const hit = pick(items,selected,u,v);
+  const hit = pick(items,selected,u,v,room);
   if (hit < 0 || (selected >= 0 && selected !== hit)) return;
   if (selected < 0) {
     selected = hit;
@@ -163,7 +232,7 @@ stage.onpointerdown = e => {
 };
 function release(e: PointerEvent) {
   if (!pointers.delete(e.pointerId)) return;
-  if (drag && (e.type !== 'pointerup' || conflict(items,selected,items[selected]))) {
+  if (drag && (e.type !== 'pointerup' || conflict(items,selected,items[selected],room))) {
     items[selected] = drag.item;
     render();
   }
@@ -177,7 +246,8 @@ stage.onpointermove = e => {
   const other = [...pointers.values()].find(p => p.pointerId !== e.pointerId);
   if (other) {
     const distance = (p: PointerEvent) => Math.hypot(p.clientX-other.clientX, p.clientY-other.clientY);
-    view(zoom * distance(e) / Math.max(1, distance(prev)));
+    view(zoom * distance(e) / Math.max(1, distance(prev)),
+      (e.clientX-prev.clientX)/2, (e.clientY-prev.clientY)/2);
   } else if (drag) {
     const {start,item,scale} = drag;
     const d = delta((e.clientX-start.clientX)/scale,(e.clientY-start.clientY)/scale);

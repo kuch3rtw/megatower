@@ -1,18 +1,31 @@
+export type Room = {columns: number; rows: number};
 export const names = {
   komachi: 'Холодильник', stove: 'Плита', sink: 'Мойка', prep: 'Рабочий стол',
+  table: 'Обеденный стол', chair: 'Стул',
   bar: 'Барная стойка', stool: 'Табурет', vending: 'Автомат',
 };
 type Cell = [number, number];
 export type Item = { kind: keyof typeof names; x: number; y: number; angle: number };
-type Spec = { npcFacing: Cell; anchorGroundCenter: Cell; footprint: Cell; workCell: Cell; workCells?: Cell[]; guestCells?: Cell[] };
+type Spec = { npcFacing: Cell; anchorGroundCenter: Cell; footprint: Cell; places?: Cell[]; facing?: Cell; workCell?: Cell; workCells?: Cell[]; guestCells?: Cell[] };
 const files = import.meta.glob<Spec>([
   '../../../art/komachi-cold/komachi_*.json',
   '../../../art/komachi-line/vending/vending_*.json',
   '../../../art/komachi-2099/*/*.json',
   '../../../art/komachi-service/*/*.json',
+  '../../../art/komachi-night/{chair,table}/*_[0-9]*.json',
 ], { eager: true, import: 'default' });
 export const specs = Object.fromEntries(Object.entries(files).map(([path, spec]) =>
   [path.split('/').pop()!.slice(0, -5), spec]));
+
+function dining(x: number, y: number, angle: number): Item[] {
+  const table: Item = {kind:'table', x, y, angle};
+  const {places, footprint:[w,h]} = specs[keyOf(table)];
+  const chairs = places!.map(([dx,dy]): Item => ({
+    kind:'chair', x:x+dx, y:y+dy,
+    angle: dx<0 ? 90 : dx>=w ? 270 : dy<h ? 0 : 180,
+  }));
+  return [table,...chairs];
+}
 
 export const initial: Item[] = [
   {kind:'komachi', x:0, y:0, angle:0}, {kind:'stove', x:1, y:0, angle:0},
@@ -20,41 +33,52 @@ export const initial: Item[] = [
   {kind:'bar', x:1, y:2, angle:0}, {kind:'bar', x:3, y:2, angle:0},
   ...[1,2,3,4].map(x => ({kind:'stool' as const, x, y:3, angle:0})),
   {kind:'vending', x:6, y:4, angle:0},
+  ...dining(2,4,0),
 ];
-export const keyOf = (item: Item) => item.kind === 'stool' ? 'stool' : item.kind + '_' + item.angle;
+// Additions occupy only newly released cells, even after a custom layout.
+export const stages = [
+  {columns:7, rows:6, additions:initial},
+  {columns:9, rows:9, additions:[...dining(2,7,180), ...dining(7,2,270)]},
+  {columns:12, rows:12, additions:[...dining(6,9,0), ...dining(9,6,90)]},
+];
+export function keyOf(item: Item): string { return item.kind === 'stool' ? 'stool' : item.kind + '_' + item.angle; }
 export const size = (item: Item): Cell => specs[keyOf(item)]?.footprint ?? [1,1];
 export const rotate = (item: Item) => ({...item, angle: (item.angle + 90) % 360});
 export function cells(item: Item): Cell[] {
   const [w,h] = size(item);
   return Array.from({length:w*h}, (_,i) => [item.x + i%w, item.y + Math.floor(i/w)]);
 }
-function inside(x: number, y: number) {
-  return x >= 0 && x < 7 && y >= 0 && y < 6;
+export function inside(x: number, y: number, {columns,rows}: Room) {
+  return x >= 0 && x < columns && y >= 0 && y < rows;
 }
 function occupant(items: Item[], index: number, x: number, y: number) {
   return items.find((item,i) => i !== index && cells(item).some(([a,b]) => a === x && b === y));
 }
-export function conflict(items: Item[], index: number, item: Item) {
+export function conflict(items: Item[], index: number, item: Item, room: Room = stages[0]) {
   const area = cells(item);
-  if (area.some(([x,y]) => !inside(x,y))) return 'За границей комнаты';
+  if (area.some(([x,y]) => !inside(x,y,room))) return 'За границей комнаты';
   if (area.some(([x,y]) => occupant(items,index,x,y))) return 'Место занято';
   return '';
 }
-export function points(items: Item[], index: number, item: Item) {
+export function points(items: Item[], index: number, item: Item, room: Room = stages[0]) {
   const spec = specs[keyOf(item)];
   if (!spec) return [];
   function point([dx,dy]: Cell, guest: boolean) {
     const x = item.x + dx, y = item.y + dy;
     const other = occupant(items,index,x,y);
-    const blocked = !inside(x,y) || (!!other && !(guest && other.kind === 'stool'));
+    const facing = other && specs[keyOf(other)]?.facing;
+    const seated = item.kind === 'table' && other?.kind === 'chair' && facing &&
+      cells(item).some(([a,b]) => a===x+facing[0] && b===y+facing[1]);
+    const compatible = guest && (seated || (item.kind === 'bar' && other?.kind === 'stool'));
+    const blocked = !inside(x,y,room) || (!!other && !compatible);
     return {x,y,guest,blocked};
   }
   return [
-    ...(spec.workCells ?? [spec.workCell]).map(cell => point(cell, false)),
-    ...(spec.guestCells ?? []).map(cell => point(cell, true)),
+    ...(spec.workCells ?? (spec.workCell ? [spec.workCell] : [])).map(cell => point(cell, false)),
+    ...(spec.guestCells ?? spec.places ?? []).map(cell => point(cell, true)),
   ];
 }
-// The projected center of each rectangle determines painter order for these 1–2 cell sprites.
+// The projected center of each rectangle determines painter order for these furniture sprites.
 export function order(items: Item[]) {
   const depth = (item: Item) => item.x + item.y + (size(item)[0] + size(item)[1])/2;
   return items.map((_,i) => i).sort((a,b) => depth(items[a])-depth(items[b]));

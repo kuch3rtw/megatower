@@ -1,0 +1,25 @@
+{
+  "spriteSize": [
+    288,
+    352
+  ],
+  "anchorGroundCenter": [
+    144,
+    256
+  ],
+  "footprint": [
+    1,
+    1
+  ],
+  "tilePx": [
+    256,
+    128
+  ],
+  "rotationDegreesCCW": 90,
+  "seatHeight": 0.595,
+  "backHeight": 1.16,
+  "facing": [
+    1,
+    0
+  ]
+}

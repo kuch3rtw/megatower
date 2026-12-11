@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { initial, cells, conflict, rotate, points, size, specs, keyOf } from '../../../src/pages/lab/layout';
+import { stages, initial, cells, conflict, rotate, points, size, specs, keyOf } from '../../../src/pages/lab/layout';
 
 test('Blender layout fits and all approaches are available, including seated guests', () => {
   initial.forEach((item,i) => {
@@ -26,8 +26,51 @@ test('each equipment orientation uses its own metadata and keeps its origin', ()
 test('bounds, occupied cells and blocked approaches are distinguished', () => {
   const bar = initial[4];
   expect(conflict(initial,4,rotate(bar))).toBe('Место занято');
-  expect(conflict(initial,4,{...bar,x:6})).toBe('За границей комнаты');
+  expect(conflict(initial,4,{...bar,x:11})).toBe('За границей комнаты');
   expect(conflict(initial,4,{...bar,y:-1})).toBe('За границей комнаты');
-  expect(conflict(initial,4,{...rotate(bar),y:5})).toBe('За границей комнаты');
+  expect(conflict(initial,4,{...rotate(bar),y:11})).toBe('За границей комнаты');
   expect(points(initial,0,rotate(initial[0]))[0].blocked).toBe(true);
+});
+
+test('five tables have four matching chairs each, and detect a turned chair', () => {
+  const all = stages.flatMap(stage => stage.additions);
+  const room = stages[2];
+  const tables = all.filter(item => item.kind === 'table');
+  expect(tables).toHaveLength(5);
+  expect(all.filter(item => item.kind === 'chair')).toHaveLength(20);
+  for (const table of tables) {
+    const index = all.indexOf(table);
+    const places = points(all,index,table,room);
+    expect(places).toHaveLength(4);
+    for (const {x,y,guest} of places) {
+      expect(guest).toBe(true);
+      const chair = all.find(item => item.x === x && item.y === y)!;
+      expect(chair.kind).toBe('chair');
+      const turned = all.map(item => item === chair ? rotate(item) : item);
+      expect(points(turned,index,table,room).filter(p => p.blocked)).toHaveLength(1);
+    }
+  }
+});
+
+test('the last two rows and columns accommodate a full table', () => {
+  const table = {kind:'table' as const,x:10,y:10,angle:0};
+  expect(conflict([],0,table,stages[2])).toBe('');
+  expect(conflict([],0,{...table,y:11},stages[2])).toBe('За границей комнаты');
+});
+
+test('each expansion only furnishes new cells and leaves the existing footprint free for edits', () => {
+  for (const [i,room] of stages.entries()) {
+    const previous = stages[i-1];
+    const items = stages.slice(0,i+1).flatMap(stage => stage.additions);
+    expect(items.filter(item => item.kind === 'table')).toHaveLength(1+2*i);
+    for (const item of room.additions) {
+      if (previous) for (const [x,y] of cells(item)) {
+        expect(x >= previous.columns || y >= previous.rows).toBe(true);
+      }
+    }
+    items.forEach((item,index) => {
+      expect(conflict(items,index,item,room)).toBe('');
+      expect(points(items,index,item,room).every(p => !p.blocked)).toBe(true);
+    });
+  }
 });

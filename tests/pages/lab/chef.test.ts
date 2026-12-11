@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { Chef, route } from '../../../src/pages/lab/chef';
-import { initial, cells, type Item } from '../../../src/pages/lab/layout';
+import { stages, initial, cells, type Item } from '../../../src/pages/lab/layout';
 
 test('Ren completes two orders facing each station from its work cell', () => {
   const chef = new Chef(initial);
@@ -31,4 +31,13 @@ test('an inaccessible station stops the shift instead of crossing furniture', ()
   for(let i=0;i<100;i++) chef.tick(.05);
   expect(chef.blocked).toContain('Холодильник');
   expect(chef.cell).toEqual({x:2,y:1});
+});
+
+test('Ren can reach the new floor area after expansion and complete a serving', () => {
+  for (const [i,room] of stages.entries()) {
+    const items = stages.slice(0,i+1).flatMap(stage => stage.additions);
+    const chef = new Chef(items, {x:room.columns-1,y:room.rows-1},room);
+    for (let t=0;t<1800 && !chef.servings;t++) chef.tick(1/30);
+    expect(chef.servings).toBe(1);
+  }
 });

@@ -12,8 +12,8 @@ a, span { color: #a7b3c1; text-decoration: none; font-size: 13px }
 span { margin-left: 8px; letter-spacing: .04em }
 main { position: relative; overflow: hidden; touch-action: none; cursor: grab; user-select: none }
 main:active { cursor: grabbing }
-canvas, output { position: absolute; top: 50%; left: 50%; translate: -50% -50% }
-canvas { width: 100%; height: 100%; object-fit: contain; pointer-events: none }
+output { position: absolute; top: 50%; left: 50%; translate: -50% -50% }
+canvas { position:absolute; left:0; top:0; transform-origin:0 0; pointer-events: none }
 .group { display: flex; padding: 4px; border: 1px solid #ffffff1f; border-radius: 13px; background: #11161ded; gap: 3px }
 button { font: inherit; color: #b7c1cc; background: transparent; padding: 0 14px; height: 40px; border: none; border-radius: 9px; cursor: pointer }
 button[aria-pressed=true] { color: #ffd3a1; background: #48362c }
@@ -58,3 +58,46 @@ footer[hidden] { display: flex; visibility: hidden }
   body { grid-template-rows:auto 0 1fr auto }
   main { grid-area:3/1 }
 }
+.name { display:flex; align-items:center; justify-content:center; gap:12px; white-space:nowrap }
+#size { color:#f3eee6; margin:0; font-variant-numeric:tabular-nums }
+#expand { color:#132623; background:#73ebca; border-radius:11px }
+#expand:disabled { background:#ffffff0b; color:#a7b3c1; cursor:default }
+@media (max-width:820px) {
+  footer { flex-wrap:wrap; justify-content:center; padding:8px 8px 12px; gap:8px }
+  .name { width:100% }
+  button { padding:0 9px; font-size:13px }
+  #expand { height:36px }
+}
+@media (max-height:500px) and (min-width:610px) {
+  footer { padding:4px; gap:4px }
+  .name { width:auto; gap:6px }
+  button { padding:0 6px }
+}
+
+/* Holographic tape follows each projected floor edge. */
+#perimeter { position:absolute; inset:0; pointer-events:none; color:#67fcff }
+.tape, .lock { position:absolute; left:0; top:0 }
+.tape {
+  transform-origin:0 0; height:15px; margin-top:-7px;
+  background: repeating-linear-gradient(115deg,#81ffffbf 0 6px,transparent 6px 15px), #003945b0;
+  border-block:1px solid #afffff;
+  box-shadow:0 0 9px #00eaffb0, inset 0 0 5px #00eeff;
+}
+.tape::before, .tape::after { content:""; position:absolute; inset:0 }
+.tape::before {
+  background:linear-gradient(90deg,transparent 33%,#dcffffc9 50%,transparent 67%) 0 0 / 65% 100% no-repeat;
+  animation:scan 3.8s linear infinite;
+}
+.tape::after { inset:-4px 0 -12px; border-inline:3px solid #beffff; border-bottom:1px solid #4ef9ff99 }
+@keyframes scan { from { background-position:-185% 0 } to { background-position:285% 0 } }
+.lock {
+  pointer-events:auto; width:44px; height:44px; padding:0; color:#8dffff;
+  background:radial-gradient(circle,#092730 48%,#20edf9 50%,#092832 54%,transparent 57%);
+  filter:drop-shadow(0 0 5px #02e5ffab);
+}
+.lock::before, .lock::after { content:""; position:absolute; left:50%; translate:-50% 0 }
+.lock::before { width:9px; height:9px; border:2px solid currentColor; border-radius:8px 8px 0 0; top:12px }
+.lock::after { width:17px; height:12px; top:20px; border-radius:3px; background:radial-gradient(circle,#0c2838 1.6px,currentColor 2px) }
+.lock:hover::before, .lock:focus-visible::before { translate:-15% -3px }
+#expand { min-width: 13em }
+@media (prefers-reduced-motion: reduce) { .tape::before { animation:none } }

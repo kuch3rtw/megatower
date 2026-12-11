@@ -15,11 +15,15 @@
     <button id="speed" title="Скорость смены">1×</button>
   </section>
   <main>
-    <canvas width="1856" height="1440" aria-label="Лапшичная KOMACHI, семь на шесть клеток"></canvas>
+    <canvas aria-label="Лапшичная KOMACHI, 7 на 6 клеток"></canvas>
+    <div id="perimeter" hidden>
+      <div class="tape"></div><div class="tape"></div>
+      <button class="lock" type="button"></button><button class="lock" type="button"></button>
+    </div>
     <output>Собираем комнату…</output>
   </main>
   <footer id="tools">
-    <div class="name">KOMACHI <span>7 × 6</span></div>
+    <div class="name"><span id="size">7 × 6</span><button id="expand" disabled>Расширить до 9×9</button></div>
     <div class="group">
       <button id="walls" aria-pressed="true">Стены</button>
       <button id="furniture" aria-pressed="true">Мебель</button>

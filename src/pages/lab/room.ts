@@ -1,4 +1,5 @@
-import { cells, conflict, keyOf, order, points, size, specs, type Item } from './layout';
+import { project } from './camera';
+import { type Room, cells, conflict, keyOf, order, points, size, specs, type Item } from './layout';
 import manifest from '../../../art/komachi-room/manifest.json';
 import lantern from './lantern.png';
 import stool from './stool.png';
@@ -9,7 +10,8 @@ const tiles = import.meta.glob<string>([
   '../../../art/komachi-room/floor/*[0-3].png',
   '../../../art/komachi-room/wall/{tile,menu,extract}_0.png',
   '../../../art/komachi-room/wall/{tile,menu,slats,window}_90.png',
-  '../../../art/komachi-room/trim/{corner,end,edge_x,edge_y,threshold_x}.png',
+  '../../../art/komachi-room/trim/{corner,end,edge_x,edge_y,threshold_x,threshold_y}.png',
+  '../../../art/komachi-night/{chair,table}/*_[0-9]*.png',
   '../../../art/komachi-cold/komachi_[0-9]*.png',
   '../../../art/komachi-line/vending/vending_[0-9]*.png',
   '../../../art/komachi-2099/*/*_[0-9]*.png',
@@ -40,58 +42,57 @@ for (const [path,url] of Object.entries(poses)) {
 export const ready = Promise.all([...assets.values()].map(({ image }) => image.decode()));
 
 const [width, height] = manifest.tilePx;
-function project(x: number, y: number): [number, number] {
-  return [864 + (x - y) * width / 2, 527 + (x + y) * height / 2];
-}
-
-export function draw(ctx: CanvasRenderingContext2D, layers: { walls: boolean; furniture: boolean; grid: boolean }, items: Item[], selected: number) {
+export function draw(ctx: CanvasRenderingContext2D, layers: { walls: boolean; furniture: boolean; grid: boolean }, items: Item[], selected: number, room: Room) {
+  const {columns,rows} = room;
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   function sprite(key: string, x: number, y: number) {
     const { image, anchor } = assets.get(key)!;
-    const [u, v] = project(x, y);
+    const [u, v] = project(room,x, y);
     ctx.drawImage(image, Math.round(u - anchor[0]), Math.round(v - anchor[1]));
   }
   function line(x: number, y: number, x2: number, y2: number) {
     ctx.beginPath();
-    ctx.moveTo(...project(x, y));
-    ctx.lineTo(...project(x2, y2));
+    ctx.moveTo(...project(room,x, y));
+    ctx.lineTo(...project(room,x2, y2));
     ctx.stroke();
   }
   // Composite at native 4× before scaling the entire canvas to avoid tile seams.
   ctx.fillStyle = '#24262a';
   ctx.beginPath();
-  for (const [x, y] of [[0,0],[7,0],[7,6],[0,6]]) {
-    const [u, v] = project(x,y);
+  for (const [x, y] of [[0,0],[columns,0],[columns,rows],[0,rows]]) {
+    const [u, v] = project(room,x,y);
     ctx.lineTo(u,v+25);
   }
   ctx.fill();
-  for (let x = 0; x < 7; x++) {
-    for (let y = 0; y < 6; y++) {
+  for (let x = 0; x < columns; x++) {
+    for (let y = 0; y < rows; y++) {
       const variant = (3*x + y*y + x*y) % 4;
-      sprite('floor/' + (y < 3 ? 'kitchen' : 'hall') + variant, x+.5, y+.5);
+      sprite('floor/' + (x < 7 && y < 3 ? 'kitchen' : 'hall') + variant, x+.5, y+.5);
     }
   }
-  for (let x = .5; x < 7; x++) {
-    sprite('trim/threshold_x', x, 3);
-    sprite('trim/edge_x', x, 6);
+  for (let x = .5; x < columns; x++) {
+    if (x < 7) sprite('trim/threshold_x', x, 3);
+    sprite('trim/edge_x', x, rows);
   }
-  for (let y = .5; y < 6; y++) sprite('trim/edge_y', 7, y);
+  for (let y = .5; y < rows; y++) sprite('trim/edge_y', columns, y);
+  if (columns > 7) for (let y = .5; y < 3; y++) sprite('trim/threshold_y', 7, y);
   if (layers.grid) {
     ctx.strokeStyle = '#32ffeb';
     ctx.lineWidth = 3;
-    for (let x = 0; x <= 7; x++) line(x,0,x,6);
-    for (let y = 0; y <= 6; y++) line(0,y,7,y);
+    for (let x = 0; x <= columns; x++) line(x,0,x,rows);
+    for (let y = 0; y <= rows; y++) line(0,y,columns,y);
   }
   if (layers.walls) {
     sprite('trim/corner', -.08, -.08);
-    ['tile','extract','extract','tile','tile','menu','tile'].forEach((kind, i) =>
+    ['tile','extract','extract','tile','tile','menu','tile','tile','menu','tile','menu','tile'].slice(0,columns).forEach((kind, i) =>
       sprite('wall/' + kind + '_0', i+.5, 0));
-    ['tile','menu','slats','window','window','slats'].forEach((kind, i) =>
+    ['tile','menu','slats','window','window','slats','menu','slats','window','window','slats','menu'].slice(0,rows).forEach((kind, i) =>
       sprite('wall/' + kind + '_90', 0, i+.5));
-    sprite('trim/end', -.08, 6);
-    sprite('trim/end', 7, -.08);
-    for (const y of [2.5, 5.5]) {
-      const [u,v] = project(.292,y);
+    sprite('trim/end', -.08, rows);
+    sprite('trim/end', columns, -.08);
+    for (const y of [2.5, 5.5, 7.5, 10.5]) {
+      if (y >= rows) break;
+      const [u,v] = project(room,.292,y);
       const glow = ctx.createRadialGradient(u,v-350,0,u,v-350,154);
       glow.addColorStop(0,'#ff762284');
       glow.addColorStop(1,'#ff762200');
@@ -102,7 +103,7 @@ export function draw(ctx: CanvasRenderingContext2D, layers: { walls: boolean; fu
   }
   if (!layers.furniture) return;
   const active = items[selected];
-  const invalid = active && conflict(items,selected,active);
+  const invalid = active && conflict(items,selected,active,room);
   const color = invalid ? '#ff5364' : '#50ffcf';
   ctx.save();
   ctx.shadowColor = '#20120785';
@@ -123,10 +124,10 @@ export function draw(ctx: CanvasRenderingContext2D, layers: { walls: boolean; fu
   ctx.restore();
   function mark(x: number, y: number, tint: string) {
     ctx.beginPath();
-    ctx.moveTo(...project(x,y));
-    ctx.lineTo(...project(x+1,y));
-    ctx.lineTo(...project(x+1,y+1));
-    ctx.lineTo(...project(x,y+1));
+    ctx.moveTo(...project(room,x,y));
+    ctx.lineTo(...project(room,x+1,y));
+    ctx.lineTo(...project(room,x+1,y+1));
+    ctx.lineTo(...project(room,x,y+1));
     ctx.closePath();
     ctx.fillStyle = tint + '40';
     ctx.fill();
@@ -135,10 +136,10 @@ export function draw(ctx: CanvasRenderingContext2D, layers: { walls: boolean; fu
     ctx.stroke();
   }
   for (const [x,y] of cells(active)) mark(x,y,color);
-  for (const p of points(items,selected,active)) {
+  for (const p of points(items,selected,active,room)) {
     const tint = p.blocked ? '#ff5364' : p.guest ? '#ffbf63' : '#69d6ff';
     mark(p.x,p.y,tint);
-    const [u,v] = project(p.x+.5,p.y+.5);
+    const [u,v] = project(room,p.x+.5,p.y+.5);
     ctx.beginPath();
     ctx.arc(u,v,31,0,Math.PI*2);
     ctx.fillStyle = '#131d28';
@@ -163,13 +164,13 @@ export function delta(u: number, v: number) {
 const sample = document.createElement('canvas');
 sample.width = sample.height = 1;
 const pixel = sample.getContext('2d',{willReadFrequently:true})!;
-export function pick(items: Item[], selected: number, u: number, v: number) {
+export function pick(items: Item[], selected: number, u: number, v: number, room: Room) {
   const indices = order(items).reverse().filter(i => i !== selected);
   if (selected >= 0) indices.unshift(selected);
   for (const i of indices) {
     const item = items[i];
     const { image, anchor } = assets.get(keyOf(item))!;
-    const [a,b] = project(...center(item));
+    const [a,b] = project(room,...center(item));
     const x = Math.floor(u) - Math.round(a-anchor[0]);
     const y = Math.floor(v) - Math.round(b-anchor[1]);
     if (x<0 || y<0 || x>=image.width || y>=image.height) continue;
@@ -185,10 +186,10 @@ export function pick(items: Item[], selected: number, u: number, v: number) {
 const actor = document.createElement('canvas');
 [actor.width,actor.height] = ren.spriteSize;
 const pen = actor.getContext('2d')!;
-export function drawChef(ctx: CanvasRenderingContext2D, items: Item[], frame: Chef['frame']) {
+export function drawChef(ctx: CanvasRenderingContext2D, items: Item[], frame: Chef['frame'], room: Room) {
   const {image,anchor} = assets.get(frame.sprite)!;
   const x = frame.x+.5, y = frame.y+.5;
-  const [u,v] = project(x,y);
+  const [u,v] = project(room,x,y);
   const left = Math.round(u-anchor[0]), top = Math.round(v-anchor[1]);
   pen.clearRect(0,0,actor.width,actor.height);
   pen.fillStyle = '#21171155';
@@ -201,7 +202,7 @@ export function drawChef(ctx: CanvasRenderingContext2D, items: Item[], frame: Ch
   for (const item of items) {
     const [a,b] = center(item);
     if (a+b <= x+y) continue;
-    const [i,j] = project(a,b);
+    const [i,j] = project(room,a,b);
     const part = assets.get(keyOf(item))!;
     pen.save();
     // At the counter the bowl and hands reach over the near edge.
@@ -215,4 +216,5 @@ export function drawChef(ctx: CanvasRenderingContext2D, items: Item[], frame: Ch
   }
   pen.restore();
   ctx.drawImage(actor,left,top);
+  return [left,top,actor.width,actor.height] as const;
 }
