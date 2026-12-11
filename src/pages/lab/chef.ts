@@ -1,0 +1,99 @@
+import { cells, keyOf, names, points, specs, type Item } from './layout';
+
+type Cell = { x: number; y: number };
+const directions = [[0,1],[1,0],[0,-1],[-1,0]];
+const facing = (dx: number, dy: number) => directions.findIndex(([x,y]) => dx === x && dy === y)*90;
+const id = (p: Cell) => p.y*7+p.x;
+
+const tasks = [
+  ['komachi', 'Берёт продукты', 1.5],
+  ['sink', 'Моет зелень', 2],
+  ['stove', 'Варит лапшу', 3.2],
+  ['prep', 'Собирает рамен', 2.4],
+  ['bar', 'Подаёт рамен', 2.6],
+] as const;
+
+export function route(items: Item[], from: Cell, kind: Item['kind']) {
+  const occupied = new Set(items.flatMap(item => cells(item).map(([x,y]) => id({x,y}))));
+  const targets = items.flatMap((item,i) => item.kind !== kind ? [] :
+    points(items,i,item).filter(p => !p.guest && !p.blocked)
+      .map(p => ({...p, angle:facing(...specs[keyOf(item)].npcFacing)})));
+  const queue = [{cell:from, path:[] as Cell[]}];
+  const visited = new Set([id(from)]);
+  for (const {cell,path} of queue) {
+    const target = targets.find(p => id(p) === id(cell));
+    if (target) return {path, angle:target.angle};
+    for (const [dx,dy] of directions) {
+      const next = {x:cell.x+dx,y:cell.y+dy};
+      if (next.x<0 || next.y<0 || next.x>=7 || next.y>=6 ||
+          occupied.has(id(next)) || visited.has(id(next))) continue;
+      visited.add(id(next));
+      queue.push({cell:next,path:[...path,next]});
+    }
+  }
+}
+
+export class Chef {
+  cell: Cell = {x:2,y:1};
+  angle = 0;
+  step = -1;
+  elapsed = 0;
+  path: Cell[] = [];
+  blocked = '';
+  servings = 0;
+  private targetAngle = 0;
+
+  constructor(private items: Item[], start = {x:2,y:1}) {
+    const free = Array.from({length:42},(_,i) => ({x:i%7,y:Math.floor(i/7)}))
+      .filter(p => !items.some(item => cells(item).some(([x,y]) => x===p.x && y===p.y)));
+    const distance = (p: Cell) => Math.abs(p.x-start.x)+Math.abs(p.y-start.y);
+    this.cell = free.sort((a,b) => distance(a)-distance(b))[0];
+  }
+
+  private advance() {
+    this.elapsed = 0;
+    if (this.step === tasks.length-1) {
+      this.servings++;
+      this.step = -1;
+      return;
+    }
+    const [kind] = tasks[++this.step];
+    const plan = route(this.items,this.cell,kind);
+    if (!plan) {
+      this.blocked = 'Нет пути · ' + names[kind];
+      return;
+    }
+    this.path = plan.path;
+    this.targetAngle = plan.angle;
+    if (!this.path.length) this.angle = plan.angle;
+  }
+
+  tick(seconds: number) {
+    if (this.blocked) return;
+    this.elapsed += seconds;
+    if (this.path.length) {
+      if (this.elapsed >= .6) {
+        this.elapsed -= .6;
+        this.cell = this.path.shift()!;
+        if (!this.path.length) this.angle = this.targetAngle;
+      }
+    } else if (this.elapsed >= (this.step < 0 ? 1.2 : tasks[this.step][2])) this.advance();
+  }
+
+  get frame() {
+    const next = this.path[0];
+    const task = tasks[this.step];
+    if (next) {
+      const dx = next.x-this.cell.x, dy = next.y-this.cell.y;
+      const t = this.elapsed/.6;
+      return {x:this.cell.x+dx*t, y:this.cell.y+dy*t,
+        sprite:'walk'+Math.floor(t*8)+'_'+facing(dx,dy), label:'В пути · '+names[task[0]]};
+    }
+    const label = this.blocked || task?.[1] || 'Ждёт заказ';
+    let pose = 'idle';
+    if (task && !this.blocked && this.elapsed>.14 && this.elapsed<task[2]-.14) {
+      pose = task[0] === 'bar' ? 'serve' : ['cook','reach8','reach9','reach8'][Math.floor(this.elapsed*6)%4];
+    }
+    return {...this.cell, sprite:pose+'_'+this.angle, label};
+  }
+}

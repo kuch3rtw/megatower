@@ -4,7 +4,7 @@ export const names = {
 };
 type Cell = [number, number];
 export type Item = { kind: keyof typeof names; x: number; y: number; angle: number };
-type Spec = { anchorGroundCenter: Cell; footprint: Cell; workCell: Cell; workCells?: Cell[]; guestCells?: Cell[] };
+type Spec = { npcFacing: Cell; anchorGroundCenter: Cell; footprint: Cell; workCell: Cell; workCells?: Cell[]; guestCells?: Cell[] };
 const files = import.meta.glob<Spec>([
   '../../../art/komachi-cold/komachi_*.json',
   '../../../art/komachi-line/vending/vending_*.json',

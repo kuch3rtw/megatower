@@ -1,0 +1,25 @@
+{
+  "spriteSize": [
+    352,
+    464
+  ],
+  "anchorGroundCenter": [
+    176,
+    404
+  ],
+  "footprint": [
+    1,
+    1
+  ],
+  "tilePx": [
+    256,
+    128
+  ],
+  "rotationDegreesCCW": 0,
+  "state": "idle",
+  "facing": [
+    0,
+    1
+  ],
+  "height": 2.2784
+}

@@ -1,6 +1,6 @@
 * { box-sizing: border-box }
 body {
-  margin: 0; height: 100dvh; display: grid; grid-template-rows: auto 1fr auto;
+  margin: 0; height: 100dvh; display: grid; grid-template-rows: auto auto 1fr auto;
   background: radial-gradient(ellipse at 50% 46%, #313a44, #151b23 65%, #10141a);
   font: 600 14px system-ui, sans-serif; color: #f3eee6; overflow: hidden;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
@@ -30,7 +30,7 @@ button:hover, a:hover { color: white }
   header, footer { padding-block: 4px }
   .name { display: none }
 }
-footer { grid-area: 3 / 1 }
+footer { grid-area: 4 / 1 }
 footer[hidden] { display: flex; visibility: hidden }
 .info { display: grid; grid-template-rows: 18px 16px; gap: 4px }
 #hint { color: #b6dff0; font-size: 12px }
@@ -40,4 +40,21 @@ footer[hidden] { display: flex; visibility: hidden }
 #rotate { color: #ffd3a1 }
 @media (max-width: 720px) and (min-height: 501px) {
   .info { width: 100%; text-align: center }
+}
+#shift { display:flex; align-items:center; justify-self:center; padding: 3px 4px 3px 14px; border-radius:14px; border:1px solid #ffffff24; background:#11161ddd }
+#shift strong { color:#73ebca; letter-spacing:0 }
+#action { min-width:155px; font-size:12px }
+#action.warn { color:#ff9a94 }
+#shift button { color:#ffd3a1; padding:0 10px; height:36px }
+#speed { background:#48362c; min-width:42px }
+@media (max-width:380px) {
+  #shift { padding-left:8px }
+  #action { min-width:0; max-width:122px }
+  #shift button { font-size:12px; padding:0 7px }
+}
+@media (max-height:500px) and (min-width:650px) {
+  #shift { grid-area:1/1; z-index:1 }
+  header { grid-area:1/1; height:46px }
+  body { grid-template-rows:auto 0 1fr auto }
+  main { grid-area:3/1 }
 }

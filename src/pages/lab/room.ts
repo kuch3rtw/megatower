@@ -2,6 +2,8 @@ import { cells, conflict, keyOf, order, points, size, specs, type Item } from '.
 import manifest from '../../../art/komachi-room/manifest.json';
 import lantern from './lantern.png';
 import stool from './stool.png';
+import ren from '../../../art/komachi-chef/idle_0.json';
+import type { Chef } from './chef';
 
 const tiles = import.meta.glob<string>([
   '../../../art/komachi-room/floor/*[0-3].png',
@@ -29,6 +31,12 @@ for (const [path, url] of Object.entries(tiles)) {
 // Extra Blender renders are centered at z = 0.45 and 2.45 respectively.
 register('stool', stool, [96, 112 + .45 * 156.76734]);
 register('lantern', lantern, [96, 112 + 2.45 * 156.76734]);
+const poses = import.meta.glob<string>([
+  '../../../art/komachi-chef/{idle,cook,serve}_[0-9]*.png', './ren/*.webp',
+], { eager:true, import:'default' });
+for (const [path,url] of Object.entries(poses)) {
+  register(path.split('/').pop()!.split('.')[0],url,ren.anchorGroundCenter);
+}
 export const ready = Promise.all([...assets.values()].map(({ image }) => image.decode()));
 
 const [width, height] = manifest.tilePx;
@@ -170,4 +178,41 @@ export function pick(items: Item[], selected: number, u: number, v: number) {
     if (pixel.getImageData(0,0,1,1).data[3] > 32) return i;
   }
   return -1;
+}
+
+// Mask just the moving sprite against furniture in front of Ren's feet.
+// The room underneath stays cached while the chef walks.
+const actor = document.createElement('canvas');
+[actor.width,actor.height] = ren.spriteSize;
+const pen = actor.getContext('2d')!;
+export function drawChef(ctx: CanvasRenderingContext2D, items: Item[], frame: Chef['frame']) {
+  const {image,anchor} = assets.get(frame.sprite)!;
+  const x = frame.x+.5, y = frame.y+.5;
+  const [u,v] = project(x,y);
+  const left = Math.round(u-anchor[0]), top = Math.round(v-anchor[1]);
+  pen.clearRect(0,0,actor.width,actor.height);
+  pen.fillStyle = '#21171155';
+  pen.beginPath();
+  pen.ellipse(anchor[0],anchor[1],68,31,0,0,Math.PI*2);
+  pen.fill();
+  pen.drawImage(image,0,0);
+  pen.save();
+  pen.globalCompositeOperation = 'destination-out';
+  for (const item of items) {
+    const [a,b] = center(item);
+    if (a+b <= x+y) continue;
+    const [i,j] = project(a,b);
+    const part = assets.get(keyOf(item))!;
+    pen.save();
+    // At the counter the bowl and hands reach over the near edge.
+    if (item.kind === 'bar' && frame.sprite.startsWith('serve')) {
+      pen.beginPath();
+      pen.rect(0,anchor[1]-141,actor.width,actor.height);
+      pen.clip();
+    }
+    pen.drawImage(part.image,Math.round(i-part.anchor[0])-left,Math.round(j-part.anchor[1])-top);
+    pen.restore();
+  }
+  pen.restore();
+  ctx.drawImage(actor,left,top);
 }

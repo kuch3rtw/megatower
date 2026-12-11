@@ -1,4 +1,5 @@
-import { draw, ready, pick, delta } from './room';
+import { Chef } from "./chef";
+import { draw, drawChef, ready, pick, delta } from './room';
 import { initial, names, size, rotate, conflict, points, type Item } from './layout';
 
 const canvas = document.querySelector('canvas')!;
@@ -10,6 +11,46 @@ const items = [...initial];
 let selected = -1;
 let original: Item | undefined;
 let loaded = false;
+let chef = new Chef(items);
+let paused = false, speed = 1;
+const background = document.createElement('canvas');
+background.width = canvas.width;
+background.height = canvas.height;
+const screen = canvas.getContext('2d')!;
+function paint() {
+  screen.clearRect(0,0,canvas.width,canvas.height);
+  screen.drawImage(background,0,0);
+  const editing = selected >= 0 || !layers.furniture;
+  button('pause').disabled = editing;
+  button('speed').disabled = editing;
+  const action = button('action');
+  action.classList.toggle('warn',!!chef.blocked && !editing);
+  const frame = chef.frame;
+  const label = editing ? 'Смена на паузе' : frame.label;
+  if (action.textContent !== label) action.textContent = label;
+  if (!editing) drawChef(screen,items,frame);
+}
+button('pause').onclick = () => {
+  paused = !paused;
+  button('pause').textContent = paused ? 'Дальше' : 'Пауза';
+};
+button('speed').onclick = () => {
+  speed = speed === 1 ? 2 : speed === 2 ? .5 : 1;
+  button('speed').textContent = speed + '×';
+};
+let previous = 0;
+function animate(now: number) {
+  requestAnimationFrame(animate);
+  const dt = (now-previous)/1000;
+  if (dt < 1/30) return;
+  previous = now;
+  if (paused || selected >= 0 || !layers.furniture || chef.blocked) return;
+  const before = chef.frame;
+  chef.tick(Math.min(dt,.1)*speed);
+  const after = chef.frame;
+  if (before.x !== after.x || before.y !== after.y || before.sprite !== after.sprite ||
+      before.label !== after.label) paint();
+}
 function render() {
   const item = items[selected];
   button('tools').hidden = !!item;
@@ -27,11 +68,13 @@ function render() {
     button('rotate').hidden = item.kind === 'stool';
     button('apply').disabled = !!error;
   }
-  draw(canvas.getContext('2d')!, layers, items, selected);
+  draw(background.getContext('2d')!, layers, items, selected);
+  paint();
 }
 function finish(save: boolean) {
   if (!original || (save && conflict(items,selected,items[selected]))) return;
   if (!save) items[selected] = original;
+  else if (items[selected] !== original) chef = new Chef(items,chef.cell);
   original = undefined;
   selected = -1;
   drag = undefined;
@@ -56,6 +99,7 @@ window.onkeydown = e => {
 ready.then(() => {
   render();
   loaded = true;
+  requestAnimationFrame(animate);
   status.remove();
   for (const id of ['walls', 'furniture', 'grid'] as const) {
     button(id).onclick = () => {
