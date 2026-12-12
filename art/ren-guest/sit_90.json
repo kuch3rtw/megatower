@@ -1,0 +1,22 @@
+{
+  "tilePx": [
+    256,
+    128
+  ],
+  "anchorGroundCenter": [
+    192,
+    396
+  ],
+  "spriteSize": [
+    384,
+    496
+  ],
+  "state": "sit",
+  "rotationDegreesCCW": 90,
+  "facing": [
+    1,
+    0
+  ],
+  "anchorReference": "chair ground center",
+  "seatHeight": 0.595
+}

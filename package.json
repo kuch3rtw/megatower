@@ -6,6 +6,7 @@
     "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "test:lab": "tsc -p tsconfig.lab.json && vitest run tests/pages/lab --reporter=dot",
     "test": "tsc -p tsconfig.test.json && vitest run"
   },
   "dependencies": {

@@ -98,7 +98,7 @@ export class Chef {
     if (next) {
       const dx = next.x-this.cell.x, dy = next.y-this.cell.y;
       const t = this.elapsed/.6;
-      return {x:this.cell.x+dx*t, y:this.cell.y+dy*t,
+      return {door:0, wash:0, boil:0, prep:0, x:this.cell.x+dx*t, y:this.cell.y+dy*t,
         sprite:'walk'+Math.floor(t*8)+'_'+facing(dx,dy), label:'В пути · '+names[task[0]]};
     }
     const label = this.blocked || task?.[1] || 'Ждёт заказ';
@@ -106,6 +106,15 @@ export class Chef {
     if (task && !this.blocked && this.elapsed>.14 && this.elapsed<task[2]-.14) {
       pose = task[0] === 'bar' ? 'serve' : ['cook','reach8','reach9','reach8'][Math.floor(this.elapsed*6)%4];
     }
-    return {...this.cell, sprite:pose+'_'+this.angle, label};
+    // Both ends of the pickup are closed. Pause and speed share the task clock.
+    const door = task?.[0] === 'komachi' && !this.blocked
+      ? Math.min(6, Math.floor(Math.min(this.elapsed, task[2] - this.elapsed) / .07))
+      : 0;
+    const wash = task?.[0] === 'sink' && !this.blocked ? this.elapsed / task[2] : 0;
+    const boil = task?.[0] === 'stove' && !this.blocked ? this.elapsed / task[2] : 0;
+    // Leave time to reach for the ingredients and show the finished bowl.
+    const prep = task?.[0] === 'prep' && !this.blocked
+      ? Math.min(7, Math.floor((this.elapsed + .12) / .30)) : 0;
+    return {...this.cell, door, wash, boil, prep, sprite:pose+'_'+this.angle, label};
   }
 }

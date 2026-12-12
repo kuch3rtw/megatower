@@ -1,6 +1,7 @@
+import { kitchenAnchors } from './kitchen';
 import { Chef } from "./chef";
 import { canvasOffset, centered, constrain, dimensions, project } from './camera';
-import { draw, drawChef, ready, pick, delta } from './room';
+import { draw, drawChef, drawWater, drawStove, drawAssembly, prepareAssembly, prepareStove, prepareDoor, ready, pick, delta } from './room';
 import { stages, initial, names, size, rotate, conflict, points, type Item } from './layout';
 
 const canvas = document.querySelector('canvas')!;
@@ -14,6 +15,10 @@ const status = document.querySelector('output')!;
 const button = (id: string) => document.getElementById(id) as HTMLButtonElement;
 const layers = { walls: true, furniture: true, grid: false };
 const items = [...initial];
+const sink = items.findIndex(item => item.kind === 'sink');
+const stove = items.findIndex(item => item.kind === 'stove');
+const prep = items.findIndex(item => item.kind === 'prep');
+const fridgeIndex = items.findIndex(item => item.kind === 'komachi');
 let selected = -1;
 let original: Item | undefined;
 let loaded = false;
@@ -24,19 +29,58 @@ background.width = canvas.width;
 background.height = canvas.height;
 const screen = canvas.getContext('2d')!;
 let previousActor: ReturnType<typeof drawChef> | undefined;
+let previousEffect: ReturnType<typeof drawWater>;
+let paintedDoor = 0;
 function paint(full = false) {
+  const editing = selected >= 0 || !layers.furniture;
+  const frame = chef.frame;
+  const door = editing ? 0 : frame.door;
+  if (full || door !== paintedDoor) {
+    const ctx = background.getContext('2d')!;
+    const fridge = items[fridgeIndex];
+    if (!editing) {
+      prepareDoor(fridge);
+      if (full) {
+        prepareStove(items[stove]);
+        prepareAssembly(items[prep]);
+      }
+    }
+    const [u,v] = project(room, fridge.x + .5, fridge.y + .5);
+    // Include the extended door, contact shadow and overlapping furniture.
+    const left = Math.round(u) - 300, top = Math.round(v) - 540;
+    ctx.save();
+    if (!full) {
+      ctx.beginPath();
+      ctx.rect(left, top, 600, 700);
+      ctx.clip();
+    }
+    draw(ctx, layers, items, selected, room, door);
+    ctx.restore();
+    if (!full) {
+      screen.clearRect(left, top, 600, 700);
+      screen.drawImage(background, left, top, 600, 700, left, top, 600, 700);
+    }
+    paintedDoor = door;
+  }
   // Restore the old sprite bounds before drawing the next frame.
   if (full || previousActor) {
     const [left,top,w,h] = full ? [0,0,canvas.width,canvas.height] : previousActor!;
     screen.clearRect(left,top,w,h);
     screen.drawImage(background,left,top,w,h,left,top,w,h);
   }
-  const editing = selected >= 0 || !layers.furniture;
+  if (!full && previousEffect) {
+    const [left,top,w,h] = previousEffect;
+    screen.clearRect(left,top,w,h);
+    screen.drawImage(background,left,top,w,h,left,top,w,h);
+  }
+  previousEffect = undefined;
+  if (!editing && frame.wash) previousEffect = drawWater(screen, items, sink, frame.wash, room);
+  if (!editing && frame.boil) previousEffect = drawStove(screen, items, stove, frame.boil, room);
+  if (!editing && frame.prep) previousEffect = drawAssembly(screen, items, prep, frame.prep, room);
   button('pause').disabled = editing;
   button('speed').disabled = editing;
   const action = button('action');
   action.classList.toggle('warn',!!chef.blocked && !editing);
-  const frame = chef.frame;
   const label = editing ? 'Смена на паузе' : frame.label;
   if (action.textContent !== label) action.textContent = label;
   previousActor = editing ? undefined : drawChef(screen,items,frame,room);
@@ -60,7 +104,7 @@ function animate(now: number) {
   chef.tick(Math.min(dt,.1)*speed);
   const after = chef.frame;
   if (before.x !== after.x || before.y !== after.y || before.sprite !== after.sprite ||
-      before.label !== after.label) paint();
+      before.prep !== after.prep || before.boil !== after.boil || before.wash !== after.wash || before.door !== after.door || before.label !== after.label) paint();
 }
 function render() {
   const item = items[selected];
@@ -78,11 +122,14 @@ function render() {
       (blocked ? '× Проверьте места и поворот стульев' : 'Г — места для гостей') :
       blocked ? '× Подход перекрыт' : item.kind === 'stool' || item.kind === 'chair' ?
       'Перетащите на свободную клетку' : 'Р — рабочая точка' + (item.kind === 'bar' ? ' · Г — гость' : ''));
+    if (layers.grid && !error && !blocked) {
+      const labels = kitchenAnchors(item).map(anchor => anchor.label);
+      if (labels.length) hint.textContent = 'Р — повар · ◎ ' + labels.join(' · ');
+    }
     hint.classList.toggle('warn', !!error || blocked);
     button('rotate').hidden = item.kind === 'stool';
     button('apply').disabled = !!error;
   }
-  draw(background.getContext('2d')!, layers, items, selected, room);
   paint(true);
 }
 function finish(save: boolean) {

@@ -3,13 +3,14 @@ import manifest from '../../../art/komachi-room/manifest.json';
 
 const [width, height] = manifest.tilePx;
 const originY = 527;
+export const heightUnit = 156.76734;
 
 export function dimensions({columns,rows}: Room) {
   return {width:192+(columns+rows)*width/2, height:originY+(columns+rows)*height/2+96};
 }
 
-export function project(room: Room, x: number, y: number): [number, number] {
-  return [96 + room.rows*width/2 + (x-y)*width/2, originY + (x+y)*height/2];
+export function project(room: Room, x: number, y: number, z = 0): [number, number] {
+  return [96 + room.rows*width/2 + (x-y)*width/2, originY + (x+y)*height/2 - z*heightUnit];
 }
 
 // Pan is relative to the original kitchen, independent of the current canvas bounds.
