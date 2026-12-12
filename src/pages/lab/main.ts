@@ -1,9 +1,10 @@
 import { kitchenAnchors } from './kitchen';
-import { Guest, guestPlace } from './guest';
+import { Visit } from './guest';
 import { Chef } from "./chef";
 import { canvasOffset, centered, constrain, dimensions, project } from './camera';
-import { draw, drawChef, drawWater, drawStove, drawAssembly, prepareAssembly, prepareStove, prepareDoor, ready, pick, delta } from './room';
-import { stages, initial, names, size, rotate, conflict, points, type Item } from './layout';
+import { draw, drawActor, positionOutside, drawWater, drawStove, drawAssembly, prepareAssembly, prepareStove, prepareDoor, ready, pick, delta } from './room';
+import entry from '../../../art/komachi-room/entrance/entry.json';
+import { stages, entrance, initial, names, size, rotate, conflict, points, type Item } from './layout';
 
 const canvas = document.querySelector('canvas')!;
 let level = 0;
@@ -12,6 +13,18 @@ const base = dimensions(room);
 canvas.width = base.width;
 canvas.height = base.height;
 const stage = document.querySelector('main')!;
+const doorway = document.querySelector<HTMLButtonElement>('#entrance')!;
+const [tileWidth, tileHeight] = entry.tilePx;
+doorway.style.width = entry.spriteSize[0] + 'px';
+doorway.style.height = entry.spriteSize[1] + 'px';
+doorway.style.setProperty('--slide', 'translate(' + entry.travel * tileWidth/2 + 'px,' + entry.travel * tileHeight/2 + 'px)');
+function toggleEntrance() {
+  const open = doorway.getAttribute('aria-expanded') !== 'true';
+  doorway.setAttribute('aria-expanded', String(open));
+  doorway.title = open ? 'Закрыть дверь' : 'Открыть дверь';
+}
+doorway.title = 'Открыть дверь';
+doorway.onclick = toggleEntrance;
 const status = document.querySelector('output')!;
 const button = (id: string) => document.getElementById(id) as HTMLButtonElement;
 const layers = { walls: true, furniture: true, grid: false };
@@ -24,21 +37,43 @@ let selected = -1;
 let original: Item | undefined;
 let loaded = false;
 let chef = new Chef(items);
-let guest = new Guest();
-let paintedGuest = guest.state;
+const visit = new Visit(items,room);
+const slider = doorway.querySelector<HTMLElement>('.slider')!;
+const outside = new Image();
+outside.id = 'outside';
+outside.alt = '';
+outside.hidden = true;
+stage.append(outside);
+function syncEntrance() {
+  const person = layers.furniture && selected < 0 && (visit.frame ?? visit.seated);
+  outside.hidden = !person || person.y <= room.rows;
+  if (person && 'sprite' in person && !outside.hidden) positionOutside(outside,person,room,canvas.style.transform);
+  // Cut away the foreground where it would hide a diner in the small room.
+  const behind = person && person.y < room.rows - .5 && Math.abs(person.x-person.y+room.rows-entrance(room).x-1) < 1.65;
+  doorway.classList.toggle('cutaway',!!behind);
+  if (!visit.active && !doorway.disabled) return;
+  doorway.disabled = visit.active;
+  const shift = visit.door * entry.travel / 2;
+  slider.style.transform = visit.active ? 'translate('+shift*tileWidth+'px,'+shift*tileHeight+'px)' : '';
+  doorway.setAttribute('aria-expanded', String(shift > 0));
+  doorway.title = visit.active ? 'Автоматический вход' : 'Открыть дверь';
+}
+let previousWalker: ReturnType<typeof drawActor> | undefined;
+let paintedGuest = visit.state;
 let paused = false, speed = 1;
 const background = document.createElement('canvas');
 background.width = canvas.width;
 background.height = canvas.height;
 const screen = canvas.getContext('2d')!;
-let previousActor: ReturnType<typeof drawChef> | undefined;
+let previousActor: ReturnType<typeof drawActor> | undefined;
 let previousEffect: ReturnType<typeof drawWater>;
 let paintedDoor = 0;
 function paint(full = false) {
   const editing = selected >= 0 || !layers.furniture;
+  syncEntrance();
   const frame = chef.frame;
   const door = editing ? 0 : frame.door;
-  const guestChanged = paintedGuest !== guest.state;
+  const guestChanged = paintedGuest !== visit.state;
   if (full || door !== paintedDoor || guestChanged) {
     const ctx = background.getContext('2d')!;
     const fridge = items[fridgeIndex];
@@ -49,7 +84,7 @@ function paint(full = false) {
         prepareAssembly(items[prep]);
       }
     }
-    const place = guestChanged && guestPlace(items, room);
+    const place = guestChanged && visit.seated;
     const [u,v] = place ? project(room, place.x, place.y) : project(room, fridge.x + .5, fridge.y + .5);
     if (guestChanged && door !== paintedDoor) full = true;
     // Include the extended door, contact shadow and overlapping furniture.
@@ -60,14 +95,14 @@ function paint(full = false) {
       ctx.rect(left, top, 600, 700);
       ctx.clip();
     }
-    draw(ctx, layers, items, selected, room, door, guest.state);
+    draw(ctx, layers, items, selected, room, door, visit.state, editing ? undefined : visit.seated);
     ctx.restore();
     if (!full) {
       screen.clearRect(left, top, 600, 700);
       screen.drawImage(background, left, top, 600, 700, left, top, 600, 700);
     }
     paintedDoor = door;
-    paintedGuest = guest.state;
+    paintedGuest = visit.state;
   }
   // Restore the old sprite bounds before drawing the next frame.
   if (full || previousActor) {
@@ -75,8 +110,9 @@ function paint(full = false) {
     screen.clearRect(left,top,w,h);
     screen.drawImage(background,left,top,w,h,left,top,w,h);
   }
-  if (!full && previousEffect) {
-    const [left,top,w,h] = previousEffect;
+  for (const rect of [previousEffect,previousWalker]) {
+    if (full || !rect) continue;
+    const [left,top,w,h] = rect;
     screen.clearRect(left,top,w,h);
     screen.drawImage(background,left,top,w,h,left,top,w,h);
   }
@@ -90,7 +126,9 @@ function paint(full = false) {
   action.classList.toggle('warn',!!chef.blocked && !editing);
   const label = editing ? 'Смена на паузе' : frame.label;
   if (action.textContent !== label) action.textContent = label;
-  previousActor = editing ? undefined : drawChef(screen,items,frame,room);
+  previousActor = editing ? undefined : drawActor(screen,items,frame,room);
+  const walker = !editing && visit.frame;
+  previousWalker = walker && outside.hidden ? drawActor(screen,items,walker,room) : undefined;
 }
 button('pause').onclick = () => {
   paused = !paused;
@@ -106,19 +144,21 @@ function animate(now: number) {
   const dt = (now-previous)/1000;
   if (dt < 1/30) return;
   previous = now;
-  if (paused || selected >= 0 || !layers.furniture || chef.blocked) return;
+  if (paused || selected >= 0 || !layers.furniture) return;
   const before = chef.frame;
   const servings = chef.servings;
   const seconds = Math.min(dt,.1)*speed;
-  chef.tick(seconds);
-  guest.tick(seconds);
-  if (chef.servings !== servings && guestPlace(items, room)) guest.serve();
+  const walking = visit.active;
+  visit.tick(seconds);
+  chef.tick(seconds, visit.hasOrder);
+  if (chef.servings !== servings) visit.serve();
   const after = chef.frame;
-  if (guest.state !== paintedGuest || before.x !== after.x || before.y !== after.y || before.sprite !== after.sprite ||
-      before.serving !== after.serving || before.prep !== after.prep || before.boil !== after.boil || before.wash !== after.wash || before.door !== after.door || before.label !== after.label) paint();
+  if (walking || visit.active || visit.state !== paintedGuest || before.x !== after.x || before.y !== after.y || before.sprite !== after.sprite ||
+      before.serving !== after.serving || before.prep !== after.prep || before.boil !== after.boil || before.wash !== after.wash || before.door !== after.door || before.label !== after.label) paint(walking !== visit.active);
 }
 function render() {
   const item = items[selected];
+  doorway.hidden = !layers.walls || !!item;
   perimeter.hidden = !!item || !stages[level+1];
   button('tools').hidden = !!item;
   button('editor').hidden = !item;
@@ -148,7 +188,7 @@ function finish(save: boolean) {
   if (!save) items[selected] = original;
   else if (items[selected] !== original) {
     chef = new Chef(items,chef.cell,room);
-    if (!guestPlace(items, room)) guest = new Guest();
+    visit.replan(items,room);
   }
   original = undefined;
   selected = -1;
@@ -205,6 +245,11 @@ const tapes = perimeter.querySelectorAll<HTMLElement>('.tape');
 const locks = perimeter.querySelectorAll<HTMLButtonElement>('.lock');
 
 function placePerimeter(left: number, top: number, scale: number) {
+  const {x} = entrance(room);
+  const [u,v] = project(room, x + entry.span / 2, room.rows);
+  const dx = left + (u - entry.wallAnchor[0]) * scale;
+  const dy = top + (v - entry.wallAnchor[1]) * scale;
+  doorway.style.transform = `translate(${dx}px,${dy}px) scale(${scale})`;
   const next = stages[level+1];
   if (!next) return;
   const {columns,rows} = room;
@@ -214,9 +259,15 @@ function placePerimeter(left: number, top: number, scale: number) {
     const length = (endU-u)*scale;
     const rise = (endV-v)*scale;
     const startX = left+u*scale, startY = top+(v-66)*scale;
+    if (i === 0) {
+      const start = x / columns * 100;
+      const end = (x + entry.span) / columns * 100;
+      tape.style.maskImage = `linear-gradient(to right, black ${start}%, transparent ${start}%, transparent ${end}%, black ${end}%)`;
+    }
     tape.style.width = length+'px';
     tape.style.transform = `translate(${startX}px,${startY}px) skewY(${Math.atan2(rise,length)}rad)`;
-    locks[i].style.transform = `translate(${startX+length/2}px,${startY+rise/2}px) translate(-50%,-50%)`;
+    const lockPosition = i === 0 ? Math.min(.5, (x - 1.5) / columns) : .5;
+    locks[i].style.transform = `translate(${startX+length*lockPosition}px,${startY+rise*lockPosition}px) translate(-50%,-50%)`;
     locks[i].title = 'Расширить до '+next.columns+'×'+next.rows;
     locks[i].setAttribute('aria-label',locks[i].title);
   });
@@ -230,6 +281,7 @@ function view(scale: number, dx = 0, dy = 0) {
   const left = w/2+x+offset.left, top = h/2+y+offset.top;
   canvas.style.transform = `translate(${left}px,${top}px) scale(${fit})`;
   placePerimeter(left,top,fit);
+  if (!outside.hidden) syncEntrance();
   button('reset').textContent = Math.round(zoom * 100) + '%';
   button('reset').title = Math.abs(zoom-fitZoom())<.001 ? 'Вернуть 100%' : 'Показать всю комнату';
 }
@@ -249,6 +301,7 @@ button('expand').onclick = () => {
   canvas.width = background.width = bounds.width;
   canvas.height = background.height = bounds.height;
   chef.expand(room);
+  visit.replan(items,room);
   const next = stages[level+1];
   button('size').textContent = room.columns + ' × ' + room.rows;
   canvas.setAttribute('aria-label', 'Лапшичная KOMACHI, ' + room.columns + ' на ' + room.rows + ' клеток');
@@ -268,7 +321,7 @@ stage.onwheel = e => {
 const pointers = new Map<number, PointerEvent>();
 let drag: {start: PointerEvent; item: Item; scale: number} | undefined;
 stage.onpointerdown = e => {
-  if (!loaded || e.button !== 0 || (e.target instanceof Element && e.target.closest(".lock"))) return;
+  if (!loaded || e.button !== 0 || (e.target instanceof Element && e.target.closest(".lock, #entrance"))) return;
   stage.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, e);
   if (pointers.size > 1) {

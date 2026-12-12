@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { Visit } from '../../../src/pages/lab/guest';
 import { Chef, route } from '../../../src/pages/lab/chef';
 import { stages, initial, cells, conflict, points, rotate, type Item } from '../../../src/pages/lab/layout';
 
@@ -166,4 +167,28 @@ test('Ren carries one bowl from prep, serves it and clears the counter', () => {
   expect(served).toBe(true);
   expect(chef.frame.serving).toBe(0);
   expect(chef.servings).toBe(1);
+});
+
+test('Ren waits at the counter after service until the next guest sits down', () => {
+  const chef = new Chef(initial);
+  const visit = new Visit(initial,stages[0]);
+  let idle = chef.frame;
+  let departures = 0;
+  for (let i=0; i<2700 && chef.servings<2; i++) {
+    const served = chef.servings;
+    visit.tick(1/30);
+    chef.tick(1/30,visit.hasOrder);
+    if (!visit.hasOrder) {
+      expect(chef.frame).toEqual(idle);
+      if (served === 1 && visit.active) departures++;
+    }
+    if (chef.servings !== served) {
+      expect(visit.hasOrder).toBe(true);
+      visit.serve();
+      idle = chef.frame;
+      expect(idle.label).toBe('Ждёт заказ');
+    }
+  }
+  expect(departures).toBeGreaterThan(0);
+  expect(chef.servings).toBe(2);
 });

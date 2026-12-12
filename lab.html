@@ -15,15 +15,20 @@
     <button id="speed" title="Скорость смены">1×</button>
   </section>
   <main>
-    <canvas aria-label="Лапшичная KOMACHI, 7 на 6 клеток"></canvas>
+    <canvas aria-label="Лапшичная KOMACHI, 8 на 7 клеток"></canvas>
     <div id="perimeter" hidden>
       <div class="tape"></div><div class="tape"></div>
       <button class="lock" type="button"></button><button class="lock" type="button"></button>
     </div>
+    <button id="entrance" type="button" aria-label="Вход в Komachi" aria-expanded="false" hidden>
+      <img alt="" draggable="false" src="/art/komachi-room/entrance/fixed.png">
+      <img alt="" draggable="false" src="/art/komachi-room/entrance/slider.png" class="slider">
+      <img alt="" draggable="false" src="/art/komachi-room/entrance/portal.png">
+    </button>
     <output>Собираем комнату…</output>
   </main>
   <footer id="tools">
-    <div class="name"><span id="size">7 × 6</span><button id="expand" disabled>Расширить до 9×9</button></div>
+    <div class="name"><span id="size">8 × 7</span><button id="expand" disabled>Расширить до 9×9</button></div>
     <div class="group">
       <button id="walls" aria-pressed="true">Стены</button>
       <button id="furniture" aria-pressed="true">Мебель</button>

@@ -101,3 +101,28 @@ footer[hidden] { display: flex; visibility: hidden }
 .lock:hover::before, .lock:focus-visible::before { translate:-15% -3px }
 #expand { min-width: 13em }
 @media (prefers-reduced-motion: reduce) { .tape::before { animation:none } }
+
+/* VIS-001 portal at the near edge. Limit hits to the projected frame. */
+#entrance {
+  position:absolute; left:0; top:0; transform-origin:0 0;
+  background:transparent; padding:0; border-radius:0;
+  clip-path:polygon(5% 0, 94% 21%, 94% 100%, 5% 78%);
+}
+#entrance img { position:absolute; inset:0; pointer-events:none }
+#entrance .slider { transition:transform .48s cubic-bezier(.42,0,.2,1) }
+#entrance[aria-expanded=true] .slider { transform:var(--slide) }
+#entrance:focus-visible { filter:brightness(1.35) }
+@media (prefers-reduced-motion: reduce) { #entrance .slider { transition:none } }
+#entrance:disabled .slider { transition:none }
+#outside { position:absolute; left:0; top:0; transform-origin:0 0; pointer-events:none }
+@property --glass {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
+#entrance {
+  transition:--glass .38s;
+  mask-image:linear-gradient(153.435deg, rgb(0 0 0 / var(--glass, 1)) 56%, black 79%);
+}
+#entrance.cutaway { --glass:.08 }
+#entrance.cutaway:enabled:is(:hover,:focus-visible,[aria-expanded=true]) { --glass:1 }

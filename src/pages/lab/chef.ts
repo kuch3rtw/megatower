@@ -1,9 +1,6 @@
-import { stages, type Room, inside, cells, keyOf, names, points, specs, type Item } from './layout';
+import { stages, type Room, cells, keyOf, names, points, specs, type Item } from './layout';
 
-type Cell = { x: number; y: number };
-const directions = [[0,1],[1,0],[0,-1],[-1,0]];
-const facing = (dx: number, dy: number) => directions.findIndex(([x,y]) => dx === x && dy === y)*90;
-
+import { findPath, facing, type Cell } from './path';
 
 const tasks = [
   ['komachi', 'Берёт продукты', 1.5],
@@ -14,24 +11,10 @@ const tasks = [
 ] as const;
 
 export function route(items: Item[], from: Cell, kind: Item['kind'], room: Room = stages[0]) {
-  const id = (p: Cell) => p.y*room.columns+p.x;
-  const occupied = new Set(items.flatMap(item => cells(item).map(([x,y]) => id({x,y}))));
   const targets = items.flatMap((item,i) => item.kind !== kind ? [] :
     points(items,i,item,room).filter(p => !p.guest && !p.blocked)
       .map(p => ({...p, angle:facing(...specs[keyOf(item)].npcFacing)})));
-  const queue = [{cell:from, path:[] as Cell[]}];
-  const visited = new Set([id(from)]);
-  for (const {cell,path} of queue) {
-    const target = targets.find(p => id(p) === id(cell));
-    if (target) return {path, angle:target.angle};
-    for (const [dx,dy] of directions) {
-      const next = {x:cell.x+dx,y:cell.y+dy};
-      if (!inside(next.x,next.y,room) ||
-          occupied.has(id(next)) || visited.has(id(next))) continue;
-      visited.add(id(next));
-      queue.push({cell:next,path:[...path,next]});
-    }
-  }
+  return findPath(items,from,targets,room);
 }
 
 export class Chef {
@@ -80,8 +63,8 @@ export class Chef {
     if (!this.path.length) this.angle = plan.angle;
   }
 
-  tick(seconds: number) {
-    if (this.blocked) return;
+  tick(seconds: number, hasOrder = true) {
+    if (this.blocked || (this.step < 0 && !hasOrder)) return;
     this.elapsed += seconds;
     if (this.path.length) {
       if (this.elapsed >= .6) {
@@ -89,7 +72,9 @@ export class Chef {
         this.cell = this.path.shift()!;
         if (!this.path.length) this.angle = this.targetAngle;
       }
-    } else if (this.elapsed >= (this.step < 0 ? 1.2 : tasks[this.step][2])) this.advance();
+    } else if (this.elapsed >= (this.step < 0 ? 1.2 : tasks[this.step][2])) {
+      this.advance();
+    }
   }
 
   get frame() {

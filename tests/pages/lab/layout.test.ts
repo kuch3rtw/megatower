@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { stages, initial, cells, conflict, rotate, points, size, specs, keyOf } from '../../../src/pages/lab/layout';
+import { stages, entrance, initial, cells, conflict, rotate, points, size, specs, keyOf } from '../../../src/pages/lab/layout';
 
 test('Blender layout fits and all approaches are available, including seated guests', () => {
   initial.forEach((item,i) => {
@@ -73,4 +73,21 @@ test('each expansion only furnishes new cells and leaves the existing footprint 
       expect(points(items,index,item,room).every(p => !p.blocked)).toBe(true);
     });
   }
+});
+
+test('the entrance follows the lower-left edge and keeps its approach clear', () => {
+  for (const [i,room] of stages.entries()) {
+    const items = stages.slice(0,i+1).flatMap(stage => stage.additions);
+    const door = entrance(room);
+    expect(door).toEqual({ x:i ? 4 : 5, y:room.rows-1 });
+    expect(items.flatMap(cells)).not.toContainEqual([door.x,door.y]);
+    expect(conflict([],0,{kind:'table', x:4,y:room.rows-2,angle:0},room)).toBe('Здесь вход');
+    expect(conflict([],0,{kind:'stool', x:5,y:room.rows-2,angle:0},room)).toBe('');
+  }
+});
+
+test('the 8 × 7 room has a clear aisle and a vending machine against the kitchen wall', () => {
+  expect(stages[0]).toMatchObject({columns:8,rows:7});
+  expect(initial.find(item => item.kind === 'vending')).toMatchObject({x:7,y:0});
+  expect(initial.flatMap(cells).every(([,y]) => y < 6)).toBe(true);
 });

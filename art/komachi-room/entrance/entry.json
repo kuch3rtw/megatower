@@ -1,0 +1,17 @@
+{
+  "tilePx": [
+    256,
+    128
+  ],
+  "spriteSize": [
+    352,
+    640
+  ],
+  "wallAnchor": [
+    176,
+    544
+  ],
+  "span": 2,
+  "travel": 0.92,
+  "height": 2.95
+}

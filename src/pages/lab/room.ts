@@ -4,7 +4,9 @@ import { type Room, cells, conflict, keyOf, order, points, size, specs, type Ite
 import manifest from '../../../art/komachi-room/manifest.json';
 import lantern from './lantern.png';
 import stool from './stool.png';
-import { guestPlace, type GuestState } from './guest';
+import type { Visit, GuestPlace, GuestState } from './guest';
+import eatingBack from '../../../art/ren-guest/eat_270.png';
+import seatedBack from '../../../art/ren-guest/sit_270.png';
 import eatingGuest from '../../../art/ren-guest/eat_90.png';
 import eatPose from '../../../art/ren-guest/eat_90.json';
 import emptyMeal from '../../../art/komachi-chef/empty-meal.png';
@@ -42,6 +44,12 @@ for (const [path, url] of Object.entries(tiles)) {
 register('eating', eatingGuest, eatPose.anchorGroundCenter);
 register('emptyMeal', emptyMeal, [56,76]);
 register('meal', meal, [56,76]);
+register('eating270', eatingBack, eatPose.anchorGroundCenter);
+register('guest270', seatedBack, guest.anchorGroundCenter);
+const arrival = import.meta.glob<string>('../../../art/ren-guest/arrival/*.webp', { eager:true, import:'default' });
+for (const [path,url] of Object.entries(arrival)) {
+  register(path.split('/').pop()!.split('.')[0],url,guest.anchorGroundCenter);
+}
 register('guest', seatedGuest, guest.anchorGroundCenter);
 register('stool', stool, [96, 112 + .45 * heightUnit]);
 register('lantern', lantern, [96, 112 + 2.45 * heightUnit]);
@@ -70,7 +78,26 @@ function furnitureKey(item: Item, door: number) {
 export const ready = Promise.all([...assets.values()].map(({ image }) => image.decode()));
 
 const [width, height] = manifest.tilePx;
-export function draw(ctx: CanvasRenderingContext2D, layers: { walls: boolean; furniture: boolean; grid: boolean }, items: Item[], selected: number, room: Room, door = 0, dining: GuestState = 'waiting') {
+// The curved backrest of chair_270 sits between the camera and the diner.
+function drawBackrest(ctx: CanvasRenderingContext2D, room: Room, x: number, y: number) {
+  const {image,anchor} = assets.get('chair_270')!;
+  const [u,v] = project(room,x,y);
+  ctx.save();
+  ctx.translate(Math.round(u-anchor[0]),Math.round(v-anchor[1]));
+  ctx.shadowColor = 'transparent';
+  ctx.beginPath();
+  ctx.moveTo(121,115);
+  ctx.bezierCurveTo(174,115,214,97,214,68);
+  ctx.lineTo(241,58);
+  ctx.lineTo(254,138);
+  ctx.lineTo(147,196);
+  ctx.lineTo(121,181);
+  ctx.clip();
+  ctx.drawImage(image,0,0);
+  ctx.restore();
+}
+
+export function draw(ctx: CanvasRenderingContext2D, layers: { walls: boolean; furniture: boolean; grid: boolean }, items: Item[], selected: number, room: Room, door = 0, dining: GuestState = 'waiting', place?: GuestPlace) {
   const {columns,rows} = room;
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   function sprite(key: string, x: number, y: number) {
@@ -131,7 +158,6 @@ export function draw(ctx: CanvasRenderingContext2D, layers: { walls: boolean; fu
   }
   if (!layers.furniture) return;
   const active = items[selected];
-  const place = selected < 0 ? guestPlace(items, room) : undefined;
   const invalid = active && conflict(items,selected,active,room);
   const color = invalid ? '#ff5364' : '#50ffcf';
   ctx.save();
@@ -144,7 +170,8 @@ export function draw(ctx: CanvasRenderingContext2D, layers: { walls: boolean; fu
     const [x,y] = center(item);
     if (place && item === place.seat) {
       sprite(keyOf(item), place.x, place.y);
-      sprite(dining === 'eating' ? 'eating' : 'guest', place.x, place.y);
+      sprite((dining === 'eating' ? 'eating' : 'guest') + (item.angle === 270 ? '270' : ''), place.x, place.y);
+      if (item.angle === 270) drawBackrest(ctx,room,place.x,place.y);
     } else {
       sprite(furnitureKey(item, door), x, y);
     }
@@ -157,7 +184,7 @@ export function draw(ctx: CanvasRenderingContext2D, layers: { walls: boolean; fu
       const bowl = assets.get(dining === 'finished' ? 'emptyMeal' : 'meal')!;
       ctx.drawImage(bowl.image, Math.round(u-bowl.anchor[0]), Math.round(v-bowl.anchor[1]));
       ctx.restore();
-      if (dining === 'eating') {
+      if (dining === 'eating' && place.seat.angle === 90) {
         // The forearms, chopsticks and lifted noodles extend over the table edge.
         const [a,b] = project(room,place.x,place.y);
         const { image, anchor } = assets.get('eating')!;
@@ -262,15 +289,27 @@ export function pick(items: Item[], selected: number, u: number, v: number, room
 // Mask just the moving sprite against furniture in front of Ren's feet.
 // The room underneath stays cached while the chef walks.
 const actor = document.createElement('canvas');
-[actor.width,actor.height] = ren.spriteSize;
+actor.width = Math.max(ren.spriteSize[0], guest.spriteSize[0]);
+actor.height = Math.max(ren.spriteSize[1], guest.spriteSize[1]);
 const pen = actor.getContext('2d')!;
-export function drawChef(ctx: CanvasRenderingContext2D, items: Item[], frame: Chef['frame'], room: Room) {
+type ActorFrame = Chef['frame'] | NonNullable<Visit['frame']>;
+// Outside the threshold the guest is in front of the HTML portal.
+export function positionOutside(element: HTMLImageElement, frame: NonNullable<Visit['frame']>, room: Room, transform: string) {
   const {image,anchor} = assets.get(frame.sprite)!;
-  let x = frame.x+.5, y = frame.y+.5;
-  if (frame.door) {
+  const [u,v] = project(room,frame.x,frame.y);
+  if (element.src !== image.src) element.src = image.src;
+  element.style.transform = transform + ' translate('+(u-anchor[0])+'px,'+(v-anchor[1])+'px)';
+  element.style.opacity = String(frame.alpha);
+}
+
+export function drawActor(ctx: CanvasRenderingContext2D, items: Item[], frame: ActorFrame, room: Room) {
+  const chef = 'door' in frame ? frame : undefined;
+  const {image,anchor} = assets.get(frame.sprite)!;
+  let x = frame.x + (chef ? .5 : 0), y = frame.y + (chef ? .5 : 0);
+  if (chef?.door) {
     // Step aside from the hinge without changing the route or occupied cell.
     const [dx,dy] = specs[keyOf(items.find(item => item.kind === 'komachi')!)].npcFacing;
-    const t = frame.door / 6;
+    const t = chef.door / 6;
     x += (dy * .29 - dx * .19) * t;
     y -= (dx * .29 + dy * .19) * t;
   }
@@ -281,11 +320,11 @@ export function drawChef(ctx: CanvasRenderingContext2D, items: Item[], frame: Ch
   pen.beginPath();
   pen.ellipse(anchor[0],anchor[1],68,31,0,0,Math.PI*2);
   pen.fill();
-  if (frame.carry !== undefined) {
+  if (chef?.carry !== undefined) {
     // Keep the walk cycle below the apron and the two-handed pose above it.
     const seam = 310;
     pen.drawImage(image, 0,seam,image.width,image.height-seam, 0,seam,image.width,image.height-seam);
-    const upper = assets.get('serve_' + frame.carry)!.image;
+    const upper = assets.get('serve_' + chef.carry)!.image;
     pen.drawImage(upper, 0,0,upper.width,seam, 0,0,upper.width,seam);
   } else {
     pen.drawImage(image,0,0);
@@ -296,10 +335,10 @@ export function drawChef(ctx: CanvasRenderingContext2D, items: Item[], frame: Ch
     const [a,b] = center(item);
     if (a+b <= x+y) continue;
     const [i,j] = project(room,a,b);
-    const part = assets.get(furnitureKey(item, frame.door))!;
+    const part = assets.get(furnitureKey(item, chef?.door ?? 0))!;
     pen.save();
     // At the counter the bowl and hands reach over the near edge.
-    if (item.kind === 'bar' && (frame.carry !== undefined || frame.serving > 0 || frame.sprite.startsWith('serve'))) {
+    if (chef && item.kind === 'bar' && (chef.carry !== undefined || chef.serving > 0 || frame.sprite.startsWith('serve'))) {
       pen.beginPath();
       pen.rect(0,anchor[1]-141,actor.width,actor.height);
       pen.clip();
@@ -309,9 +348,13 @@ export function drawChef(ctx: CanvasRenderingContext2D, items: Item[], frame: Ch
   }
   pen.restore();
   const rear = frame.sprite.endsWith('_180') || frame.sprite.endsWith('_270');
-  if (rear && frame.serving >= .38) drawServing(ctx, items, frame, room);
+  if (chef && rear && chef.serving >= .38) drawServing(ctx, items, chef, room);
+  ctx.save();
+  if ('alpha' in frame) ctx.globalAlpha = frame.alpha;
   ctx.drawImage(actor,left,top);
-  if (!rear && frame.serving >= .38) drawServing(ctx, items, frame, room);
+  ctx.restore();
+  if ('backrest' in frame && frame.backrest) drawBackrest(ctx,room,x,y);
+  if (chef && !rear && chef.serving >= .38) drawServing(ctx, items, chef, room);
   return [left,top,actor.width,actor.height] as const;
 }
 

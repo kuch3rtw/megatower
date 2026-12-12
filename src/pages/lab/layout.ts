@@ -32,13 +32,13 @@ export const initial: Item[] = [
   {kind:'sink', x:3, y:0, angle:0}, {kind:'prep', x:5, y:0, angle:180},
   {kind:'bar', x:1, y:2, angle:0}, {kind:'bar', x:3, y:2, angle:0},
   ...[1,2,3,4].map(x => ({kind:'stool' as const, x, y:3, angle:0})),
-  {kind:'vending', x:6, y:4, angle:0},
+  {kind:'vending', x:7, y:0, angle:0},
   ...dining(2,4,0),
 ];
 // Additions occupy only newly released cells, even after a custom layout.
 export const stages = [
-  {columns:7, rows:6, additions:initial},
-  {columns:9, rows:9, additions:[...dining(2,7,180), ...dining(7,2,270)]},
+  {columns:8, rows:7, additions:initial},
+  {columns:9, rows:9, additions:[...dining(1,7,180), ...dining(6,7,0)]},
   {columns:12, rows:12, additions:[...dining(6,9,0), ...dining(9,6,90)]},
 ];
 export function keyOf(item: Item): string { return item.kind === 'stool' ? 'stool' : item.kind + '_' + item.angle; }
@@ -54,9 +54,16 @@ export function inside(x: number, y: number, {columns,rows}: Room) {
 function occupant(items: Item[], index: number, x: number, y: number) {
   return items.find((item,i) => i !== index && cells(item).some(([a,b]) => a === x && b === y));
 }
+// The sliding leaf occupies the first bay on the lower-left wall.
+export function entrance(room: Room) {
+  return { x: room.rows === stages[0].rows ? 5 : 4, y: room.rows - 1 };
+}
+
 export function conflict(items: Item[], index: number, item: Item, room: Room = stages[0]) {
   const area = cells(item);
   if (area.some(([x,y]) => !inside(x,y,room))) return 'За границей комнаты';
+  const door = entrance(room);
+  if (area.some(([x,y]) => x === door.x && y === door.y)) return 'Здесь вход';
   if (area.some(([x,y]) => occupant(items,index,x,y))) return 'Место занято';
   return '';
 }

@@ -1,22 +1,24 @@
-import { points, type Item, type Room } from './layout';
-import pose from '../../../art/ren-guest/eat_90.json';
+import { entrance, points, type Item, type Room } from './layout';
+import { findPath, facing } from "./path";
+import opposite from "../../../art/ren-guest/eat_270.json";
+import front from '../../../art/ren-guest/eat_90.json';
 
-// The preview guest has one authored chair/table pairing, facing +X.
-export function guestPlace(items: Item[], room: Room) {
+export function guestPlace(items: Item[], room: Room, angle = 90, row = 1) {
+  const pose = angle === 90 ? front : opposite;
   const table = items.find(item => item.kind === 'table');
   if (!table) return;
   const seat = items.find(item => item.kind === 'chair' && item.angle === pose.rotationDegreesCCW &&
-    item.x === table.x - 1 && item.y === table.y + 1);
+    item.x === table.x + (angle === 90 ? -1 : 2) && item.y === table.y + row);
   if (!seat || !points(items, items.indexOf(table), table, room)
     .some(p => p.x === seat.x && p.y === seat.y && !p.blocked)) return;
-  const x = seat.x + .59, y = seat.y + .5;
+  const x = seat.x + (angle === 90 ? .59 : .41), y = seat.y + .5;
   const [dx,dy,z] = pose.bowlOffset;
   return { table, seat, x, y, bowl: { x: x + dx, y: y + dy, z } };
 }
 
 export type GuestState = 'waiting' | 'served' | 'eating' | 'finished';
 
-// Visual time only. The chef can start the next order during this meal.
+// Visual time for one meal.
 export class Guest {
   private elapsed = Infinity;
 
@@ -32,5 +34,127 @@ export class Guest {
     if (this.elapsed >= 7) return 'waiting';
     if (this.elapsed >= 5.4) return 'finished';
     return this.elapsed % 1.8 < .65 ? 'served' : 'eating';
+  }
+}
+
+export type GuestPlace = NonNullable<ReturnType<typeof guestPlace>>;
+
+function planVisit(items: Item[], room: Room) {
+  const door = entrance(room);
+  // Only enter from the side of a chair, never through its backrest.
+  for (const [angle,row] of [[90,1],[270,1],[90,0],[270,0]]) {
+    const place = guestPlace(items,room,angle,row);
+    if (!place) continue;
+    const target = { x:place.seat.x, y:place.seat.y + (row ? 1 : -1), angle };
+    const route = findPath(items,door,[target],room,3);
+    if (route) return {place, path:[{x:door.x,y:room.rows},door,...route.path]};
+  }
+}
+
+const start = .95, stride = .78, lower = .65, gap = .8;
+const smooth = (t: number) => {
+  const x = Math.max(0,Math.min(1,t));
+  return x*x*(3-2*x);
+};
+
+export class Visit {
+  private time = 0;
+  private leaving = false;
+  private plan: ReturnType<typeof planVisit>;
+  private meal = new Guest();
+
+  constructor(items: Item[], room: Room) {
+    this.plan = planVisit(items,room);
+  }
+
+  replan(items: Item[], room: Room) {
+    const seated = this.seated;
+    this.plan = planVisit(items,room);
+    if (seated && seated.seat === this.plan?.place.seat && seated.table === this.plan.place.table) {
+      this.time = this.duration;
+      return;
+    }
+    this.time = 0;
+    this.leaving = false;
+    this.meal = new Guest();
+  }
+
+  private get duration() {
+    return start + (this.plan?.path.length ?? 0)*stride + lower;
+  }
+
+  get active() {
+    return !!this.plan && (this.leaving || this.time < this.duration);
+  }
+
+  get seated() {
+    return this.active ? undefined : this.plan?.place;
+  }
+
+  get state() {
+    return this.meal.state;
+  }
+
+  get hasOrder() {
+    return !!this.seated && this.state === 'waiting';
+  }
+
+  serve() {
+    if (this.hasOrder) this.meal.serve();
+  }
+
+  tick(seconds: number) {
+    if (!this.plan) return;
+    if (this.seated) {
+      const dining = this.state !== 'waiting';
+      this.meal.tick(seconds);
+      if (dining && this.meal.state === 'waiting') this.leaving = true;
+    } else if (this.leaving) {
+      this.time -= seconds;
+      if (this.time <= 0) {
+        this.leaving = false;
+        this.time = -gap;
+      }
+    } else {
+      this.time = Math.min(this.duration,this.time + seconds);
+    }
+  }
+
+  // The door and sit/stand poses follow the same timeline in both directions.
+  get door() {
+    if (!this.plan) return 0;
+    return smooth((this.time - .3)/.55) - smooth((this.time - start - stride)/.55);
+  }
+
+  get frame() {
+    if (!this.active || !this.plan || this.time < 0) return;
+    const {path,place} = this.plan;
+    const progress = Math.max(0,(this.time-start)/stride);
+    const i = Math.floor(progress);
+    const side = place.seat.angle === 90 ? 1 : -1;
+    const aisle = path[path.length-1];
+    // Stand at the front corner, then shift back onto the cushion.
+    const x = place.x + side*.26;
+    const y = place.y + (aisle.y-place.seat.y)*.17;
+    if (i >= path.length) {
+      const t = smooth((this.time-this.duration+lower)/lower);
+      const pose = 8 + Math.min(3,Math.floor(t*4));
+      return {
+        x:x+(place.x-x)*t, y:y+(place.y-y)*t,
+        sprite:'guest_'+pose+'_'+place.seat.angle, alpha:1, backrest:side < 0
+      };
+    }
+    const a = path[i], b = path[i+1];
+    const direction = this.leaving ? -1 : 1;
+    const angle = b ? facing((b.x-a.x)*direction,(b.y-a.y)*direction)
+      : facing(0,(place.seat.y-a.y)*direction);
+    const t = progress-i;
+    const step = Math.floor(t*8);
+    return {
+      x:a.x+.5 + ((b ? b.x+.5 : x)-a.x-.5)*t,
+      y:a.y+.5 + ((b ? b.y+.5 : y)-a.y-.5)*t,
+      sprite:'guest_'+(this.leaving ? 7-step : step)+'_'+angle,
+      alpha:smooth(this.time/.45), backrest:false
+    };
   }
 }
