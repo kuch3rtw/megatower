@@ -145,3 +145,25 @@ test('Ren slices greens and fills the bowl only at the prep table', () => {
   }
   expect(changes).toEqual([0,1,2,3,4,5,6,7,0]);
 });
+
+test('Ren carries one bowl from prep, serves it and clears the counter', () => {
+  const chef = new Chef(initial);
+  let carried = false, served = false;
+  for (let i = 0; i < 900 && !chef.servings; i++) {
+    chef.tick(1 / 30);
+    const frame = chef.frame;
+    if (frame.carry !== undefined) {
+      expect(frame.carry).toBe(270);
+      expect(frame.serving).toBe(0);
+      carried = true;
+    }
+    if (frame.serving > .7) {
+      expect(carried).toBe(true);
+      expect(chef.cell).toEqual({ x: 4, y: 1 });
+      served = true;
+    }
+  }
+  expect(served).toBe(true);
+  expect(chef.frame.serving).toBe(0);
+  expect(chef.servings).toBe(1);
+});

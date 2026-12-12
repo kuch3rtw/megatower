@@ -1,4 +1,5 @@
 import { kitchenAnchors } from './kitchen';
+import { Guest, guestPlace } from './guest';
 import { Chef } from "./chef";
 import { canvasOffset, centered, constrain, dimensions, project } from './camera';
 import { draw, drawChef, drawWater, drawStove, drawAssembly, prepareAssembly, prepareStove, prepareDoor, ready, pick, delta } from './room';
@@ -23,6 +24,8 @@ let selected = -1;
 let original: Item | undefined;
 let loaded = false;
 let chef = new Chef(items);
+let guest = new Guest();
+let paintedGuest = guest.state;
 let paused = false, speed = 1;
 const background = document.createElement('canvas');
 background.width = canvas.width;
@@ -35,7 +38,8 @@ function paint(full = false) {
   const editing = selected >= 0 || !layers.furniture;
   const frame = chef.frame;
   const door = editing ? 0 : frame.door;
-  if (full || door !== paintedDoor) {
+  const guestChanged = paintedGuest !== guest.state;
+  if (full || door !== paintedDoor || guestChanged) {
     const ctx = background.getContext('2d')!;
     const fridge = items[fridgeIndex];
     if (!editing) {
@@ -45,7 +49,9 @@ function paint(full = false) {
         prepareAssembly(items[prep]);
       }
     }
-    const [u,v] = project(room, fridge.x + .5, fridge.y + .5);
+    const place = guestChanged && guestPlace(items, room);
+    const [u,v] = place ? project(room, place.x, place.y) : project(room, fridge.x + .5, fridge.y + .5);
+    if (guestChanged && door !== paintedDoor) full = true;
     // Include the extended door, contact shadow and overlapping furniture.
     const left = Math.round(u) - 300, top = Math.round(v) - 540;
     ctx.save();
@@ -54,13 +60,14 @@ function paint(full = false) {
       ctx.rect(left, top, 600, 700);
       ctx.clip();
     }
-    draw(ctx, layers, items, selected, room, door);
+    draw(ctx, layers, items, selected, room, door, guest.state);
     ctx.restore();
     if (!full) {
       screen.clearRect(left, top, 600, 700);
       screen.drawImage(background, left, top, 600, 700, left, top, 600, 700);
     }
     paintedDoor = door;
+    paintedGuest = guest.state;
   }
   // Restore the old sprite bounds before drawing the next frame.
   if (full || previousActor) {
@@ -101,10 +108,14 @@ function animate(now: number) {
   previous = now;
   if (paused || selected >= 0 || !layers.furniture || chef.blocked) return;
   const before = chef.frame;
-  chef.tick(Math.min(dt,.1)*speed);
+  const servings = chef.servings;
+  const seconds = Math.min(dt,.1)*speed;
+  chef.tick(seconds);
+  guest.tick(seconds);
+  if (chef.servings !== servings && guestPlace(items, room)) guest.serve();
   const after = chef.frame;
-  if (before.x !== after.x || before.y !== after.y || before.sprite !== after.sprite ||
-      before.prep !== after.prep || before.boil !== after.boil || before.wash !== after.wash || before.door !== after.door || before.label !== after.label) paint();
+  if (guest.state !== paintedGuest || before.x !== after.x || before.y !== after.y || before.sprite !== after.sprite ||
+      before.serving !== after.serving || before.prep !== after.prep || before.boil !== after.boil || before.wash !== after.wash || before.door !== after.door || before.label !== after.label) paint();
 }
 function render() {
   const item = items[selected];
@@ -135,7 +146,10 @@ function render() {
 function finish(save: boolean) {
   if (!original || (save && conflict(items,selected,items[selected],room))) return;
   if (!save) items[selected] = original;
-  else if (items[selected] !== original) chef = new Chef(items,chef.cell,room);
+  else if (items[selected] !== original) {
+    chef = new Chef(items,chef.cell,room);
+    if (!guestPlace(items, room)) guest = new Guest();
+  }
   original = undefined;
   selected = -1;
   drag = undefined;

@@ -98,13 +98,13 @@ export class Chef {
     if (next) {
       const dx = next.x-this.cell.x, dy = next.y-this.cell.y;
       const t = this.elapsed/.6;
-      return {door:0, wash:0, boil:0, prep:0, x:this.cell.x+dx*t, y:this.cell.y+dy*t,
+      return {carry:task[0] === 'bar' ? facing(dx,dy) : undefined, serving:0, door:0, wash:0, boil:0, prep:0, x:this.cell.x+dx*t, y:this.cell.y+dy*t,
         sprite:'walk'+Math.floor(t*8)+'_'+facing(dx,dy), label:'В пути · '+names[task[0]]};
     }
     const label = this.blocked || task?.[1] || 'Ждёт заказ';
     let pose = 'idle';
     if (task && !this.blocked && this.elapsed>.14 && this.elapsed<task[2]-.14) {
-      pose = task[0] === 'bar' ? 'serve' : ['cook','reach8','reach9','reach8'][Math.floor(this.elapsed*6)%4];
+      pose = ['cook','reach8','reach9','reach8'][Math.floor(this.elapsed*6)%4];
     }
     // Both ends of the pickup are closed. Pause and speed share the task clock.
     const door = task?.[0] === 'komachi' && !this.blocked
@@ -115,6 +115,10 @@ export class Chef {
     // Leave time to reach for the ingredients and show the finished bowl.
     const prep = task?.[0] === 'prep' && !this.blocked
       ? Math.min(7, Math.floor((this.elapsed + .12) / .30)) : 0;
-    return {...this.cell, door, wash, boil, prep, sprite:pose+'_'+this.angle, label};
+    const serving = task?.[0] === 'bar' && !this.blocked ? this.elapsed : 0;
+    if (task?.[0] === 'bar' && !this.blocked) {
+      pose = serving < .38 ? 'serve' : serving < .8 ? 'cook' : 'idle';
+    }
+    return {...this.cell, carry:undefined, serving, door, wash, boil, prep, sprite:pose+'_'+this.angle, label};
   }
 }
