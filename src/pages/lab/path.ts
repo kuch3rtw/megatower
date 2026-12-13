@@ -2,6 +2,7 @@ import { cells, inside, type Item, type Room } from './layout';
 
 export type Cell = { x: number; y: number };
 const directions = [[0,1],[1,0],[0,-1],[-1,0]];
+export const direction = (angle: number) => directions[angle/90];
 export const facing = (dx: number, dy: number) => directions.findIndex(([x,y]) => dx === x && dy === y)*90;
 
 

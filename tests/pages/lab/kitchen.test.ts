@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { project } from '../../../src/pages/lab/camera';
-import { kitchenAnchors, sinkOutlet, stoveState, stoveValve } from '../../../src/pages/lab/kitchen';
+import { worktopBehind, kitchenAnchors, sinkOutlet, stoveState, stoveValve } from '../../../src/pages/lab/kitchen';
 import { initial, rotate, stages, type Item } from '../../../src/pages/lab/layout';
 
 test('marks only kitchen equipment, including both serving spots per counter', () => {
@@ -58,4 +58,14 @@ test('the burner heats before boiling and cools to the original sprite', () => {
   const frames = Array.from({length: 100}, (_, i) => stoveState(i / 100).lid);
   expect([...new Set(frames)].sort()).toEqual([0, 1, 2]);
   expect(stoveState(1)).toEqual({ heat: 0, steam: 0, lid: 0 });
+});
+
+test('the corner of a long worktop cannot mask a hand passing in front of it', () => {
+  const board: Item = {kind:'prep', x:5, y:0, angle:180};
+  // The board centre projects closer to the camera than this walking position.
+  expect(worktopBehind(board,4.6,1.5)).toBe(true);
+  expect(worktopBehind(board,5.4,-.5)).toBe(false);
+  const turned = rotate(board);
+  expect(worktopBehind(turned,6.5,-.4)).toBe(true);
+  expect(worktopBehind(turned,4.5,.4)).toBe(false);
 });

@@ -14,7 +14,7 @@ test('Ren completes two orders facing each station from its work cell', () => {
   }
   expect(chef.servings).toBe(2);
   expect([...seen]).toEqual(expect.arrayContaining([
-    '0,1,cook_180','3,1,cook_180','1,1,cook_180','5,1,cook_180','4,1,serve_0',
+    '0,1,komachi8_180','3,1,sink8_180','1,1,stove8_180','5,1,prep8_180','6,1,prep13_180','4,1,serve1_0',
   ]));
 });
 
@@ -191,4 +191,46 @@ test('Ren waits at the counter after service until the next guest sits down', ()
   }
   expect(departures).toBeGreaterThan(0);
   expect(chef.servings).toBe(2);
+});
+
+test.each([0,90,180,270])('V7 serves once at 20 fps at a %i° counter', angle => {
+  const items: Item[] = [{kind:'bar', x:3, y:3, angle}];
+  const chef = new Chef(items);
+  // Start at the end of prep, then let routing choose the serving cell.
+  chef.step = 3;
+  chef.tick(2.4);
+  for (let i=0; i<20 && chef.path.length; i++) chef.tick(.6);
+  const position = chef.cell;
+  for (let frame=1; frame<=61; frame++) {
+    expect(chef.frame).toMatchObject({
+      ...position, angle, sprite:'serve'+frame+'_'+angle, serveFrame:frame,
+      carry:undefined, door:0, prep:0,
+    });
+    expect(chef.servings).toBe(0);
+    chef.tick(.05);
+  }
+  expect(chef.servings).toBe(1);
+  expect(chef.frame).toMatchObject({sprite:'idle_'+angle, serveFrame:0});
+});
+
+test.each([0,90,180,270])('prep at %i° moves from board to bowl before adding broth', angle => {
+  const table: Item = {kind:'prep', x:3, y:3, angle};
+  const items = [table];
+  const [bowl, board] = points(items,0,table);
+  const chef = new Chef(items,board);
+  chef.step = 2;
+  chef.tick(3.2);
+  chef.tick(.8);
+  expect(chef.frame).toMatchObject({x:board.x,y:board.y,work:{station:'prep'}});
+  chef.tick(.46);
+  expect(chef.frame).toMatchObject({x:(board.x+bowl.x)/2,y:(board.y+bowl.y)/2,prep:4});
+  expect(chef.frame.sprite).toMatch(/^walk/);
+  chef.tick(.4);
+  expect(chef.frame).toMatchObject({x:bowl.x,y:bowl.y,prep:5,work:{station:'prep'}});
+
+  const blocked = new Chef([...items,{kind:'stool',x:bowl.x,y:bowl.y,angle:0}],board);
+  blocked.step = 2;
+  blocked.tick(3.2);
+  blocked.tick(1.7);
+  expect(blocked.frame).toMatchObject({x:board.x,y:board.y,prep:5});
 });

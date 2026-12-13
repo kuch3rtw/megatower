@@ -1,5 +1,13 @@
 import { size, type Item } from './layout';
 
+// A long worktop can have a nearer centre while its entire footprint is
+// behind the cook along one axis. It cannot cover a passing hand.
+export function worktopBehind(item: Item, x: number, y: number) {
+  if (item.kind !== 'prep' && item.kind !== 'sink' && item.kind !== 'stove') return false;
+  const [w,h] = size(item);
+  return x >= item.x+w || y >= item.y+h;
+}
+
 // Blender coordinates relative to the model origin, before rotation.
 // Sources: komachi-cold/komachi.py, komachi-2099/build.py, komachi-service/build.py.
 type Anchor = [id: string, label: string, x: number, y: number, z: number];

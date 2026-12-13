@@ -2,7 +2,7 @@ import { kitchenAnchors } from './kitchen';
 import { Visit } from './guest';
 import { Chef } from "./chef";
 import { canvasOffset, centered, constrain, dimensions, project } from './camera';
-import { draw, drawActor, positionOutside, drawWater, drawStove, drawAssembly, prepareAssembly, prepareStove, prepareDoor, ready, pick, delta } from './room';
+import { draw, drawActor, positionOutside, drawWater, drawStove, drawAssembly, prepareAssembly, prepareKitchen, prepareStove, prepareDoor, ready, pick, delta } from './room';
 import entry from '../../../art/komachi-room/entrance/entry.json';
 import { stages, entrance, initial, names, size, rotate, conflict, points, type Item } from './layout';
 
@@ -80,6 +80,7 @@ function paint(full = false) {
     if (!editing) {
       prepareDoor(fridge);
       if (full) {
+        prepareKitchen(items);
         prepareStove(items[stove]);
         prepareAssembly(items[prep]);
       }
