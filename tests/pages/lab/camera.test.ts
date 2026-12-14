@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { stages } from '../../../src/pages/lab/layout';
-import { canvasOffset, centered, constrain, dimensions, project } from '../../../src/pages/lab/camera';
+import { canvasOffset, centered, constrain, dimensions, markerPosition, project } from '../../../src/pages/lab/camera';
 
 test.each([[390,570],[1280,538],[844,270]])('expansion keeps kitchen pixels fixed in a %i × %i viewport', (w,h) => {
   const base = dimensions(stages[0]);
@@ -30,4 +30,15 @@ test('explicit overview centers each full canvas', () => {
     expect(left+x).toBeCloseTo(-width*.2);
     expect(top+y).toBeCloseTo(-height*.2);
   }
+});
+
+test('three action markers fit below the queue on a short screen', () => {
+  const occupied = [{left:5,top:8,right:315,bottom:54}];
+  for (const x of [146,90,188]) {
+    const pin = markerPosition(x,x===146 ? 43 : 89,320,348,occupied)!;
+    expect(pin.y-40).toBeGreaterThanOrEqual(54);
+    expect(occupied.every(r => pin.x+38<=r.left || pin.x-38>=r.right || pin.y-40>=r.bottom)).toBe(true);
+    occupied.push({left:pin.x-38,right:pin.x+38,top:pin.y-40,bottom:pin.y});
+  }
+  expect(markerPosition(-1,40,320,348,[])).toBeUndefined();
 });

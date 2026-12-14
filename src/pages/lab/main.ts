@@ -1,9 +1,13 @@
+import { actionMarkers } from './markers';
+import { FurnitureHold } from './hold';
+import { Service } from './service';
+import { servicePanel } from './service-ui';
 import { kitchenAnchors } from './kitchen';
 import { animations, makePreview, type Animation } from './preview';
 import { Visit } from './guest';
 import { Chef } from "./chef";
 import { canvasOffset, centered, constrain, dimensions, project } from './camera';
-import { draw, drawActor, positionOutside, drawWater, drawStove, drawAssembly, prepareAssembly, prepareKitchen, prepareDoor, ready, pick, delta } from './room';
+import { draw, hitsGuest, drawActor, positionOutside, drawWater, drawStove, drawAssembly, prepareAssembly, prepareKitchen, prepareDoor, ready, pick, delta } from './room';
 import entry from '../../../art/komachi-room/entrance/entry.json';
 import { stages, entrance, initial, names, size, rotate, conflict, points, type Item } from './layout';
 
@@ -39,6 +43,10 @@ let original: Item | undefined;
 let loaded = false;
 let chef = new Chef(items);
 const visit = new Visit(items,room);
+const visitors = [visit, new Visit(items,room,1)];
+function seatStates() {
+  return (preview ? [preview.visit] : visitors).map(v => v.seated ? v.state : '-').join(',');
+}
 let preview: ReturnType<typeof makePreview>;
 const timeline = document.querySelector<HTMLInputElement>('#timeline')!;
 const controls = document.querySelector<HTMLElement>('#animations')!;
@@ -51,40 +59,44 @@ outside.alt = '';
 outside.hidden = true;
 stage.append(outside);
 function syncEntrance() {
-  const guest = preview?.visit ?? visit;
-  const person = layers.furniture && selected < 0 && (guest.frame ?? guest.seated);
+  const guest = preview?.visit ?? service.walker;
+  const person = layers.furniture && selected < 0 && guest?.frame;
   outside.hidden = !person || person.y <= room.rows;
   if (person && 'sprite' in person && !outside.hidden) positionOutside(outside,person,room,canvas.style.transform);
   // Cut away the foreground where it would hide a diner in the small room.
-  const behind = person && person.y < room.rows - .5 && Math.abs(person.x-person.y+room.rows-entrance(room).x-1) < 1.65;
+  const behind = layers.furniture && selected < 0 && [person,...(preview ? [preview.visit] : visitors).map(v => v.seated)]
+    .some(p => p && p.y < room.rows - .5 && Math.abs(p.x-p.y+room.rows-entrance(room).x-1) < 1.65);
   doorway.classList.toggle('cutaway',!!behind);
-  if (!guest.active && !doorway.disabled) return;
-  doorway.disabled = guest.active;
-  const shift = guest.door * entry.travel / 2;
-  slider.style.transform = guest.active ? 'translate('+shift*tileWidth+'px,'+shift*tileHeight+'px)' : '';
+  if (!guest?.active && !doorway.disabled) return;
+  doorway.disabled = !!guest?.active;
+  const shift = (guest?.door ?? 0) * entry.travel / 2;
+  slider.style.transform = guest?.active ? 'translate('+shift*tileWidth+'px,'+shift*tileHeight+'px)' : '';
   doorway.setAttribute('aria-expanded', String(shift > 0));
-  doorway.title = guest.active ? 'Автоматический вход' : 'Открыть дверь';
+  doorway.title = guest?.active ? 'Автоматический вход' : 'Открыть дверь';
 }
 let previousWalker: ReturnType<typeof drawActor> | undefined;
-let paintedGuest = visit.state;
+let paintedGuest = '';
 let paused = false, speed = 1;
 const background = document.createElement('canvas');
 background.width = canvas.width;
 background.height = canvas.height;
 const screen = canvas.getContext('2d')!;
 let previousActor: ReturnType<typeof drawActor> | undefined;
+let previousStove: ReturnType<typeof drawStove> | undefined;
 let previousEffect: ReturnType<typeof drawWater>;
 let paintedDoor = 0;
 let paintedBowl = false;
 function paint(full = false) {
-  const guest = preview?.visit ?? visit;
+  const guest = preview?.visit ?? service.walker;
   const editing = selected >= 0 || !layers.furniture;
   syncEntrance();
   const frame = (preview?.chef ?? chef).frame;
   const bowlOnTable = !!(!editing && (!preview || preview.chef) && frame.bowlOnTable);
   if (paintedBowl !== bowlOnTable) full = true;
   const door = editing || (preview && !preview.chef) ? 0 : frame.door;
-  const guestChanged = paintedGuest !== guest.state;
+  const state = seatStates();
+  const guestChanged = paintedGuest !== state;
+  if (guestChanged) full = true;
   if (full || door !== paintedDoor || guestChanged) {
     const ctx = background.getContext('2d')!;
     const fridge = items[fridgeIndex];
@@ -95,9 +107,7 @@ function paint(full = false) {
         prepareAssembly(items[prep]);
       }
     }
-    const place = guestChanged && guest.seated;
-    const [u,v] = place ? project(room, place.x, place.y) : project(room, fridge.x + .5, fridge.y + .5);
-    if (guestChanged && door !== paintedDoor) full = true;
+    const [u,v] = project(room, fridge.x + .5, fridge.y + .5);
     // Include the extended door, contact shadow and overlapping furniture.
     const left = Math.round(u) - 300, top = Math.round(v) - 540;
     ctx.save();
@@ -106,7 +116,7 @@ function paint(full = false) {
       ctx.rect(left, top, 600, 700);
       ctx.clip();
     }
-    draw(ctx, layers, items, selected, room, door, guest.state, editing ? undefined : guest.seated, bowlOnTable);
+    draw(ctx, layers, items, selected, room, door, editing ? [] : preview ? [preview.visit] : visitors, bowlOnTable);
     ctx.restore();
     if (!full) {
       screen.clearRect(left, top, 600, 700);
@@ -114,7 +124,7 @@ function paint(full = false) {
     }
     paintedDoor = door;
     paintedBowl = bowlOnTable;
-    paintedGuest = guest.state;
+    paintedGuest = state;
   }
   // Restore the old sprite bounds before drawing the next frame.
   if (full || previousActor) {
@@ -122,25 +132,27 @@ function paint(full = false) {
     screen.clearRect(left,top,w,h);
     screen.drawImage(background,left,top,w,h,left,top,w,h);
   }
-  for (const rect of [previousEffect,previousWalker]) {
+  for (const rect of [previousEffect,previousStove,previousWalker]) {
     if (full || !rect) continue;
     const [left,top,w,h] = rect;
     screen.clearRect(left,top,w,h);
     screen.drawImage(background,left,top,w,h,left,top,w,h);
   }
   previousEffect = undefined;
+  previousStove = undefined;
   const showCook = !editing && (!preview || !!preview.chef);
   if (showCook && frame.wash) previousEffect = drawWater(screen, items, sink, frame.wash, room);
-  if (showCook && frame.boil) previousEffect = drawStove(screen, items, stove, frame.boil, room);
+  if (showCook && frame.boil) previousStove = drawStove(screen, items, stove, frame.boil, room);
   if (showCook && frame.prep) previousEffect = drawAssembly(screen, items, prep, frame.prep, room);
   button('pause').disabled = editing;
   button('speed').disabled = editing;
   const action = button('action');
   action.classList.toggle('warn',!!chef.blocked && !preview && !editing);
-  const label = editing ? 'Смена на паузе' : frame.label;
+  const simmering = !preview && chef.unattended && !chef.blocked;
+  const label = editing ? 'Смена на паузе' : simmering ? (frame.wash ? 'Варка · Мойка' : 'Варка · Овощи') : frame.label;
   if (action.textContent !== label) action.textContent = label;
   previousActor = showCook ? drawActor(screen,items,frame,room) : undefined;
-  const walker = !editing && guest.frame;
+  const walker = !editing && guest?.frame;
   previousWalker = walker && outside.hidden ? drawActor(screen,items,walker,room) : undefined;
 }
 function setPaused(value: boolean) {
@@ -154,12 +166,6 @@ button('speed').onclick = () => {
 };
 const ids = Object.keys(animations) as Animation[];
 for (const id of ids) {
-  const control = document.createElement('button');
-  control.dataset.id = id;
-  control.textContent = animations[id];
-  control.onclick = () => play(id);
-  control.disabled = true;
-  controls.append(control);
   menu.add(new Option(animations[id],id));
 }
 menu.disabled = true;
@@ -175,9 +181,6 @@ function play(id: Animation) {
   if (!clip && id !== 'shift') return;
   preview = clip;
   menu.value = id;
-  controls.querySelectorAll('button').forEach(control => {
-    control.setAttribute('aria-pressed',String(control.dataset.id === id));
-  });
   timeline.hidden = !clip;
   timeline.value = '0';
   button('action').hidden = !!clip;
@@ -204,16 +207,61 @@ function play(id: Animation) {
     view(saved.zoom,saved.x-x,saved.y-y);
     saved = undefined;
   }
+  showEfficiency();
   paint(true);
 }
 function refreshClips() {
-  const controlsById = controls.querySelectorAll('button');
   ids.forEach((id,i) => {
     const unavailable = id !== 'shift' && !makePreview(items,room,id);
-    controlsById[i].disabled = menu.options[i].disabled = unavailable;
+    menu.options[i].disabled = unavailable;
   });
   menu.disabled = false;
   play('shift');
+}
+const service = new Service();
+const orders = servicePanel(service,showEfficiency,() => markers.update());
+const markers = actionMarkers(stage,items,visitors,service,() => chef,orders.openOrders,orders.update);
+const efficiency = document.getElementById('efficiency')!;
+const estimate = document.getElementById('estimate')!;
+const change = document.getElementById('change')!;
+const secondsText = (n: number) => n.toFixed(1).replace('.',',') + ' с';
+let currentDuration: number | undefined;
+
+function showEfficiency() {
+  orders.panel.inert = selected >= 0;
+  orders.panel.hidden = !!preview || !layers.furniture;
+  efficiency.hidden = !!preview || !layers.furniture;
+  markers.update(selected < 0 && !preview && layers.furniture,true);
+  if (efficiency.hidden) return;
+  const editing = selected >= 0;
+  const invalid = editing && conflict(items,selected,items[selected],room);
+  const guest = editing ? new Visit(items,room) : visit;
+  const warning = invalid || (!guest.active && !guest.seated && 'Нет места для гостя');
+  const plan = warning ? {blocked:warning} : Chef.forecast(items,room,chef.cell);
+  if (plan.seconds !== undefined) {
+    plan.seconds /= service.rate;
+    plan.walking /= service.rate;
+  }
+  if (!editing) {
+    currentDuration = plan.seconds;
+    orders.times.normal = plan.seconds;
+    const prepared = Chef.forecast(items,room,chef.cell,true);
+    orders.times.prepared = prepared.seconds === undefined ? undefined : prepared.seconds/service.rate;
+    orders.update();
+  }
+  estimate.classList.toggle('warn',!!plan.blocked);
+  change.hidden = true;
+  if (plan.seconds === undefined) {
+    estimate.textContent = plan.blocked;
+    return;
+  }
+  estimate.textContent = secondsText(plan.seconds) + ' на мисо · ходьба ' + secondsText(plan.walking);
+  if (editing && currentDuration !== undefined) {
+    const delta = Math.round((plan.seconds - currentDuration)*10)/10;
+    change.hidden = delta === 0;
+    change.className = delta < 0 ? 'saving' : 'loss';
+    change.textContent = 'На ' + secondsText(Math.abs(delta)) + (delta < 0 ? ' быстрее' : ' дольше');
+  }
 }
 let previous = 0;
 function animate(now: number) {
@@ -221,7 +269,7 @@ function animate(now: number) {
   const dt = (now-previous)/1000;
   if (dt < 1/30) return;
   previous = now;
-  if (paused || selected >= 0 || !layers.furniture) return;
+  if (paused || orders.dialog.open || document.hidden || selected >= 0 || !layers.furniture) return;
   const seconds = Math.min(dt,.1)*speed;
   if (preview) {
     preview.tick(seconds);
@@ -230,14 +278,12 @@ function animate(now: number) {
     return;
   }
   const before = chef.frame;
-  const servings = chef.servings;
-  const walking = visit.active;
-  visit.tick(seconds);
-  chef.tick(seconds, visit.hasOrder);
-  if (chef.servings !== servings) visit.serve();
+  const walking = service.walker;
+  service.tick(seconds,chef,...visitors);
+  orders.update();
   const after = chef.frame;
-  if (walking || visit.active || visit.state !== paintedGuest || before.x !== after.x || before.y !== after.y || before.sprite !== after.sprite ||
-      before.bowlOnTable !== after.bowlOnTable || before.serving !== after.serving || before.prep !== after.prep || before.boil !== after.boil || before.wash !== after.wash || before.door !== after.door || before.label !== after.label) paint(walking !== visit.active);
+  if (walking || service.walker || seatStates() !== paintedGuest || before.x !== after.x || before.y !== after.y || before.sprite !== after.sprite ||
+      before.bowlOnTable !== after.bowlOnTable || before.serving !== after.serving || before.prep !== after.prep || before.boil !== after.boil || before.wash !== after.wash || before.door !== after.door || before.label !== after.label) paint();
 }
 function render() {
   const item = items[selected];
@@ -266,6 +312,7 @@ function render() {
     button('rotate').hidden = item.kind === 'stool';
     button('apply').disabled = !!error;
   }
+  showEfficiency();
   paint(true);
 }
 function finish(save: boolean) {
@@ -274,7 +321,7 @@ function finish(save: boolean) {
   else if (items[selected] !== original) {
     if (preview) play('shift');
     chef = new Chef(items,chef.cell,room);
-    visit.replan(items,room);
+    visitors.forEach(v => v.replan(items,room));
     refreshClips();
   }
   original = undefined;
@@ -303,7 +350,7 @@ ready.then(() => {
   refreshClips();
   loaded = true;
   button('expand').disabled = false;
-  view(1);
+  view(defaultZoom);
   requestAnimationFrame(animate);
   status.remove();
   for (const id of ['walls', 'furniture', 'grid'] as const) {
@@ -317,7 +364,8 @@ ready.then(() => {
   status.textContent = 'Не удалось собрать комнату';
   console.error(error);
 });
-let zoom = 1, x = 0, y = 0;
+const defaultZoom = 1.25;
+let zoom = defaultZoom, x = 0, y = 0;
 // Keep cell size independent of the current expansion level.
 function baseScale() {
   return 1.15 * Math.min(stage.clientWidth/base.width,stage.clientHeight/base.height);
@@ -369,16 +417,17 @@ function view(scale: number, dx = 0, dy = 0) {
   const left = w/2+x+offset.left, top = h/2+y+offset.top;
   canvas.style.transform = `translate(${left}px,${top}px) scale(${fit})`;
   placePerimeter(left,top,fit);
+  markers.position(room,left,top,fit);
   if (!outside.hidden) syncEntrance();
   button('reset').textContent = Math.round(zoom * 100) + '%';
-  button('reset').title = Math.abs(zoom-fitZoom())<.001 ? 'Вернуть 100%' : 'Показать всю комнату';
+  button('reset').title = Math.abs(zoom-fitZoom())<.001 ? `Вернуть ${defaultZoom * 100}%` : 'Показать всю комнату';
 }
 button('plus').onclick = () => view(zoom < 1 ? Math.min(1,zoom*1.25) : zoom*1.25);
 button('minus').onclick = () => view(zoom > 1 ? Math.max(1,zoom/1.25) : zoom/1.25);
 button('reset').onclick = () => {
   const full = Math.abs(zoom-fitZoom()) >= .001;
   const target = full ? centered(room,baseScale()*fitZoom()) : {x:0,y:0};
-  view(full ? fitZoom() : 1,target.x-x,target.y-y);
+  view(full ? fitZoom() : defaultZoom,target.x-x,target.y-y);
 };
 locks.forEach(lock => lock.onclick = () => button('expand').click());
 button('expand').onclick = () => {
@@ -390,7 +439,7 @@ button('expand').onclick = () => {
   canvas.width = background.width = bounds.width;
   canvas.height = background.height = bounds.height;
   chef.expand(room);
-  visit.replan(items,room);
+  visitors.forEach(v => v.replan(items,room));
   refreshClips();
   const next = stages[level+1];
   button('size').textContent = room.columns + ' × ' + room.rows;
@@ -401,8 +450,26 @@ button('expand').onclick = () => {
   view(zoom);
 };
 new ResizeObserver(() => view(zoom)).observe(stage);
+const hold = new FurnitureHold();
+let tap: (() => void) | undefined;
+let pressedPin: HTMLButtonElement | undefined;
+function cancelTransfer() {
+  hold.cancel();
+  pressedPin = undefined;
+  tap = undefined;
+  if (!drag) return;
+  items[selected] = drag.item;
+  drag = undefined;
+  render();
+}
+window.addEventListener('blur',() => {
+  pointers.clear();
+  cancelTransfer();
+});
+stage.oncontextmenu = e => e.preventDefault();
 stage.onwheel = e => {
   e.preventDefault();
+  cancelTransfer();
   const next = clampZoom(zoom * Math.exp(-e.deltaY * .002));
   const rect = stage.getBoundingClientRect();
   view(next, (e.clientX-rect.left-rect.width/2-x)*(1-next/zoom),
@@ -411,41 +478,80 @@ stage.onwheel = e => {
 const pointers = new Map<number, PointerEvent>();
 let drag: {start: PointerEvent; item: Item; scale: number} | undefined;
 stage.onpointerdown = e => {
-  if (!loaded || e.button !== 0 || (e.target instanceof Element && e.target.closest(".lock, #entrance"))) return;
-  stage.setPointerCapture(e.pointerId);
+  if (!loaded || e.button !== 0) return;
+  if (!pointers.size && e.target instanceof Element && e.target.closest(".lock, #entrance")) return;
+  const pin = e.target instanceof Element && e.target.closest<HTMLButtonElement>('.action-pin');
+  // Leave taps to the native button click. A swipe transfers capture to the camera.
+  if (!pointers.size && pin) pressedPin = pin;
+  else if (pressedPin) {
+    for (const id of pointers.keys()) stage.setPointerCapture(id);
+    pressedPin = undefined;
+  }
+  (pressedPin ?? stage).setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, e);
   if (pointers.size > 1) {
-    if (drag) items[selected] = drag.item;
-    drag = undefined;
-    render();
+    cancelTransfer();
     return;
   }
   if (!layers.furniture) return;
+  if (pressedPin) return;
   const rect = canvas.getBoundingClientRect();
   const scale = Math.min(rect.width/canvas.width, rect.height/canvas.height);
   const u = (e.clientX-rect.left-rect.width/2)/scale + canvas.width/2;
   const v = (e.clientY-rect.top-rect.height/2)/scale + canvas.height/2;
   const hit = pick(items,selected,u,v,room);
-  if (hit < 0 || (selected >= 0 && selected !== hit)) return;
-  if (selected < 0) {
+  if (selected < 0 && !preview) {
+    const diner = visitors.find(person => person.seated && hitsGuest(person.seated,room,u,v));
+    if (diner) tap = () => service.selectGuest(diner);
+    else if (hit === stove) tap = () => service.startBoil(chef);
+    else if (items[hit]?.kind === 'till') tap = orders.openOrders;
+  }
+  if ((hit < 0 && !tap) || (selected >= 0 && selected !== hit)) return;
+  if (selected >= 0) {
+    drag = {start:e,item:items[hit],scale};
+    return;
+  }
+  hold.start(e.clientX,e.clientY,() => {
+    tap = undefined;
+    if (hit < 0) return;
     selected = hit;
     original = items[hit];
+    drag = {start:e,item:original,scale};
     render();
-  }
-  drag = { start:e, item:items[hit], scale };
+  });
 };
 function release(e: PointerEvent) {
-  if (!pointers.delete(e.pointerId)) return;
+  const start = pointers.get(e.pointerId);
+  if (!start) return;
+  pointers.delete(e.pointerId);
+  pressedPin = undefined;
+  hold.cancel();
+  if (tap && e.type === 'pointerup' && Math.hypot(e.clientX-start.clientX,e.clientY-start.clientY) <= 8) {
+    tap();
+    orders.update();
+  }
+  tap = undefined;
   if (drag && (e.type !== 'pointerup' || conflict(items,selected,items[selected],room))) {
     items[selected] = drag.item;
     render();
   }
   drag = undefined;
 }
-stage.onpointerup = stage.onpointercancel = stage.onlostpointercapture = release;
+stage.onpointerup = stage.onpointercancel = release;
+stage.onlostpointercapture = e => {
+  // Moving capture from a marker to the stage is not the end of the gesture.
+  if (!stage.hasPointerCapture(e.pointerId)) release(e);
+};
 stage.onpointermove = e => {
   const prev = pointers.get(e.pointerId);
   if (!prev) return;
+  if (pressedPin) {
+    if (Math.hypot(e.clientX-prev.clientX,e.clientY-prev.clientY) <= 8) return;
+    pressedPin = undefined;
+    stage.setPointerCapture(e.pointerId);
+  }
+  if (hold.move(e.clientX,e.clientY)) return;
+  tap = undefined;
   pointers.set(e.pointerId, e);
   const other = [...pointers.values()].find(p => p.pointerId !== e.pointerId);
   if (other) {

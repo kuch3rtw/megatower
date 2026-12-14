@@ -5,7 +5,7 @@ import { type Room, cells, conflict, keyOf, order, points, size, specs, type Ite
 import manifest from '../../../art/komachi-room/manifest.json';
 import lantern from './lantern.png';
 import stool from './stool.png';
-import type { Visit, GuestPlace, GuestState } from './guest';
+import type { Visit, GuestPlace } from './guest';
 import eatingBack from '../../../art/ren-guest/eat_270.png';
 import seatedBack from '../../../art/ren-guest/sit_270.png';
 import eatingGuest from '../../../art/ren-guest/eat_90.png';
@@ -27,6 +27,7 @@ const tiles = import.meta.glob<string>([
   '../../../art/komachi-line/vending/vending_[0-9]*.png',
   '../../../art/komachi-2099/sink/sink_[0-9]*.png',
   '../../../art/komachi-service/bar/bar_[0-9]*.png',
+  '../../../art/komachi-service/till/till_[0-9]*.png',
   '../../../art/komachi-service/prep/prep_[0-9]*.png',
 ], { eager: true, import: 'default' });
 
@@ -132,7 +133,7 @@ function drawBackrest(ctx: CanvasRenderingContext2D, room: Room, x: number, y: n
   ctx.restore();
 }
 
-export function draw(ctx: CanvasRenderingContext2D, layers: { walls: boolean; furniture: boolean; grid: boolean }, items: Item[], selected: number, room: Room, door = 0, dining: GuestState = 'waiting', place?: GuestPlace, bowlOnTable = false) {
+export function draw(ctx: CanvasRenderingContext2D, layers: { walls: boolean; furniture: boolean; grid: boolean }, items: Item[], selected: number, room: Room, door = 0, diners: Visit[] = [], bowlOnTable = false) {
   const {columns,rows} = room;
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   function sprite(key: string, x: number, y: number) {
@@ -203,9 +204,11 @@ export function draw(ctx: CanvasRenderingContext2D, layers: { walls: boolean; fu
     if (i === selected) continue;
     const item = items[i];
     const [x,y] = center(item);
-    if (place && item === place.seat) {
+    const visitor = diners.find(v => v.seated?.seat === item);
+    const place = visitor?.seated;
+    if (place) {
       sprite(keyOf(item), place.x, place.y);
-      sprite((dining === 'eating' ? 'eating' : 'guest') + (item.angle === 270 ? '270' : ''), place.x, place.y);
+      sprite((visitor?.state === 'eating' ? 'eating' : 'guest') + (item.angle === 270 ? '270' : ''), place.x, place.y);
       if (item.angle === 270) drawBackrest(ctx,room,place.x,place.y);
     } else {
       sprite(furnitureKey(item, door, bowlOnTable), x, y);
@@ -216,7 +219,10 @@ export function draw(ctx: CanvasRenderingContext2D, layers: { walls: boolean; fu
         ctx.restore();
       }
     }
-    if (place && item === place.table && dining !== 'waiting') {
+    for (const guest of diners) {
+      const place = guest.seated;
+      const dining = guest.state;
+      if (!place || item !== place.table || dining === 'waiting') continue;
       const {x,y,z} = place.bowl;
       const [u,v] = project(room,x,y,z);
       ctx.save();
@@ -310,6 +316,16 @@ export function delta(u: number, v: number) {
 const sample = document.createElement('canvas');
 sample.width = sample.height = 1;
 const pixel = sample.getContext('2d',{willReadFrequently:true})!;
+export function hitsGuest(place: GuestPlace, room: Room, u: number, v: number) {
+  const {image,anchor} = assets.get(place.seat.angle === 270 ? 'guest270' : 'guest')!;
+  const [a,b] = project(room,place.x,place.y);
+  const x = Math.floor(u-a+anchor[0]), y = Math.floor(v-b+anchor[1]);
+  if (x < 0 || y < 0 || x >= image.width || y >= image.height) return false;
+  pixel.clearRect(0,0,1,1);
+  pixel.drawImage(image,x,y,1,1,0,0,1,1);
+  return pixel.getImageData(0,0,1,1).data[3] > 32;
+}
+
 export function pick(items: Item[], selected: number, u: number, v: number, room: Room) {
   const indices = order(items).reverse().filter(i => i !== selected);
   if (selected >= 0) indices.unshift(selected);

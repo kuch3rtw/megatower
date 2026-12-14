@@ -91,3 +91,16 @@ test('the 8 × 7 room has a clear aisle and a vending machine against the kitche
   expect(initial.find(item => item.kind === 'vending')).toMatchObject({x:7,y:0});
   expect(initial.flatMap(cells).every(([,y]) => y < 6)).toBe(true);
 });
+
+test('the checkout extends the left end of the bar and keeps the aisle clear', () => {
+  const till = initial.find(item => item.kind === 'till')!;
+  const bar = initial.find(item => item.kind === 'bar')!;
+  expect(size(till)).toEqual([1,1]);
+  expect(till).toMatchObject({x:bar.x-1, y:bar.y, angle:180});
+  const fridge = initial.find(item => item.kind === 'komachi')!;
+  expect(points(initial,initial.indexOf(fridge),fridge)[0]).toMatchObject({x:till.x,y:till.y-1});
+  expect(specs[keyOf(till)].npcFacing).toEqual([0,1]);
+  expect(points(initial,initial.indexOf(till),till)).toEqual([
+    {x:till.x,y:till.y-1,guest:false,blocked:false}
+  ]);
+});

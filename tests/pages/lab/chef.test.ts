@@ -105,7 +105,9 @@ test('washing advances only at the sink and stops before Ren walks to the board'
   }
   expect(progress).toBeGreaterThan(.95);
   expect(chef.frame.wash).toBe(0);
-  const blocked = new Chef([...initial, {kind:'stool',x:3,y:1,angle:0}]);
+  // Leave the left bypass open so the stool blocks only the sink approach.
+  const layout = initial.map(item => item.kind === 'till' ? {...item,x:6,y:4} : item);
+  const blocked = new Chef([...layout, {kind:'stool',x:3,y:1,angle:0}]);
   for (let i = 0; i < 1200 && !blocked.blocked; i++) {
     blocked.tick(1 / 30);
     expect(blocked.frame.wash).toBe(0);

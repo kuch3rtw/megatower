@@ -2,7 +2,7 @@ export type Room = {columns: number; rows: number};
 export const names = {
   komachi: 'Холодильник', stove: 'Плита', sink: 'Мойка', prep: 'Рабочий стол',
   table: 'Обеденный стол', chair: 'Стул',
-  bar: 'Барная стойка', stool: 'Табурет', vending: 'Автомат',
+  till: 'Касса', bar: 'Барная стойка', stool: 'Табурет', vending: 'Автомат',
 };
 type Cell = [number, number];
 export type Item = { kind: keyof typeof names; x: number; y: number; angle: number };
@@ -34,6 +34,7 @@ export const initial: Item[] = [
   ...[1,2,3,4].map(x => ({kind:'stool' as const, x, y:3, angle:0})),
   {kind:'vending', x:7, y:0, angle:0},
   ...dining(2,4,0),
+  {kind:'till', x:0, y:2, angle:180},
 ];
 // Additions occupy only newly released cells, even after a custom layout.
 export const stages = [

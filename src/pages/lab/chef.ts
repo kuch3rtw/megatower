@@ -14,9 +14,12 @@ const chopping = [
 ] as const;
 const boardTime = chopping.length * .08;
 const stepTime = .6;
+const orderDelay = 1.2;
 const platingStart = boardTime + stepTime;
 const prepDuration = platingStart + .84;
 const liftTime = 2.4;
+const startBoil = .6;
+const simmerTime = 6;
 const tasks = [
   ['stove', 'Варит лапшу', 3.2],
   ['setdown', 'Ставит миску', .8],
@@ -74,6 +77,20 @@ export class Chef {
   path: Cell[] = [];
   blocked = '';
   servings = 0;
+  prepared = false;
+  parallel = false;
+  private simmer = 0;
+  private returning = false;
+
+  get canStartBoil() {
+    return !this.prepared && !this.parallel && (this.step < 0 ||
+      (tasks[this.step][0] === 'stove' && (this.path.length > 0 || this.elapsed < liftTime)));
+  }
+
+  get unattended() {
+    return this.parallel && (this.returning && this.path.length > 0 ||
+      tasks[this.step]?.[0] === 'komachi' || tasks[this.step]?.[0] === 'sink');
+  }
   private targetAngle = 0;
   private bowlCell?: Cell;
 
@@ -83,6 +100,29 @@ export class Chef {
       .filter(p => !items.some(item => cells(item).some(([x,y]) => x===p.x && y===p.y)));
     const distance = (p: Cell) => Math.abs(p.x-start.x)+Math.abs(p.y-start.y);
     this.cell = free.sort((a,b) => distance(a)-distance(b))[0];
+  }
+
+  static forecast(items: Item[], room: Room, start: Cell, prepared = false) {
+    const actor = new Chef(items,start,room);
+    actor.prepared = prepared;
+    let seconds = orderDelay;
+    let walking = 0;
+    while (actor.step < tasks.length - 1) {
+      actor.advance();
+      const [kind,,duration] = tasks[actor.step];
+      if (actor.blocked) return {blocked:actor.blocked};
+      // Replace the initial approach with the trip from the counter below.
+      const travel = kind === 'stove' ? 0 : actor.path.length * stepTime;
+      seconds += duration + travel;
+      // The step from board to bowl is already part of prepDuration.
+      walking += travel + (actor.bowlCell ? stepTime : 0);
+      actor.cell = actor.path.at(-1) ?? actor.cell;
+      actor.path = [];
+    }
+    const back = route(items,actor.cell,'stove',room);
+    if (!back) return {blocked:'Нет пути · ' + names.stove};
+    const returnTime = back.path.length * stepTime;
+    return {blocked:'', seconds:seconds + returnTime, walking:walking + returnTime};
   }
 
   // A separate actor samples the live poses without advancing the current order.
@@ -122,8 +162,7 @@ export class Chef {
     // Existing paths stay valid because only new cells receive furniture.
     if (this.blocked) {
       this.blocked = '';
-      this.step--;
-      this.advance();
+      this.goTo(this.step);
     }
   }
 
@@ -134,11 +173,28 @@ export class Chef {
       this.bowlCell = undefined;
     }
     if (this.step === tasks.length-1) {
+      this.parallel = false;
+      this.returning = false;
+      this.simmer = 0;
       this.servings++;
       this.step = -1;
       return;
     }
-    const [kind] = tasks[++this.step];
+    if (tasks[this.step]?.[0] === 'stove') this.returning = false;
+    if (this.parallel && tasks[this.step]?.[0] === 'sink') {
+      this.returning = true;
+      this.goTo(0);
+    } else if ((this.prepared || this.parallel) && tasks[this.step]?.[0] === 'setdown') {
+      this.goTo(tasks.findIndex(([station]) => station === 'prep'));
+    } else {
+      this.goTo(this.step+1);
+    }
+  }
+
+  private goTo(step: number) {
+    this.elapsed = 0;
+    this.step = step;
+    const [kind] = tasks[step];
     const plan = route(this.items,this.cell,kind,this.room);
     if (!plan) {
       this.blocked = 'Нет пути · ' + (kind === 'setdown' ? 'Миска' : names[kind]);
@@ -156,6 +212,10 @@ export class Chef {
 
   tick(seconds: number, hasOrder = true) {
     if (this.blocked || (this.step < 0 && !hasOrder)) return;
+    if (this.unattended) this.simmer += seconds;
+    if (this.returning && tasks[this.step]?.[0] === 'stove' && !this.path.length) {
+      this.elapsed = Math.max(this.elapsed, liftTime - Math.max(0,simmerTime - this.simmer));
+    }
     this.elapsed += seconds;
     if (this.path.length) {
       if (this.elapsed >= stepTime) {
@@ -163,7 +223,11 @@ export class Chef {
         this.cell = this.path.shift()!;
         if (!this.path.length) this.angle = this.targetAngle;
       }
-    } else if (this.elapsed + clockTolerance >= (this.step < 0 ? 1.2 : tasks[this.step][2])) {
+    } else if (this.parallel && tasks[this.step]?.[0] === 'stove' && !this.returning &&
+               this.elapsed + clockTolerance >= startBoil) {
+      // Leave the pot on the burner and make the fridge → sink trip first.
+      this.goTo(tasks.findIndex(([station]) => station === 'komachi'));
+    } else if (this.elapsed + clockTolerance >= (this.step < 0 ? orderDelay : tasks[this.step][2])) {
       this.advance();
     }
   }
@@ -190,6 +254,15 @@ export class Chef {
   }
 
   get frame() {
+    const frame = this.pose();
+    if (this.unattended) {
+      frame.boil = .2 + .49 * Math.min(1,this.simmer/simmerTime);
+      frame.bowlOnTable = false;
+    }
+    return frame;
+  }
+
+  private pose() {
     const next = this.path[0];
     const task = tasks[this.step];
     if (next) return this.walking(next,this.elapsed/stepTime,task[0]);

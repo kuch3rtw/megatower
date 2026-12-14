@@ -41,7 +41,7 @@ export class Guest {
 
 export type GuestPlace = NonNullable<ReturnType<typeof guestPlace>>;
 
-function planVisit(items: Item[], room: Room) {
+function planVisit(items: Item[], room: Room, index: number) {
   const door = entrance(room);
   // Only enter from the side of a chair, never through its backrest.
   for (const [angle,row] of [[90,1],[270,1],[90,0],[270,0]]) {
@@ -49,7 +49,7 @@ function planVisit(items: Item[], room: Room) {
     if (!place) continue;
     const target = { x:place.seat.x, y:place.seat.y + (row ? 1 : -1), angle };
     const route = findPath(items,door,[target],room,3);
-    if (route) return {place, path:[{x:door.x,y:room.rows},door,...route.path]};
+    if (route && index-- === 0) return {place, path:[{x:door.x,y:room.rows},door,...route.path]};
   }
 }
 
@@ -67,8 +67,8 @@ export class Visit {
   private plan: ReturnType<typeof planVisit>;
   private meal = new Guest();
 
-  constructor(items: Item[], room: Room) {
-    this.plan = planVisit(items,room);
+  constructor(items: Item[], room: Room, readonly index = 0) {
+    this.plan = planVisit(items,room,this.index);
   }
 
   static preview(items: Item[], room: Room, clip: GuestClip) {
@@ -94,7 +94,7 @@ export class Visit {
 
   replan(items: Item[], room: Room) {
     const seated = this.seated;
-    this.plan = planVisit(items,room);
+    this.plan = planVisit(items,room,this.index);
     if (seated && seated.seat === this.plan?.place.seat && seated.table === this.plan.place.table) {
       this.time = this.duration;
       return;
@@ -107,6 +107,10 @@ export class Visit {
   private get duration() {
     return start + (this.plan?.path.length ?? 0)*stride + lower;
   }
+
+  get available() { return !!this.plan; }
+  get departing() { return this.leaving; }
+  get betweenVisits() { return this.time < 0; }
 
   get active() {
     return !!this.plan && (this.leaving || this.time < this.duration);
@@ -122,6 +126,10 @@ export class Visit {
 
   get hasOrder() {
     return !!this.seated && this.state === 'waiting';
+  }
+
+  leave() {
+    if (this.hasOrder) this.leaving = true;
   }
 
   serve() {

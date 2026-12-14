@@ -8,7 +8,13 @@
   <link rel="stylesheet" href="/src/pages/lab/lab.css">
 </head>
 <body>
-  <header><strong>MEGATOWER <b>LAB</b></strong><a href="./">К башне ↗</a></header>
+  <header>
+    <strong>MEGATOWER <b>LAB</b></strong>
+    <nav id="animations" aria-label="Повтор анимации">
+      <select aria-label="Выбрать анимацию"></select>
+    </nav>
+    <a href="./">К башне ↗</a>
+  </header>
   <div id="playback">
     <section id="shift" aria-label="Управление воспроизведением">
       <strong id="actor">Рэн</strong><span id="action">Ждёт заказ</span>
@@ -16,11 +22,13 @@
       <button id="pause">Пауза</button>
       <button id="speed" title="Скорость смены">1×</button>
     </section>
-    <nav id="animations" aria-label="Повтор анимации">
-      <select aria-label="Выбрать анимацию"></select>
-    </nav>
+    <section id="efficiency" aria-label="Эффективность кухни" hidden>
+      <strong>Кухня</strong>
+      <span id="estimate" role="status"></span>
+      <span id="change"></span>
+    </section>
   </div>
-  <main>
+  <main title="Удерживайте предмет, чтобы переместить его">
     <canvas aria-label="Лапшичная KOMACHI, 8 на 7 клеток"></canvas>
     <div id="perimeter" hidden>
       <div class="tape"></div><div class="tape"></div>
@@ -33,6 +41,13 @@
     </button>
     <output>Собираем комнату…</output>
   </main>
+  <section id="service" hidden aria-label="Заказы">
+    <div class="queue">
+      <button id="manage" aria-haspopup="dialog">Заказы</button>
+      <div id="brief"></div>
+    </div>
+    <small id="feedback" role="status"></small>
+  </section>
   <footer id="tools">
     <div class="name"><span id="size">8 × 7</span><button id="expand" disabled>Расширить до 9×9</button></div>
     <div class="group">
@@ -42,7 +57,7 @@
     </div>
     <div class="group">
       <button id="minus" aria-label="Отдалить">−</button>
-      <button id="reset" title="Показать всю комнату">100%</button>
+      <button id="reset" title="Показать всю комнату">125%</button>
       <button id="plus" aria-label="Приблизить">+</button>
     </div>
   </footer>
@@ -54,6 +69,19 @@
       <button id="apply" title="Применить (Enter)">Готово</button>
     </div>
   </footer>
+  <dialog id="business" aria-labelledby="summary">
+    <form method="dialog"><button aria-label="Закрыть">×</button></form>
+    <h3 id="summary"></h3>
+    <div id="tickets"></div>
+    <p id="totals"></p>
+    <button id="equipment">Оборудование · 40 CR<small>Рэн работает на 20% быстрее</small></button>
+    <button id="tea">Чай для гостей · 32 CR<small>Все гости ждут на 15 с дольше</small></button>
+    <p>Тапните по гостю, чтобы выбрать его заказ. Тап по плите до выдачи лапши отправит Рэна за овощами во время варки. Готовые овощи можно купить в кассе.</p>
+    <p>Нажмите на заказ, чтобы поставить его первым в очереди. Повторное нажатие отменяет выбор. Без команды Рэн берёт заказы по порядку.</p>
+    <p>Когда время истечёт, гость уйдёт. Если Рэн уже готовит, гость дождётся блюда и заплатит половину.</p>
+    <p>Готовые овощи за 4 CR заменяют поход к холодильнику и мойке для одного заказа.</p>
+    <small>Пока касса открыта, смена на паузе. Сохраняются деньги и улучшения.</small>
+  </dialog>
   <script type="module" src="/src/pages/lab/main.ts"></script>
 </body>
 </html>
