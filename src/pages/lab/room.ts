@@ -1,6 +1,6 @@
 import { direction, facing } from './path';
 import { heightUnit, project } from './camera';
-import { worktopBehind, kitchenAnchors, sinkOutlet, stoveState, stoveValve } from './kitchen';
+import { worktopBehind, kitchenAnchors, sinkOutlet, stoveState } from './kitchen';
 import { type Room, cells, conflict, keyOf, order, points, size, specs, type Item } from './layout';
 import manifest from '../../../art/komachi-room/manifest.json';
 import lantern from './lantern.png';
@@ -12,7 +12,6 @@ import eatingGuest from '../../../art/ren-guest/eat_90.png';
 import eatPose from '../../../art/ren-guest/eat_90.json';
 import emptyMeal from '../../../art/komachi-chef/empty-meal.png';
 import meal from '../../../art/komachi-chef/meal.png';
-import greens from '../../../art/komachi-service/prep/assembly/assembly_180_1.png';
 import ren from './ren-v7/ren.json';
 import guest from '../../../art/ren-guest/sit_90.json';
 import seatedGuest from '../../../art/ren-guest/sit_90.png';
@@ -26,7 +25,7 @@ const tiles = import.meta.glob<string>([
   '../../../art/komachi-night/{chair,table}/*_[0-9]*.png',
   '../../../art/komachi-cold/komachi_[0-9]*.png',
   '../../../art/komachi-line/vending/vending_[0-9]*.png',
-  '../../../art/komachi-2099/*/*_[0-9]*.png',
+  '../../../art/komachi-2099/sink/sink_[0-9]*.png',
   '../../../art/komachi-service/bar/bar_[0-9]*.png',
   '../../../art/komachi-service/prep/prep_[0-9]*.png',
 ], { eager: true, import: 'default' });
@@ -42,11 +41,20 @@ for (const [path, url] of Object.entries(tiles)) {
   if (key) register(key, url, manifest.items[key as keyof typeof manifest.items].anchor);
   else register(path.split('/').pop()!.slice(0, -4), url, specs[path.split('/').pop()!.slice(0,-4)].anchorGroundCenter);
 }
+const assemblyFrames = import.meta.glob<string>([
+  '../../../art/komachi-service/prep/assembly/*.png',
+  '../../../art/komachi-service/prep/portion/portion_*_4.png',
+], { eager:true, import:'default' });
+const emptyTables = import.meta.glob<string>('../../../art/komachi-service/prep/empty/*.png', { eager:true, import:'default' });
+const pots = import.meta.glob<string>('../../../art/komachi-2099/stove/open/*.png', { eager:true, import:'default' });
+for (const [path,url] of Object.entries(pots)) {
+  const [state,angle] = path.split('/').pop()!.slice(0,-4).split('_');
+  if (state === 'cold') register('stove_'+angle, url, specs['stove_'+angle].anchorGroundCenter);
+}
 // Extra Blender renders are centered at z = 0.45 and 2.45 respectively.
 register('eating', eatingGuest, eatPose.anchorGroundCenter);
 register('emptyMeal', emptyMeal, [56,76]);
 register('meal', meal, [56,76]);
-register('greens', greens, [148,126]);
 register('eating270', eatingBack, eatPose.anchorGroundCenter);
 register('guest270', seatedBack, guest.anchorGroundCenter);
 const arrival = import.meta.glob<string>('../../../art/ren-guest/arrival/*.webp', { eager:true, import:'default' });
@@ -60,13 +68,29 @@ const sheets = import.meta.glob<string>('./ren-v7/*_*.webp', { eager:true, impor
 function prepareSheet(key: string) {
   if (!assets.has(key)) register(key, sheets['./ren-v7/'+key+'.webp'], ren.anchorGroundCenter);
 }
-for (const angle of [0,90,180,270]) prepareSheet('shift_'+angle);
+for (const angle of [0,90,180,270]) {
+  prepareSheet('shift_'+angle);
+  prepareSheet('noodles_'+angle);
+  prepareSheet('simmer_'+angle);
+  prepareSheet('greens_'+angle);
+  const anchor = specs['prep_'+angle].anchorGroundCenter;
+  register('empty_'+angle,emptyTables['../../../art/komachi-service/prep/empty/empty_'+angle+'.png'],anchor);
+  register('filled_'+angle,assemblyFrames['../../../art/komachi-service/prep/portion/portion_'+angle+'_4.png'],anchor);
+}
 
 // Fetch only the directions used by the installed stations.
 export function prepareKitchen(items: Item[]) {
   for (const item of items) {
     if (item.kind === 'bar') prepareSheet('serve_'+item.angle);
-    if (ren.work.includes(item.kind)) prepareSheet('work_'+facing(...specs[keyOf(item)].npcFacing));
+    if (item.kind === 'stove') {
+      const key = 'boil_'+item.angle;
+      const spec = specs[keyOf(item)];
+      if (!assets.has(key)) {
+        register(key,pots['../../../art/komachi-2099/stove/open/hot_'+item.angle+'.png'],spec.anchorGroundCenter);
+      }
+    } else if (item.kind === 'komachi' || item.kind === 'prep') {
+      prepareSheet('work_'+facing(...specs[keyOf(item)].npcFacing));
+    }
   }
 }
 // Only fetch the six frames of the installed orientation.
@@ -77,7 +101,8 @@ export function prepareDoor(item: Item) {
     if (!assets.has(key)) register(key, doors['../../../art/komachi-cold/door/' + key + '.png'], [256,496]);
   }
 }
-function furnitureKey(item: Item, door: number) {
+function furnitureKey(item: Item, door: number, bowlOnTable = false) {
+  if (item.kind === 'prep' && !bowlOnTable) return 'empty_'+item.angle;
   if (item.kind === 'komachi' && door) {
     const key = 'door_' + item.angle + '_' + door;
     if (assets.get(key)?.image.naturalWidth) return key;
@@ -107,7 +132,7 @@ function drawBackrest(ctx: CanvasRenderingContext2D, room: Room, x: number, y: n
   ctx.restore();
 }
 
-export function draw(ctx: CanvasRenderingContext2D, layers: { walls: boolean; furniture: boolean; grid: boolean }, items: Item[], selected: number, room: Room, door = 0, dining: GuestState = 'waiting', place?: GuestPlace) {
+export function draw(ctx: CanvasRenderingContext2D, layers: { walls: boolean; furniture: boolean; grid: boolean }, items: Item[], selected: number, room: Room, door = 0, dining: GuestState = 'waiting', place?: GuestPlace, bowlOnTable = false) {
   const {columns,rows} = room;
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   function sprite(key: string, x: number, y: number) {
@@ -183,7 +208,13 @@ export function draw(ctx: CanvasRenderingContext2D, layers: { walls: boolean; fu
       sprite((dining === 'eating' ? 'eating' : 'guest') + (item.angle === 270 ? '270' : ''), place.x, place.y);
       if (item.angle === 270) drawBackrest(ctx,room,place.x,place.y);
     } else {
-      sprite(furnitureKey(item, door), x, y);
+      sprite(furnitureKey(item, door, bowlOnTable), x, y);
+      if (item.kind === 'prep' && bowlOnTable) {
+        ctx.save();
+        ctx.shadowColor = 'transparent';
+        sprite('filled_'+item.angle,x,y);
+        ctx.restore();
+      }
     }
     if (place && item === place.table && dining !== 'waiting') {
       const {x,y,z} = place.bowl;
@@ -302,6 +333,39 @@ const actor = document.createElement('canvas');
 actor.width = Math.max(ren.spriteSize[0], guest.spriteSize[0]);
 actor.height = Math.max(ren.spriteSize[1], guest.spriteSize[1]);
 const pen = actor.getContext('2d')!;
+// Right palm in the four V7 prep views, measured from the sprite origin.
+// The handle passes behind the fingers. The blade follows the table depth.
+function drawPrepKnife(angle: number, index: number) {
+  const down = index === 3 || index === 6;
+  const [x,y] = [[70,205],[222,230],[283,149],[93,142]][angle/90];
+  pen.save();
+  pen.translate(x, y + (down ? 18 : 0));
+  const [dx,dy] = direction(angle);
+  pen.transform(dx-dy, (dx+dy)*.5, 0, 1, 0, 0);
+  pen.fillStyle = '#432921';
+  pen.fillRect(-21,-4,36,9);
+  pen.fillStyle = '#d7b175';
+  pen.fillRect(-18,-3,3,7);
+  pen.fillRect(10,-4,5,9);
+  const steel = pen.createLinearGradient(0,-6,0,16);
+  steel.addColorStop(0,'#f8f6df');
+  steel.addColorStop(.25,'#82909c');
+  steel.addColorStop(.8,'#d7e4ea');
+  steel.addColorStop(1,'#ffffff');
+  pen.fillStyle = steel;
+  pen.strokeStyle = '#39404b';
+  pen.lineWidth = 1.5;
+  pen.beginPath();
+  pen.moveTo(15,-6);
+  pen.lineTo(59,-6);
+  pen.quadraticCurveTo(55,15,39,16);
+  pen.lineTo(15,16);
+  pen.closePath();
+  pen.fill();
+  pen.stroke();
+  pen.restore();
+}
+
 type ActorFrame = Chef['frame'] | NonNullable<Visit['frame']>;
 // Outside the threshold the guest is in front of the HTML portal.
 export function positionOutside(element: HTMLImageElement, frame: NonNullable<Visit['frame']>, room: Room, transform: string) {
@@ -322,22 +386,45 @@ export function drawActor(ctx: CanvasRenderingContext2D, items: Item[], frame: A
     const [dx,dy] = direction(chef.angle);
     key = 'shift_'+chef.angle;
     tile = ren.shift.indexOf(chef.pose);
-    if (chef.work) {
+    if (chef.noodle !== undefined) {
+      key = 'noodles_'+chef.angle;
+      tile = chef.noodle;
+      // Leave the burner, then lean up to the scale until the bowl touches down.
+      const reach = tile < 8 ? Math.min(1,(7-tile)/2) :
+        Math.max(0,Math.min(1,(tile-15)/5,(23-tile)/3));
+      x += dx*.17*reach;
+      y += dy*.17*reach;
+    } else if (chef.emptyBowl !== undefined) {
+      key = 'simmer_'+chef.angle;
+      tile = chef.emptyBowl;
+    } else if (chef.vegetables !== undefined) {
+      key = 'greens_'+chef.angle;
+      tile = chef.vegetables;
+    } else if (chef.work) {
       const {station,index} = chef.work;
-      const sheet = 'work_'+chef.angle;
+      const sheet = (station === 'stove' ? 'simmer_' : 'work_') + chef.angle;
       if (assets.get(sheet)?.image.naturalWidth) {
         key = sheet;
-        tile = ren.work.indexOf(station)*ren.posesPerStation + index;
+        tile = station === 'stove' ? index : ren.work.indexOf(station)*ren.posesPerStation + index;
       } else {
         tile = ren.shift.indexOf('idle');
       }
+    }
+    if (chef.work && chef.noodle === undefined) {
+      const {station,index} = chef.work;
       if (station === 'komachi') {
-        // Clear the hinge on the handle side as the door swings out.
         const t = chef.door / 6;
         x -= (dy*.29 + dx*.19)*t;
         y += (dx*.29 - dy*.19)*t;
+      } else if (chef.work.greens !== undefined && chef.vegetables === undefined) {
+        const cut = Math.max(0,chef.work.greens-1);
+        const across = .035 + .065*cut;
+        const depth = [.02,.06,.02,-.04][chef.angle/90];
+        const lean = Math.min(1,index/3);
+        x += (dx*depth + dy*across)*lean;
+        y += (dy*depth + dx*(.30-across))*lean;
       } else {
-        const reach = Math.min(1,index/4,station === 'prep' ? 1 : (15-index)/4);
+        const reach = index >= 28 ? (index-27)/4 : Math.min(1,index/4);
         x += dx*.17*reach;
         y += dy*.17*reach;
       }
@@ -374,6 +461,9 @@ export function drawActor(ctx: CanvasRenderingContext2D, items: Item[], frame: A
   // The bowl is part of the V7 render, including after hand release.
   if (chef) {
     const [w,h] = ren.spriteSize;
+    if (chef.work?.greens && chef.work.index >= 3 && key.startsWith('work_')) {
+      drawPrepKnife(chef.angle,chef.work.index);
+    }
     pen.drawImage(image, tile%ren.columns*w, Math.floor(tile/ren.columns)*h, w,h, 0,0,w,h);
   } else {
     pen.drawImage(image,0,0);
@@ -385,12 +475,32 @@ export function drawActor(ctx: CanvasRenderingContext2D, items: Item[], frame: A
     if (a+b <= x+y) continue;
     if (chef && worktopBehind(item,x,y)) continue;
     const [i,j] = project(room,a,b);
-    const part = assets.get(furnitureKey(item, chef?.door ?? 0))!;
+    const part = assets.get(furnitureKey(item, chef?.door ?? 0, chef?.bowlOnTable))!;
     pen.save();
-    if (chef?.work?.station === item.kind && chef.angle < 180 && item.kind !== 'komachi') {
+    const station = chef?.work?.station === 'setdown' ? 'prep' : chef?.work?.station;
+    if (chef && station === item.kind && chef.angle < 180 && item.kind !== 'komachi') {
       // Only the apron and legs behind the near worktop edge are occluded.
       pen.beginPath();
-      pen.rect(0,anchor[1]-113,actor.width,actor.height);
+      if (item.kind === 'stove' || chef.work?.station === 'setdown') {
+        // Keep the chopsticks above the broth and hide the apron behind the counter.
+        const stove = item.kind === 'stove';
+        const pot = kitchenAnchors(item)[stove ? 0 : 1];
+        const radius = stove ? 56 : 40;
+        const [px,py] = project(room,pot.x,pot.y,stove ? pot.z : 1.411);
+        const cx = px-left, cy = py-top;
+        // The narrow opening keeps the apron behind the bowl on side views.
+        const edge = stove ? cy : cy-24;
+        pen.moveTo(0,edge);
+        pen.lineTo(cx-radius,edge);
+        pen.lineTo(cx-radius,cy);
+        pen.ellipse(cx,cy,radius,radius/2,0,Math.PI,0,true);
+        pen.lineTo(cx+radius,edge);
+        pen.lineTo(actor.width,edge);
+        pen.lineTo(actor.width,actor.height);
+        pen.lineTo(0,actor.height);
+      } else {
+        pen.rect(0,anchor[1]-113,actor.width,actor.height);
+      }
       pen.clip();
     }
     // At the counter the bowl and hands reach over the near edge.
@@ -445,15 +555,6 @@ export function drawWater(ctx: CanvasRenderingContext2D, items: Item[], sink: nu
   water.clearRect(0, 0, spray.width, spray.height);
   water.save();
   water.translate(48, 8);
-  // The uncut bunch from the first assembly pass moves beneath the stream.
-  const bunch = assets.get('greens')!;
-  const phase = progress * 6 * Math.PI;
-  water.save();
-  water.globalAlpha = Math.max(0, Math.min(1, (progress-.13)*12, (.87-progress)*12));
-  water.translate(6*Math.cos(phase), 36 + 4*Math.sin(phase));
-  water.scale(items[sink].angle%180 ? -.54 : .54, .54);
-  water.drawImage(bunch.image,-bunch.anchor[0],-bunch.anchor[1]);
-  water.restore();
   water.globalAlpha = flow;
   water.lineCap = 'round';
   for (let i = -3; i <= 3; i++) {
@@ -507,16 +608,6 @@ function compositeEffect(ctx: CanvasRenderingContext2D, layer: CanvasRenderingCo
   return [left, top, layer.canvas.width, layer.canvas.height] as const;
 }
 
-const hotFrames = import.meta.glob<string>('../../../art/komachi-2099/stove/boil/*.png', { eager:true, import:'default' });
-export function prepareStove(item: Item) {
-  for (let step = 0; step < 3; step++) {
-    const key = 'boil_' + item.angle + '_' + step;
-    if (!assets.has(key)) {
-      register(key, hotFrames['../../../art/komachi-2099/stove/boil/' + key + '.png'], specs[keyOf(item)].anchorGroundCenter);
-    }
-  }
-}
-
 const potLayer = document.createElement('canvas');
 potLayer.width = 256;
 potLayer.height = 352;
@@ -524,29 +615,62 @@ const potPen = potLayer.getContext('2d')!;
 
 export function drawStove(ctx: CanvasRenderingContext2D, items: Item[], stove: number, progress: number, room: Room) {
   const item = items[stove];
-  const { heat, steam, lid } = stoveState(progress);
+  const { heat, steam, turn } = stoveState(progress);
   const [pot] = kitchenAnchors(item);
   const [u,v] = project(room, pot.x, pot.y, pot.z);
   const left = Math.round(u) - 128, top = Math.round(v) - 222;
   const pen = potPen;
   pen.clearRect(0, 0, potLayer.width, potLayer.height);
   pen.save();
-  const hot = assets.get('boil_' + item.angle + '_' + lid);
+  const hot = assets.get('boil_' + item.angle);
   if (hot?.image.naturalWidth) {
     const [a,b] = project(room, ...center(item));
     pen.globalAlpha = heat;
     pen.drawImage(hot.image, Math.round(a - hot.anchor[0]) - left, Math.round(b - hot.anchor[1]) - top);
   }
 
-  // Overlapping wisps rise, widen and disperse. Their phase follows the shift clock.
-  const valve = stoveValve(item);
-  const [x,y] = project(room, valve.x, valve.y, valve.z);
-  pen.translate(x - left, y - top - lid * 2.5);
+  pen.translate(u-left,v-top-2);
+  // Project the surface as an ellipse. The noodles follow the chopsticks
+  // with a slight lag, while small bubbles break around the edge.
+  pen.save();
+  pen.scale(1,.5);
+  pen.beginPath();
+  pen.arc(0,0,54,0,Math.PI*2);
+  pen.clip();
+  pen.globalAlpha = heat * Math.max(0, Math.min(1, (24-progress*32)/4));
+  pen.lineCap = 'round';
+  for (let j=0;j<13;j++) {
+    pen.beginPath();
+    for (let k=0;k<=36;k++) {
+      const t = k/36;
+      const a = j*2.4 + t*(3.5+Math.sin(j*7)) - turn*Math.PI*1.6;
+      const r = 10+j*2.7 + 7*Math.sin(t*13+j*3+turn*5) + 3*Math.cos(t*33+j);
+      pen.lineTo(r*Math.cos(a),r*Math.sin(a));
+    }
+    pen.lineWidth = 4;
+    pen.strokeStyle = '#713015';
+    pen.stroke();
+    pen.lineWidth = 3;
+    pen.strokeStyle = j%3 ? '#efb855' : '#ffe59a';
+    pen.stroke();
+  }
+  for (let i=0;i<34;i++) {
+    const age = (progress*9+i*.37)%1;
+    const r = 24+24*Math.sin(i*7)**2;
+    pen.globalAlpha = steam*(1-age);
+    pen.strokeStyle = '#fff5bf';
+    pen.lineWidth = 1.8;
+    pen.beginPath();
+    pen.arc(r*Math.cos(i*2.4),r*Math.sin(i*2.4),1+age*6,0,Math.PI*2);
+    pen.stroke();
+  }
+  pen.restore();
+
   for (let i = 0; i < 24 && steam > 0; i++) {
     const age = (progress * 3.6 + i / 24) % 1;
     const drift = Math.sin(i * 2.4 + age * 4) * 13 + Math.sin(age * 8 + progress * 18) * 17;
     const radius = 7 + 34 * age;
-    const cx = age * drift, cy = -age * 123;
+    const cx = Math.sin(i*13)*36 + age * drift, cy = -age * 123;
     pen.globalAlpha = steam * .42 * (1 - age);
     const cloud = pen.createRadialGradient(cx, cy, 0, cx, cy, radius);
     cloud.addColorStop(0, '#fffdf1');
@@ -559,12 +683,11 @@ export function drawStove(ctx: CanvasRenderingContext2D, items: Item[], stove: n
 }
 
 // Transparent Blender passes share the prep table's ground anchor and bowl occlusion.
-const assemblyFrames = import.meta.glob<string>('../../../art/komachi-service/prep/assembly/*.png', { eager:true, import:'default' });
 export function prepareAssembly(item: Item) {
-  for (let step = 1; step <= 7; step++) {
+  for (const step of [1,2,3,4,6,7]) {
     const key = 'assembly_' + item.angle + '_' + step;
     if (!assets.has(key)) {
-      register(key, assemblyFrames['../../../art/komachi-service/prep/assembly/' + key + '.png'], specs[keyOf(item)].anchorGroundCenter);
+      register(key,assemblyFrames['../../../art/komachi-service/prep/assembly/'+key+'.png'],specs[keyOf(item)].anchorGroundCenter);
     }
   }
 }

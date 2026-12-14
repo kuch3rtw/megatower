@@ -1,17 +1,27 @@
 import { stages, type Room, cells, keyOf, names, points, specs, type Item } from './layout';
 import { findPath, facing, type Cell } from './path';
+import { stoveClip } from './kitchen';
 import ren from './ren-v7/ren.json';
 
 // Repeated 50 ms ticks can land just below a frame or task boundary.
 const clockTolerance = 1e-9;
-const boardTime = .96;
+// [V7 pose, assembly layer]. Poses 3 and 6 are the low points of the wrist.
+const chopping = [
+  [28,0], [29,0], [30,0], [31,0], [2,1], [4,1],
+  [3,2], [4,2], [5,2],
+  [6,3], [7,3], [8,3],
+  [6,4], [6,4],
+] as const;
+const boardTime = chopping.length * .08;
 const stepTime = .6;
 const platingStart = boardTime + stepTime;
-const prepDuration = 2.4;
+const prepDuration = platingStart + .84;
+const liftTime = 2.4;
 const tasks = [
-  ['komachi', 'Берёт продукты', 1.5],
-  ['sink', 'Моет зелень', 2],
   ['stove', 'Варит лапшу', 3.2],
+  ['setdown', 'Ставит миску', .8],
+  ['komachi', 'Берёт овощи', 1.5],
+  ['sink', 'Моет овощи', 2],
   ['prep', 'Собирает рамен', prepDuration],
   ['bar', 'Подаёт рамен', ren.serve.frames / ren.serve.fps],
 ] as const;
@@ -21,31 +31,40 @@ type Station = Exclude<typeof tasks[number][0], 'bar'>;
 // Repeat only the working part of each motion. Reach and recovery play once.
 const clips = {
   komachi: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],
-  sink: [0,1,2,3, 4,5,6,7,8,9,10,11, 4,5,6,7,8,9,10,11, 12,13,14,15],
-  stove: [0,1,2,3,4,5,6,7,8,9,10,11, 10,9,8,7,6,5,4, 5,6,7,8,9,10,11, 12,13,14,15],
-  board: [0,1,2,3,4,5,3,4,5,6,7,8],
+  sink: [0,1,2,3, 4,5,6,7,8,9,10,11, 4,5,6,7,8,9,10,11, 3,2,1,0],
+  stove: stoveClip,
+  setdown: [16,17,18,19,20,21,22,23],
+  board: chopping.map(([pose]) => pose),
   plate: [9,10,11,12,13,14,15,12,13,14,15],
 };
 
 function workPose(station: Station, seconds: number, duration: number) {
+  seconds += clockTolerance;
   const phase = station === 'prep' ? (seconds < platingStart ? 'board' : 'plate') : station;
   const clip = clips[phase];
   const progress = phase === 'board' ? seconds/boardTime :
     phase === 'plate' ? (seconds-platingStart)/(duration-platingStart) : seconds/duration;
   const frame = Math.min(clip.length-1,Math.floor(progress*clip.length));
-  return {station, index:clip[frame]};
+  return {station, index:clip[frame], greens:phase === 'board' ? chopping[frame][1] : undefined};
 }
 
-export function route(items: Item[], from: Cell, kind: Item['kind'], room: Room = stages[0]) {
+export function route(items: Item[], from: Cell, kind: Item['kind'] | 'setdown', room: Room = stages[0]) {
   const targets = items.flatMap((item,i) => {
-    if (item.kind !== kind) return [];
-    const free = points(items,i,item,room).filter(p => !p.guest && !p.blocked);
-    // Prep work cells are listed bowl first, board second. Start by the greens.
-    const slots = kind === 'prep' ? free.slice(-1) : free;
-    return slots.map(p => ({...p, angle:facing(...specs[keyOf(item)].npcFacing)}));
+    if (item.kind !== (kind === 'setdown' ? 'prep' : kind)) return [];
+    const cells = points(items,i,item,room);
+    // Select the bowl before filtering so a blocked bowl cannot redirect the drop to the board.
+    const slots = kind === 'setdown' ? cells.slice(0,1) : kind === 'prep' ? cells.slice(1,2) : cells;
+    return slots.filter(p => !p.guest && !p.blocked)
+      .map(p => ({...p, angle:facing(...specs[keyOf(item)].npcFacing)}));
   });
   return findPath(items,from,targets,room);
 }
+
+const journeys = {
+  transport:['stove','setdown'], walk:['prep','komachi'], raw:['komachi','sink'],
+  washed:['sink','prep'], carry:['prep','bar'],
+} as const;
+export type ChefClip = Station | keyof typeof journeys | 'noodles' | 'transfer' | 'plate';
 
 export class Chef {
   cell: Cell = {x:2,y:1};
@@ -64,6 +83,38 @@ export class Chef {
       .filter(p => !items.some(item => cells(item).some(([x,y]) => x===p.x && y===p.y)));
     const distance = (p: Cell) => Math.abs(p.x-start.x)+Math.abs(p.y-start.y);
     this.cell = free.sort((a,b) => distance(a)-distance(b))[0];
+  }
+
+  // A separate actor samples the live poses without advancing the current order.
+  static preview(items: Item[], room: Room, clip: ChefClip) {
+    const trip = clip in journeys ? journeys[clip as keyof typeof journeys] : undefined;
+    const kind = trip?.[1] ?? (clip === 'noodles' ? 'stove' :
+      clip === 'plate' || clip === 'transfer' ? 'prep' : clip);
+    const walking = !!trip;
+    const origin = trip?.[0] ?? (kind === 'setdown' ? 'prep' : kind);
+    const slots = items.flatMap((item,i) => item.kind === origin
+      ? points(items,i,item,room).filter(p => !p.guest && !p.blocked) : []);
+    const start = origin === 'prep' && kind === 'prep' ? slots.at(-1) : slots[0];
+    if (!start) return;
+    const actor = new Chef(items,start,room);
+    actor.step = tasks.findIndex(task => task[0] === kind)-1;
+    actor.advance();
+    if (actor.blocked || (walking && !actor.path.length)) return;
+    if (clip === 'transfer' && !actor.bowlCell) return;
+    const path = [actor.cell,...actor.path];
+    const offset = clip === 'noodles' ? liftTime : clip === 'plate' ? platingStart : clip === 'transfer' ? boardTime : 0;
+    const duration = walking ? actor.path.length*stepTime :
+      clip === 'stove' ? liftTime : clip === 'prep' ? boardTime : clip === 'transfer' ? stepTime : tasks[actor.step][2]-offset;
+    return {actor,duration,seek(seconds: number) {
+      if (walking) {
+        const i = Math.floor(seconds/stepTime);
+        actor.cell = path[i];
+        actor.path = path.slice(i+1);
+        actor.elapsed = seconds-i*stepTime;
+      } else {
+        actor.elapsed = offset+seconds;
+      }
+    }};
   }
 
   expand(room: Room) {
@@ -90,7 +141,7 @@ export class Chef {
     const [kind] = tasks[++this.step];
     const plan = route(this.items,this.cell,kind,this.room);
     if (!plan) {
-      this.blocked = 'Нет пути · ' + names[kind];
+      this.blocked = 'Нет пути · ' + (kind === 'setdown' ? 'Миска' : names[kind]);
       return;
     }
     if (kind === 'prep') {
@@ -117,15 +168,24 @@ export class Chef {
     }
   }
 
-  private walking(next: Cell, t: number, kind: Item['kind'], prep = 0) {
+  private walking(next: Cell, t: number, kind: Item['kind'] | 'setdown', prep = 0) {
     const dx = next.x-this.cell.x, dy = next.y-this.cell.y;
     const angle = facing(dx,dy);
     const carry = kind === 'bar' ? angle : undefined;
-    const pose = (carry === undefined ? 'walk' : 'carry')+Math.min(7,Math.floor(t*8));
+    const stride = Math.min(7,Math.floor(t*8));
+    const noodle = kind === 'setdown' ? 8+stride : undefined;
+    const vegetables = (kind === 'sink' || (kind === 'prep' && !prep)) ? stride : undefined;
+    const emptyBowl = kind === 'stove' ? 16+stride : undefined;
+    const pose = noodle !== undefined ? 'noodles'+noodle : vegetables !== undefined ? 'greens'+vegetables :
+      emptyBowl !== undefined ? 'stove'+emptyBowl : (carry === undefined ? 'walk' : 'carry')+stride;
+    const label = kind === 'setdown' ? 'Несёт миску' : vegetables !== undefined ? 'Несёт овощи' :
+      prep ? 'Собирает рамен' : 'В пути · '+names[kind];
     return {
-      angle, pose, carry, work:undefined, atCounter:false, serveFrame:0, serving:0, door:0, wash:0, boil:0, prep,
+      angle, pose, carry, noodle, vegetables, emptyBowl,
+      bowlOnTable:kind === 'komachi' || kind === 'sink' || kind === 'prep',
+      work:undefined, atCounter:false, serveFrame:0, serving:0, door:0, wash:0, boil:0, prep,
       x:this.cell.x+dx*t, y:this.cell.y+dy*t,
-      sprite:pose+'_'+angle, label:prep ? 'Собирает рамен' : 'В пути · '+names[kind],
+      sprite:pose+'_'+angle, label,
     };
   }
 
@@ -133,10 +193,19 @@ export class Chef {
     const next = this.path[0];
     const task = tasks[this.step];
     if (next) return this.walking(next,this.elapsed/stepTime,task[0]);
-    const label = this.blocked || task?.[1] || 'Ждёт заказ';
+    const label = this.blocked || (task?.[0] === 'stove' && this.elapsed+clockTolerance >= liftTime
+      ? 'Кладёт лапшу в миску' : task?.[1] || 'Ждёт заказ');
     const work = task && task[0] !== 'bar' && !this.blocked
       ? workPose(task[0], this.elapsed, task[2]) : undefined;
-    let pose = work ? work.station+work.index : 'idle';
+    // Transfer at the stove, walk with a full bowl, then release it onto the scale.
+    const noodle = work?.station === 'stove' && work.index >= 16 ? work.index-16 :
+      work?.station === 'setdown' ? work.index : undefined;
+    const vegetables = work?.station === 'komachi' && work.index >= 8 ? work.index :
+      work?.station === 'sink' ? 16+work.index :
+      work?.station === 'prep' && work.index >= 28 ? work.index : undefined;
+    const bowlOnTable = work?.station === 'setdown' && work.index >= 20 ||
+      task?.[0] === 'komachi' || task?.[0] === 'sink' || task?.[0] === 'prep';
+    let pose = noodle !== undefined ? 'noodles'+noodle : work ? work.station+work.index : 'idle';
     // Both ends of the pickup are closed. Pause and speed share the task clock.
     const door = task?.[0] === 'komachi' && !this.blocked
       ? Math.min(6, Math.floor(Math.min(this.elapsed, task[2] - this.elapsed) / .07))
@@ -146,8 +215,7 @@ export class Chef {
     // Leave time to reach for the ingredients and show the finished bowl.
     let prep = 0;
     if (work?.station === 'prep') {
-      prep = this.elapsed < platingStart ? Math.min(4,Math.floor((this.elapsed+.12)/.30))
-        : 5 + Math.floor(3*(this.elapsed-platingStart)/(prepDuration-platingStart));
+      prep = work.greens ?? (this.elapsed < platingStart + .56 ? 6 : 7);
     }
     // Take one real step along the table between chopping and plating.
     const transfer = (this.elapsed-boardTime)/stepTime;
@@ -166,7 +234,7 @@ export class Chef {
     const atCounter = serveFrame > 0 || (this.step < 0 && this.servings > 0);
     return {
       ...(this.bowlCell && transfer >= 1 ? this.bowlCell : this.cell),
-      angle:this.angle, pose, work, atCounter, serveFrame, carry:undefined,
+      angle:this.angle, pose, work, noodle, vegetables, emptyBowl:undefined, bowlOnTable, atCounter, serveFrame, carry:undefined,
       serving, door, wash, boil, prep, sprite:pose+'_'+this.angle, label,
     };
   }

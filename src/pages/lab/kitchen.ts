@@ -47,14 +47,16 @@ export function sinkOutlet(item: Item) {
   return modelPoint(item, -.368, -.047, 1.471);
 }
 
-// Top of the copper valve in komachi-2099/build.py.
-export function stoveValve(item: Item) {
-  return modelPoint(item, -.453, .179, 1.714);
-}
+// Two turns, lift, then transfer to the bowl in the left hand (poses 16–23).
+export const stoveClip = [
+  0,1,2,3, 4,5,6,7,8,9,10,11, 4,5,6,7,8,9,10,11,
+  12,13,14,15, 16,17,18,19,20,21,22,23,
+];
 
 export function stoveState(progress: number) {
   const heat = Math.max(0, Math.min(1, progress / .2, (1 - progress) / .16));
   const steam = Math.max(0, Math.min(1, (progress - .18) / .22, (1 - progress) / .18));
-  const pulse = Math.max(0, Math.sin(progress * Math.PI * 22 + .7 * Math.sin(progress * 27)));
-  return { heat, steam, lid: Math.round(2 * steam * pulse) };
+  const frame = progress * stoveClip.length;
+  const turn = Math.max(0, Math.min(2, (frame - 4) / 8));
+  return { heat, steam, turn };
 }

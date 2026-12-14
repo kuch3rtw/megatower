@@ -18,6 +18,8 @@ export function guestPlace(items: Item[], room: Room, angle = 90, row = 1) {
 
 export type GuestState = 'waiting' | 'served' | 'eating' | 'finished';
 
+const mealDuration = 7;
+
 // Visual time for one meal.
 export class Guest {
   private elapsed = Infinity;
@@ -31,7 +33,7 @@ export class Guest {
   }
 
   get state(): GuestState {
-    if (this.elapsed >= 7) return 'waiting';
+    if (this.elapsed >= mealDuration) return 'waiting';
     if (this.elapsed >= 5.4) return 'finished';
     return this.elapsed % 1.8 < .65 ? 'served' : 'eating';
   }
@@ -57,6 +59,8 @@ const smooth = (t: number) => {
   return x*x*(3-2*x);
 };
 
+export type GuestClip = 'arrival' | 'sit' | 'eat' | 'stand' | 'departure';
+
 export class Visit {
   private time = 0;
   private leaving = false;
@@ -65,6 +69,27 @@ export class Visit {
 
   constructor(items: Item[], room: Room) {
     this.plan = planVisit(items,room);
+  }
+
+  static preview(items: Item[], room: Room, clip: GuestClip) {
+    const actor = new Visit(items,room);
+    if (!actor.plan) return;
+    const arrival = actor.duration-lower;
+    const duration = clip === 'eat' ? mealDuration :
+      clip === 'sit' || clip === 'stand' ? lower : arrival;
+    actor.leaving = clip === 'departure' || clip === 'stand';
+    return {actor,duration,seek(seconds: number) {
+      if (clip === 'eat') {
+        actor.time = actor.duration;
+        actor.meal.serve();
+        actor.meal.tick(seconds);
+      } else if (actor.leaving) {
+        const end = clip === 'stand' ? actor.duration : arrival;
+        actor.time = end-Math.max(1e-6,seconds);
+      } else {
+        actor.time = (clip === 'sit' ? arrival : 0)+seconds;
+      }
+    }};
   }
 
   replan(items: Item[], room: Room) {

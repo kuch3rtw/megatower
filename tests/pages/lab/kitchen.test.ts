@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { project } from '../../../src/pages/lab/camera';
-import { worktopBehind, kitchenAnchors, sinkOutlet, stoveState, stoveValve } from '../../../src/pages/lab/kitchen';
+import { worktopBehind, kitchenAnchors, sinkOutlet, stoveState, stoveClip } from '../../../src/pages/lab/kitchen';
 import { initial, rotate, stages, type Item } from '../../../src/pages/lab/layout';
 
 test('marks only kitchen equipment, including both serving spots per counter', () => {
@@ -40,24 +40,19 @@ test('spray stays aligned with the tap after moving and rotating the sink', () =
   }
 });
 
-test('the steam valve follows the lid through each stove orientation', () => {
-  let stove: Item = { kind: 'stove', x: 2, y: 1, angle: 0 };
-  for (const [dx,dy] of [[0,-.198],[-.198,0],[0,.198],[.198,0]]) {
-    const [pot] = kitchenAnchors(stove);
-    const valve = stoveValve(stove);
-    expect(valve.x - pot.x).toBeCloseTo(dx);
-    expect(valve.y - pot.y).toBeCloseTo(dy);
-    expect(valve.z).toBeGreaterThan(pot.z);
-    stove = rotate(stove);
+test('Ren stirs twice before lifting the noodles to take them to the bowl', () => {
+  expect(stoveClip.slice(4,12)).toEqual([4,5,6,7,8,9,10,11]);
+  expect(stoveClip.slice(12,20)).toEqual(stoveClip.slice(4,12));
+  expect(stoveClip.slice(20)).toEqual([12,13,14,15,16,17,18,19,20,21,22,23]);
+  for (const [frame,turn] of [[4,0],[12,1],[20,2],[27,2]]) {
+    expect(stoveState(frame/stoveClip.length).turn).toBe(turn);
   }
 });
 
 test('the burner heats before boiling and cools to the original sprite', () => {
-  expect(stoveState(.1)).toEqual({ heat: .5, steam: 0, lid: 0 });
+  expect(stoveState(.1)).toEqual({ heat: .5, steam: 0, turn: 0 });
   expect(stoveState(.5).steam).toBe(1);
-  const frames = Array.from({length: 100}, (_, i) => stoveState(i / 100).lid);
-  expect([...new Set(frames)].sort()).toEqual([0, 1, 2]);
-  expect(stoveState(1)).toEqual({ heat: 0, steam: 0, lid: 0 });
+  expect(stoveState(1)).toEqual({ heat: 0, steam: 0, turn: 2 });
 });
 
 test('the corner of a long worktop cannot mask a hand passing in front of it', () => {

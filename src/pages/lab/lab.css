@@ -53,7 +53,7 @@ footer[hidden] { display: flex; visibility: hidden }
   #shift button { font-size:12px; padding:0 7px }
 }
 @media (max-height:500px) and (min-width:650px) {
-  #shift { grid-area:1/1; z-index:1 }
+  #playback { grid-area:1/1; z-index:1 }
   header { grid-area:1/1; height:46px }
   body { grid-template-rows:auto 0 1fr auto }
   main { grid-area:3/1 }
@@ -126,3 +126,24 @@ footer[hidden] { display: flex; visibility: hidden }
 }
 #entrance.cutaway { --glass:.08 }
 #entrance.cutaway:enabled:is(:hover,:focus-visible,[aria-expanded=true]) { --glass:1 }
+
+#playback { display:grid; justify-items:center; gap:7px; min-width:0 }
+#animations { display:flex; align-items:center; gap:2px; padding:3px; border-radius:12px; background:#11161ddd; border:1px solid #ffffff24 }
+#animations button { font-size:12px; padding:0 6px; height:32px; white-space:nowrap }
+#animations button:disabled, #animations select:disabled { opacity:.45; cursor:default }
+#animations button[data-id=arrival] { margin-left:8px }
+#animations select { display:none; color:#ffd3a1; font:inherit; background:#191f28; border:0; border-radius:8px; padding:6px; color-scheme:dark }
+#timeline { accent-color:#73ebca; width:150px; margin:0 10px; cursor:pointer }
+@media (max-width:1200px), (max-height:500px) {
+  #animations button { display:none }
+  #animations select { display:block }
+  #animations { padding:2px }
+  #playback { display:flex; justify-content:center; flex-wrap:wrap; align-items:center }
+}
+@media (max-height:500px) {
+  #playback { grid-area:2/1 }
+  body { grid-template-rows:auto auto 1fr auto }
+}
+@media (max-width:380px) {
+  #timeline { width:110px }
+}

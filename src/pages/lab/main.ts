@@ -1,8 +1,9 @@
 import { kitchenAnchors } from './kitchen';
+import { animations, makePreview, type Animation } from './preview';
 import { Visit } from './guest';
 import { Chef } from "./chef";
 import { canvasOffset, centered, constrain, dimensions, project } from './camera';
-import { draw, drawActor, positionOutside, drawWater, drawStove, drawAssembly, prepareAssembly, prepareKitchen, prepareStove, prepareDoor, ready, pick, delta } from './room';
+import { draw, drawActor, positionOutside, drawWater, drawStove, drawAssembly, prepareAssembly, prepareKitchen, prepareDoor, ready, pick, delta } from './room';
 import entry from '../../../art/komachi-room/entrance/entry.json';
 import { stages, entrance, initial, names, size, rotate, conflict, points, type Item } from './layout';
 
@@ -38,6 +39,11 @@ let original: Item | undefined;
 let loaded = false;
 let chef = new Chef(items);
 const visit = new Visit(items,room);
+let preview: ReturnType<typeof makePreview>;
+const timeline = document.querySelector<HTMLInputElement>('#timeline')!;
+const controls = document.querySelector<HTMLElement>('#animations')!;
+const menu = controls.querySelector('select')!;
+let saved: {paused:boolean; speed:number; zoom:number; x:number; y:number} | undefined;
 const slider = doorway.querySelector<HTMLElement>('.slider')!;
 const outside = new Image();
 outside.id = 'outside';
@@ -45,18 +51,19 @@ outside.alt = '';
 outside.hidden = true;
 stage.append(outside);
 function syncEntrance() {
-  const person = layers.furniture && selected < 0 && (visit.frame ?? visit.seated);
+  const guest = preview?.visit ?? visit;
+  const person = layers.furniture && selected < 0 && (guest.frame ?? guest.seated);
   outside.hidden = !person || person.y <= room.rows;
   if (person && 'sprite' in person && !outside.hidden) positionOutside(outside,person,room,canvas.style.transform);
   // Cut away the foreground where it would hide a diner in the small room.
   const behind = person && person.y < room.rows - .5 && Math.abs(person.x-person.y+room.rows-entrance(room).x-1) < 1.65;
   doorway.classList.toggle('cutaway',!!behind);
-  if (!visit.active && !doorway.disabled) return;
-  doorway.disabled = visit.active;
-  const shift = visit.door * entry.travel / 2;
-  slider.style.transform = visit.active ? 'translate('+shift*tileWidth+'px,'+shift*tileHeight+'px)' : '';
+  if (!guest.active && !doorway.disabled) return;
+  doorway.disabled = guest.active;
+  const shift = guest.door * entry.travel / 2;
+  slider.style.transform = guest.active ? 'translate('+shift*tileWidth+'px,'+shift*tileHeight+'px)' : '';
   doorway.setAttribute('aria-expanded', String(shift > 0));
-  doorway.title = visit.active ? 'Автоматический вход' : 'Открыть дверь';
+  doorway.title = guest.active ? 'Автоматический вход' : 'Открыть дверь';
 }
 let previousWalker: ReturnType<typeof drawActor> | undefined;
 let paintedGuest = visit.state;
@@ -68,12 +75,16 @@ const screen = canvas.getContext('2d')!;
 let previousActor: ReturnType<typeof drawActor> | undefined;
 let previousEffect: ReturnType<typeof drawWater>;
 let paintedDoor = 0;
+let paintedBowl = false;
 function paint(full = false) {
+  const guest = preview?.visit ?? visit;
   const editing = selected >= 0 || !layers.furniture;
   syncEntrance();
-  const frame = chef.frame;
-  const door = editing ? 0 : frame.door;
-  const guestChanged = paintedGuest !== visit.state;
+  const frame = (preview?.chef ?? chef).frame;
+  const bowlOnTable = !!(!editing && (!preview || preview.chef) && frame.bowlOnTable);
+  if (paintedBowl !== bowlOnTable) full = true;
+  const door = editing || (preview && !preview.chef) ? 0 : frame.door;
+  const guestChanged = paintedGuest !== guest.state;
   if (full || door !== paintedDoor || guestChanged) {
     const ctx = background.getContext('2d')!;
     const fridge = items[fridgeIndex];
@@ -81,11 +92,10 @@ function paint(full = false) {
       prepareDoor(fridge);
       if (full) {
         prepareKitchen(items);
-        prepareStove(items[stove]);
         prepareAssembly(items[prep]);
       }
     }
-    const place = guestChanged && visit.seated;
+    const place = guestChanged && guest.seated;
     const [u,v] = place ? project(room, place.x, place.y) : project(room, fridge.x + .5, fridge.y + .5);
     if (guestChanged && door !== paintedDoor) full = true;
     // Include the extended door, contact shadow and overlapping furniture.
@@ -96,14 +106,15 @@ function paint(full = false) {
       ctx.rect(left, top, 600, 700);
       ctx.clip();
     }
-    draw(ctx, layers, items, selected, room, door, visit.state, editing ? undefined : visit.seated);
+    draw(ctx, layers, items, selected, room, door, guest.state, editing ? undefined : guest.seated, bowlOnTable);
     ctx.restore();
     if (!full) {
       screen.clearRect(left, top, 600, 700);
       screen.drawImage(background, left, top, 600, 700, left, top, 600, 700);
     }
     paintedDoor = door;
-    paintedGuest = visit.state;
+    paintedBowl = bowlOnTable;
+    paintedGuest = guest.state;
   }
   // Restore the old sprite bounds before drawing the next frame.
   if (full || previousActor) {
@@ -118,27 +129,92 @@ function paint(full = false) {
     screen.drawImage(background,left,top,w,h,left,top,w,h);
   }
   previousEffect = undefined;
-  if (!editing && frame.wash) previousEffect = drawWater(screen, items, sink, frame.wash, room);
-  if (!editing && frame.boil) previousEffect = drawStove(screen, items, stove, frame.boil, room);
-  if (!editing && frame.prep) previousEffect = drawAssembly(screen, items, prep, frame.prep, room);
+  const showCook = !editing && (!preview || !!preview.chef);
+  if (showCook && frame.wash) previousEffect = drawWater(screen, items, sink, frame.wash, room);
+  if (showCook && frame.boil) previousEffect = drawStove(screen, items, stove, frame.boil, room);
+  if (showCook && frame.prep) previousEffect = drawAssembly(screen, items, prep, frame.prep, room);
   button('pause').disabled = editing;
   button('speed').disabled = editing;
   const action = button('action');
-  action.classList.toggle('warn',!!chef.blocked && !editing);
+  action.classList.toggle('warn',!!chef.blocked && !preview && !editing);
   const label = editing ? 'Смена на паузе' : frame.label;
   if (action.textContent !== label) action.textContent = label;
-  previousActor = editing ? undefined : drawActor(screen,items,frame,room);
-  const walker = !editing && visit.frame;
+  previousActor = showCook ? drawActor(screen,items,frame,room) : undefined;
+  const walker = !editing && guest.frame;
   previousWalker = walker && outside.hidden ? drawActor(screen,items,walker,room) : undefined;
 }
-button('pause').onclick = () => {
-  paused = !paused;
+function setPaused(value: boolean) {
+  paused = value;
   button('pause').textContent = paused ? 'Дальше' : 'Пауза';
-};
+}
+button('pause').onclick = () => setPaused(!paused);
 button('speed').onclick = () => {
   speed = speed === 1 ? 2 : speed === 2 ? .5 : 1;
   button('speed').textContent = speed + '×';
 };
+const ids = Object.keys(animations) as Animation[];
+for (const id of ids) {
+  const control = document.createElement('button');
+  control.dataset.id = id;
+  control.textContent = animations[id];
+  control.onclick = () => play(id);
+  control.disabled = true;
+  controls.append(control);
+  menu.add(new Option(animations[id],id));
+}
+menu.disabled = true;
+menu.onchange = () => play(menu.value as Animation);
+timeline.oninput = () => {
+  if (!preview) return;
+  setPaused(true);
+  preview.seek(timeline.valueAsNumber/1000);
+  paint(true);
+};
+function play(id: Animation) {
+  const clip = makePreview(items,room,id);
+  if (!clip && id !== 'shift') return;
+  preview = clip;
+  menu.value = id;
+  controls.querySelectorAll('button').forEach(control => {
+    control.setAttribute('aria-pressed',String(control.dataset.id === id));
+  });
+  timeline.hidden = !clip;
+  timeline.value = '0';
+  button('action').hidden = !!clip;
+  button('actor').textContent = clip ? (clip.chef ? 'Рэн' : 'Гость') : 'Рэн';
+  if (clip) {
+    saved ??= {paused,speed,zoom,x,y};
+    setPaused(false);
+    const frame = clip.chef?.frame;
+    const person = clip.visit.seated ?? clip.visit.frame;
+    const focus = frame ? {x:frame.x+.5,y:frame.y+.5} : person;
+    if (focus) {
+      const travel = id === 'arrival' || id === 'departure' || id === 'carry' || id === 'transport' || id === 'walk' || id === 'raw' || id === 'washed';
+      const target = travel ? fitZoom() : clampZoom(Math.max(zoom,id === 'noodles' ? 3 : 2));
+      const scale = baseScale()*target;
+      const offset = canvasOffset(room,scale);
+      const [u,v] = project(room,focus.x,focus.y,1.2);
+      const center = travel ? centered(room,scale) : {x:-offset.left-u*scale,y:-offset.top-v*scale};
+      view(target,center.x-x,center.y-y);
+    }
+  } else if (saved) {
+    setPaused(saved.paused);
+    speed = saved.speed;
+    button('speed').textContent = speed+'×';
+    view(saved.zoom,saved.x-x,saved.y-y);
+    saved = undefined;
+  }
+  paint(true);
+}
+function refreshClips() {
+  const controlsById = controls.querySelectorAll('button');
+  ids.forEach((id,i) => {
+    const unavailable = id !== 'shift' && !makePreview(items,room,id);
+    controlsById[i].disabled = menu.options[i].disabled = unavailable;
+  });
+  menu.disabled = false;
+  play('shift');
+}
 let previous = 0;
 function animate(now: number) {
   requestAnimationFrame(animate);
@@ -146,19 +222,27 @@ function animate(now: number) {
   if (dt < 1/30) return;
   previous = now;
   if (paused || selected >= 0 || !layers.furniture) return;
+  const seconds = Math.min(dt,.1)*speed;
+  if (preview) {
+    preview.tick(seconds);
+    timeline.valueAsNumber = Math.round(preview.progress*1000);
+    paint();
+    return;
+  }
   const before = chef.frame;
   const servings = chef.servings;
-  const seconds = Math.min(dt,.1)*speed;
   const walking = visit.active;
   visit.tick(seconds);
   chef.tick(seconds, visit.hasOrder);
   if (chef.servings !== servings) visit.serve();
   const after = chef.frame;
   if (walking || visit.active || visit.state !== paintedGuest || before.x !== after.x || before.y !== after.y || before.sprite !== after.sprite ||
-      before.serving !== after.serving || before.prep !== after.prep || before.boil !== after.boil || before.wash !== after.wash || before.door !== after.door || before.label !== after.label) paint(walking !== visit.active);
+      before.bowlOnTable !== after.bowlOnTable || before.serving !== after.serving || before.prep !== after.prep || before.boil !== after.boil || before.wash !== after.wash || before.door !== after.door || before.label !== after.label) paint(walking !== visit.active);
 }
 function render() {
   const item = items[selected];
+  controls.inert = !!item || !layers.furniture;
+  timeline.disabled = !!item || !layers.furniture;
   doorway.hidden = !layers.walls || !!item;
   perimeter.hidden = !!item || !stages[level+1];
   button('tools').hidden = !!item;
@@ -188,8 +272,10 @@ function finish(save: boolean) {
   if (!original || (save && conflict(items,selected,items[selected],room))) return;
   if (!save) items[selected] = original;
   else if (items[selected] !== original) {
+    if (preview) play('shift');
     chef = new Chef(items,chef.cell,room);
     visit.replan(items,room);
+    refreshClips();
   }
   original = undefined;
   selected = -1;
@@ -214,6 +300,7 @@ window.onkeydown = e => {
 };
 ready.then(() => {
   render();
+  refreshClips();
   loaded = true;
   button('expand').disabled = false;
   view(1);
@@ -296,6 +383,7 @@ button('reset').onclick = () => {
 locks.forEach(lock => lock.onclick = () => button('expand').click());
 button('expand').onclick = () => {
   if (selected >= 0 || !stages[level+1]) return;
+  if (preview) play('shift');
   room = stages[++level];
   items.push(...room.additions);
   const bounds = dimensions(room);
@@ -303,6 +391,7 @@ button('expand').onclick = () => {
   canvas.height = background.height = bounds.height;
   chef.expand(room);
   visit.replan(items,room);
+  refreshClips();
   const next = stages[level+1];
   button('size').textContent = room.columns + ' × ' + room.rows;
   canvas.setAttribute('aria-label', 'Лапшичная KOMACHI, ' + room.columns + ' на ' + room.rows + ' клеток');

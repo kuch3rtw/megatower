@@ -9,11 +9,17 @@
 </head>
 <body>
   <header><strong>MEGATOWER <b>LAB</b></strong><a href="./">К башне ↗</a></header>
-  <section id="shift" aria-label="Смена повара">
-    <strong>Рэн</strong><span id="action">Ждёт заказ</span>
-    <button id="pause">Пауза</button>
-    <button id="speed" title="Скорость смены">1×</button>
-  </section>
+  <div id="playback">
+    <section id="shift" aria-label="Управление воспроизведением">
+      <strong id="actor">Рэн</strong><span id="action">Ждёт заказ</span>
+      <input id="timeline" type="range" min="0" max="1000" value="0" aria-label="Позиция в анимации" hidden>
+      <button id="pause">Пауза</button>
+      <button id="speed" title="Скорость смены">1×</button>
+    </section>
+    <nav id="animations" aria-label="Повтор анимации">
+      <select aria-label="Выбрать анимацию"></select>
+    </nav>
+  </div>
   <main>
     <canvas aria-label="Лапшичная KOMACHI, 8 на 7 клеток"></canvas>
     <div id="perimeter" hidden>
