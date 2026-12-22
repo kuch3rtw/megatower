@@ -1,18 +1,17 @@
 import { entrance, points, type Item, type Room } from './layout';
 import { findPath, facing } from "./path";
-import opposite from "../../../art/ren-guest/eat_270.json";
-import front from '../../../art/ren-guest/eat_90.json';
 
+const looks = ['mechanic', 'courier'] as const;
 export function guestPlace(items: Item[], room: Room, angle = 90, row = 1) {
-  const pose = angle === 90 ? front : opposite;
+  const side = angle === 90 ? 1 : -1;
   const table = items.find(item => item.kind === 'table');
   if (!table) return;
-  const seat = items.find(item => item.kind === 'chair' && item.angle === pose.rotationDegreesCCW &&
+  const seat = items.find(item => item.kind === 'chair' && item.angle === angle &&
     item.x === table.x + (angle === 90 ? -1 : 2) && item.y === table.y + row);
   if (!seat || !points(items, items.indexOf(table), table, room)
     .some(p => p.x === seat.x && p.y === seat.y && !p.blocked)) return;
   const x = seat.x + (angle === 90 ? .59 : .41), y = seat.y + .5;
-  const [dx,dy,z] = pose.bowlOffset;
+  const dx = .858*side, dy = -.031*side, z = 1.19;
   return { table, seat, x, y, bowl: { x: x + dx, y: y + dy, z } };
 }
 
@@ -108,6 +107,13 @@ export class Visit {
     return start + (this.plan?.path.length ?? 0)*stride + lower;
   }
 
+  get look() { return looks[this.index % looks.length]; }
+
+  get portrait() {
+    if (!this.seated) return;
+    return this.look + '_' + (this.state === 'eating' ? 12 : 11) + '_' + this.seated.seat.angle;
+  }
+
   get available() { return !!this.plan; }
   get departing() { return this.leaving; }
   get betweenVisits() { return this.time < 0; }
@@ -174,7 +180,7 @@ export class Visit {
       const pose = 8 + Math.min(3,Math.floor(t*4));
       return {
         x:x+(place.x-x)*t, y:y+(place.y-y)*t,
-        sprite:'guest_'+pose+'_'+place.seat.angle, alpha:1, backrest:side < 0
+        look:this.look, sprite:'guest_'+pose+'_'+place.seat.angle, alpha:1, backrest:side < 0
       };
     }
     const a = path[i], b = path[i+1];
@@ -186,7 +192,7 @@ export class Visit {
     return {
       x:a.x+.5 + ((b ? b.x+.5 : x)-a.x-.5)*t,
       y:a.y+.5 + ((b ? b.y+.5 : y)-a.y-.5)*t,
-      sprite:'guest_'+(this.leaving ? 7-step : step)+'_'+angle,
+      look:this.look, sprite:'guest_'+(this.leaving ? 7-step : step)+'_'+angle,
       alpha:smooth(this.time/.45), backrest:false
     };
   }

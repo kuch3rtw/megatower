@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#08141d" />
+    <title>Мастерская Рэна · MEGATOWER</title>
+    <link rel="icon" href="./icons/pwa-192.png" />
+    <link rel="stylesheet" href="/src/pages/workshop/style.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <a href="./lab.html">← LAB</a>
+        <span>MEGATOWER <b> / 09</b></span>
+      </header>
+      <section class="view">
+        <h1>Мастерская Рэна</h1>
+        <div class="monitor">
+          <div id="bay">
+            <div class="reticle" aria-hidden="true"></div>
+            <div id="platform">
+              <img
+                alt=""
+                src="/art/workshop/bench.webp"
+                srcset="/art/workshop/bench.webp 1120w, /art/workshop/bench-hd.webp 2800w"
+                sizes="(max-width: 800px) 96vw, 700px"
+                width="1120"
+                height="1000"
+              />
+              <canvas width="602" height="602" aria-label="Рэн на поворотной платформе"></canvas>
+            </div>
+          </div>
+          <div class="turn">
+            <button id="left" aria-label="Повернуть влево">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M7 3 3 7l4 4M3 7h10c5 0 8 2.6 8 6s-4 6-9 6c-4 0-7-1.6-8-4" />
+              </svg>
+            </button>
+            <button id="zoom" aria-pressed="false"></button>
+            <button id="right" aria-label="Повернуть вправо">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M7 3 3 7l4 4M3 7h10c5 0 8 2.6 8 6s-4 6-9 6c-4 0-7-1.6-8-4" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </section>
+      <section class="equipment">
+        <div class="heading">
+          <h2>Снаряжение</h2>
+          <span id="count"></span>
+        </div>
+        <div id="parts"></div>
+        <div class="spec" aria-live="polite">
+          <div class="heading"><b id="partName">Установка модулей</b><span id="state"></span></div>
+          <p id="description">
+            Коснись модуля, чтобы установить его и увидеть на Рэне. Повторный тап снимет модуль.
+          </p>
+          <p role="status" id="status"></p>
+        </div>
+        <a class="launch" href="./shift.html">К миссии «Тихий груз»<span>→</span></a>
+      </section>
+    </main>
+    <script type="module" src="/src/pages/workshop/main.ts"></script>
+  </body>
+</html>

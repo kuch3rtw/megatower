@@ -1,7 +1,7 @@
 import { stages, type Room, cells, keyOf, names, points, specs, type Item } from './layout';
 import { findPath, facing, type Cell } from './path';
 import { stoveClip } from './kitchen';
-import ren from './ren-v7/ren.json';
+import ren from './ren.json';
 
 // Repeated 50 ms ticks can land just below a frame or task boundary.
 const clockTolerance = 1e-9;

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#09131d" />
+    <title>Тихий груз · MEGATOWER</title>
+    <link rel="icon" href="./icons/pwa-192.png" />
+    <link rel="stylesheet" href="/src/pages/shift/style.css" />
+  </head>
+  <body>
+    <canvas
+      aria-label="Склад. Коснись пола, чтобы идти. Коснись предмета, чтобы подойти и использовать его."
+    ></canvas>
+    <main>
+      <header>
+        <a class="brand" href="./lab.html" aria-label="Вернуться в LAB">
+          <svg viewBox="0 0 32 32">
+            <path fill="currentColor" d="M2 25V9l6-3v16zm10 3V5l6-3v23zm10-5V10l6 3v13z" />
+          </svg>
+          ← LAB <span>/ 09</span>
+        </a>
+        <div class="tools">
+          <button id="zoom" aria-label="Масштаб"></button>
+          <button id="sound" aria-label="Звук"></button>
+          <button id="history" aria-label="История попыток"></button>
+          <button id="help" aria-label="Как играть"></button>
+          <button id="pause" aria-label="Пауза" hidden></button>
+        </div>
+      </header>
+      <section class="mission">
+        <div class="summary">
+          <div id="intel" hidden></div>
+          <div id="warning" hidden>
+            <div class="row"><span id="phase"></span><b id="remaining"></b></div>
+            <div class="meter"><div></div></div>
+            <small id="pace"></small>
+          </div>
+
+          <h1>Тихий груз</h1>
+          <p id="objective">Забери кейс К-17 и вернись в лифт</p>
+        </div>
+        <div class="clock">
+          <b id="timer">00:00</b>
+          <div id="health"></div>
+        </div>
+      </section>
+      <div id="stage"></div>
+      <footer>
+        <div class="feedback">
+          <button id="drop" hidden>Положить</button>
+          <div id="toast" role="status">Прибытие на склад…</div>
+        </div>
+        <div id="setup">
+          <p id="detail"></p>
+          <div class="launch">
+            <a href="./workshop.html">Мастерская ↗</a>
+            <button class="primary" id="start" disabled>Начать вылазку</button>
+          </div>
+        </div>
+        <div hidden id="playing">
+          <div class="row" id="context"></div>
+          <div class="slots" id="controls"></div>
+        </div>
+      </footer>
+    </main>
+    <dialog>
+      <div class="row">
+        <h2 id="title"></h2>
+        <button id="close" aria-label="Закрыть"></button>
+      </div>
+      <div id="body"></div>
+      <div id="actions"></div>
+    </dialog>
+    <script type="module" src="/src/pages/shift/main.ts"></script>
+  </body>
+</html>

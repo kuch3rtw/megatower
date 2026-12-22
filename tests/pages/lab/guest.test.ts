@@ -118,3 +118,18 @@ test('the aisle connects each expanded entrance to the side of the occupied seat
     visit.serve();
   }
 });
+
+test('both visitors keep their own outfit from the doorway to the table and back', () => {
+  for(const [index,look] of ['mechanic','courier'].entries()){
+    const visit = new Visit(initial,stages[0],index);
+    expect(visit.frame?.look).toBe(look);
+    visit.tick(20);
+    const angle = visit.seated!.seat.angle;
+    expect(visit.portrait).toBe(look+'_11_'+angle);
+    visit.serve();
+    visit.tick(1);
+    expect(visit.portrait).toBe(look+'_12_'+angle);
+    visit.tick(7);
+    expect(visit.frame?.look).toBe(look);
+  }
+});

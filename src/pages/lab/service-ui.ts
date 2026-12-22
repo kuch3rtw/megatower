@@ -63,7 +63,7 @@ export function servicePanel(service: Service, refresh: () => void, updateMarker
     const queue = service.queue;
     slots.forEach(({card,order,title,info,duration,state,prep,compact,dish,timer},i) => {
       const ticket = queue[i];
-      compact.hidden = card.hidden = !ticket;
+      if (compact.hidden !== !ticket) compact.hidden = card.hidden = !ticket;
       if (!ticket) return;
       const active = ticket === service.active;
       const priority = ticket === service.next;
@@ -80,14 +80,16 @@ export function servicePanel(service: Service, refresh: () => void, updateMarker
         compact.title = description;
         compact.setAttribute('aria-label',description);
       }
-      compact.disabled = active;
-      compact.setAttribute('aria-pressed',String(priority));
+      if (compact.disabled !== active) compact.disabled = order.disabled = active;
+      if (compact.getAttribute('aria-pressed') !== String(priority)) {
+        compact.setAttribute('aria-pressed',String(priority));
+        order.setAttribute('aria-pressed',String(priority));
+      }
       dish.classList.toggle('urgent',left <= 15);
       state.classList.toggle('urgent',left <= 15);
-      order.disabled = active;
-      order.setAttribute('aria-pressed',String(priority));
       set(prep,ticket.prepared ? 'Овощи ✓' : active ? 'В работе' : 'Овощи −' + prepCost + ' CR');
-      prep.disabled = active || ticket.prepared || service.account.cash < prepCost;
+      const unavailable = active || ticket.prepared || service.account.cash < prepCost;
+      if (prep.disabled !== unavailable) prep.disabled = unavailable;
     });
   }
   return {update,dialog,panel,times,openOrders};

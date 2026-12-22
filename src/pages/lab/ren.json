@@ -1,0 +1,14 @@
+{
+  "spriteSize": [352, 464],
+  "anchorGroundCenter": [176, 404],
+  "counterOffset": 0.119,
+  "bowlReach": 0.764,
+  "counterHeight": 1.19,
+  "serve": {"frames": 61, "fps": 20, "contactFrame": 33},
+  "columns": 8,
+  "shift": [
+    "idle",
+    "walk0", "walk1", "walk2", "walk3", "walk4", "walk5", "walk6", "walk7",
+    "carry0", "carry1", "carry2", "carry3", "carry4", "carry5", "carry6", "carry7"
+  ]
+}

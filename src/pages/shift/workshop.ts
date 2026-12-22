@@ -1,0 +1,375 @@
+import { fixed, pt, type Game, type Point } from './game';
+import { PropMotion } from './props';
+
+export function makeWorkshop(
+  c: CanvasRenderingContext2D,
+  camera: { s: number },
+  screen: (p: Point, z?: number) => Point,
+  line: (a: Point, b: Point, color: string, w?: number) => void,
+  dot: (p: Point, r: number, color: string) => void,
+  glow: (p: Point, r: number, color: string) => void,
+  ring: (p: Point, r: number, color: string, w?: number) => void,
+  ease: (t: number) => number,
+) {
+  let standby = false;
+  const mint = '#7ff5dc',
+    amber = '#ffca76',
+    red = '#ff765d';
+  const motion = new PropMotion();
+  const at = (x: number, y: number, z: number) => screen(pt(x, y), z);
+
+  // Both fans rotate in the YZ plane under stationary protection rings.
+  function extractor(y: number, z: number, radius: number, angle: number) {
+    const center = at(0.209, y, z),
+      s = camera.s * radius;
+    c.save();
+    c.translate(center.x, center.y);
+    c.transform(96 * s, -48 * s, 0, 117.5755 * s, 0, 0);
+    c.beginPath();
+    c.arc(0, 0, 0.922, 0, Math.PI * 2);
+    c.clip();
+    // The cavity hides the baked grille behind the rotating impeller.
+    const cavity = c.createRadialGradient(0, 0, 0.1, 0, 0, 0.92);
+    cavity.addColorStop(0, '#1b2431');
+    cavity.addColorStop(1, '#080e18');
+    c.fillStyle = cavity;
+    c.fillRect(-1, -1, 2, 2);
+    const face = c.createLinearGradient(0, -0.26, 0, 0.22);
+    face.addColorStop(0, standby ? '#162133' : '#282e3a');
+    face.addColorStop(0.45, standby ? '#36445c' : '#677182');
+    face.addColorStop(0.58, standby ? '#273243' : '#3e485f');
+    face.addColorStop(1, standby ? '#142738' : '#1f3848');
+    c.save();
+    c.rotate(angle);
+    for (let i = 0; i < 7; i++) {
+      c.rotate((2 * Math.PI) / 7);
+      c.beginPath();
+      c.moveTo(0.12, -0.07);
+      c.bezierCurveTo(0.48, -0.41, 0.84, -0.23, 0.86, -0.11);
+      c.lineTo(0.83, 0.19);
+      c.quadraticCurveTo(0.48, 0.05, 0.12, 0.08);
+      c.globalAlpha = 0.77 + 0.19 * Math.sin(angle + (i * 2 * Math.PI) / 7);
+      c.fillStyle = face;
+      c.fill();
+      c.strokeStyle = standby ? '#445065' : '#91a0b27a';
+      c.lineWidth = 0.016;
+      c.stroke();
+    }
+    c.restore();
+    for (const r of [0.43, 0.68]) {
+      c.beginPath();
+      c.arc(0, 0, r, 0, 2 * Math.PI);
+      c.strokeStyle = '#101926';
+      c.lineWidth = 0.051;
+      c.stroke();
+      c.strokeStyle = '#64778c';
+      c.lineWidth = 0.012;
+      c.stroke();
+    }
+    for (let i = 0; i < 4; i++) {
+      c.rotate(Math.PI / 4);
+      line(pt(-1, 0), pt(1, 0), '#0c1826', 0.042);
+    }
+    dot(pt(0, 0), 0.21, '#101524');
+    dot(pt(0, -0.02), 0.153, standby ? '#303b54' : '#8192a1');
+    dot(pt(0, 0), 0.09, '#29394b');
+    c.restore();
+  }
+
+  function lockerPoint(u: number, z: number, angle = motion.angle, out = 0.0) {
+    return at(
+      0.535 + u * Math.sin(angle) + out * Math.cos(angle),
+      3.56 + u * Math.cos(angle) - out * Math.sin(angle),
+      z,
+    );
+  }
+  function lockerDoor() {
+    const a = motion.angle;
+    if (a < 0.003) return;
+    const panel = (start: number, end: number, low: number, high: number, color: string, angle = a) => {
+      c.beginPath();
+      for (const q of [
+        lockerPoint(start, low, angle),
+        lockerPoint(end, low, angle),
+        lockerPoint(end, high, angle),
+        lockerPoint(start, high, angle),
+      ])
+        c.lineTo(q.x, q.y);
+      c.closePath();
+      c.fillStyle = color;
+      c.fill();
+    };
+    const s = camera.s;
+    // Interior, rail, shelf and a hanging work coat in the crack.
+    panel(0, 0.889, 0.078, 2.4, '#050e18', 0);
+    panel(0.4, 0.83, 0.44, 1.76, '#102632', 0);
+    panel(0.59, 0.83, 1.48, 1.54, '#786145', 0);
+    for (const z of [0.34, 1.93]) panel(0.02, 0.86, z, z + 0.034, '#446075', 0);
+    panel(0.831, 0.872, 0.14, 2.32, standby ? '#236371' : '#53aeac', 0);
+    panel(0, 0.884, 0.081, 2.39, standby ? '#123444' : '#196978');
+    panel(0.02, 0.857, 0.137, 2.34, standby ? '#114354' : '#237f87');
+    panel(0.854, 0.884, 0.09, 2.38, '#0e293a');
+    panel(0.014, 0.874, 2.34, 2.38, '#89bfc1');
+    for (let i = 0; i < 5; i++) {
+      const z = 1.89 + i * 0.065;
+      panel(0.18, 0.7, z, z + 0.036, '#0b2132');
+      panel(0.18, 0.7, z - 0.012, z, standby ? '#40747c' : '#58a7ae');
+    }
+    panel(0.204, 0.68, 1.445, 1.6, standby ? '#778994' : '#d4d7b6');
+    panel(0.145, 0.316, 0.93, 1.378, '#0b1927');
+    const handle = (z: number) => lockerPoint(0.23, z, a, 0.063);
+    line(handle(0.99), handle(1.33), '#060f1b', 12 * s);
+    line(handle(0.99), handle(1.33), '#adbdba', 7 * s);
+    const x = lockerPoint(0.44, 1.747);
+    c.save();
+    c.translate(x.x, x.y);
+    c.transform(s * (Math.cos(a) - Math.sin(a)), -s * 0.5 * (Math.cos(a) + Math.sin(a)), 0, s, 0, 0);
+    c.fillStyle = '#d9e7dc';
+    c.font = 'bold 15px sans-serif';
+    c.textAlign = 'center';
+    c.fillText('L - 2', 0, 0);
+    c.fillStyle = '#144255';
+    c.font = 'bold 10px sans-serif';
+    c.fillText('STAFF', 0, 30);
+    c.restore();
+  }
+
+  function tuning(g: Game) {
+    const age = g.time - g.rangAt;
+    const volume = age < 2.1 ? 1 : g.radioAt ? 0.52 : motion.cue('radio') * 0.72;
+    if (volume < 0.01) return;
+    const s = camera.s,
+      t = g.time;
+    const beat = volume * (0.5 + 0.5 * Math.sin(22 * t));
+    // A flexible antenna rebounds with the speaker cone. The tuner is
+    // intentionally silent until Ren actually winds the timer.
+    const spring = at(0.105, 6.56 + 0.12 * beat, 2.14 + 0.08 * beat);
+    line(at(0.105, 6.3, 1.48), spring, '#152130', 4 * s);
+    line(at(0.105, 6.3, 1.48), spring, '#bdcfdb', 2 * s);
+    glow(spring, (15 + beat * 34) * s, '#ffb942a0');
+    dot(spring, (3 + beat * 3) * s, '#ffce87');
+    const needle = 6 + 0.25 * Math.sin(t * 7) * volume;
+    line(at(0.43, needle, 1.345), at(0.43, needle, 1.452), '#ef4021', Math.max(1.6, s * 5));
+    for (const y of [5.77, 6.23]) {
+      const q = at(0.446 + beat * 0.052, y, 1.2);
+      c.save();
+      c.translate(q.x, q.y);
+      c.transform(s, -0.5 * s, 0, 1.22 * s, 0, 0);
+      dot(pt(0, 0), 12.8 + beat * 4.65, '#08101b');
+      dot(pt(0, 0), 10 + beat * 3.8, standby ? '#2a445a' : '#506474');
+      dot(pt(0, 0), 6 + beat * 2, '#192535');
+      dot(pt(0, -1), 3 + beat * 1.6, '#a8b7b9');
+      c.restore();
+      if (beat > 0.12) {
+        c.save();
+        c.globalAlpha = beat;
+        for (const side of [-1, 1]) {
+          const v = side * (0.18 + beat * 0.06);
+          line(at(0.46, y + v, 1.13), at(0.46 + beat * 0.045, y + v, 1.265), '#f4cc87', Math.max(1.1, 3 * s));
+        }
+        c.restore();
+      }
+    }
+  }
+
+  function handleCase(p: Point, z: number, size: number, lift: number) {
+    const swivel = 0.12 + lift * 1.43;
+    const s = camera.s * size;
+    const grip = (side: number, height: number) =>
+      at(
+        p.x + 0.16 * side * size,
+        p.y + 0.202 * size * height * Math.cos(swivel),
+        z + size * (0.517 + 0.202 * height * Math.sin(swivel)),
+      );
+    c.save();
+    c.lineCap = 'round';
+    for (const side of [-1, 1]) {
+      line(grip(side, 0), grip(side, 1), '#131c24', 7 * s);
+      line(grip(side, 0), grip(side, 1), '#adbdc5', 3 * s);
+    }
+    line(grip(-1, 1), grip(1, 1), '#0e1a26', 10 * s);
+    line(grip(-0.87, 1), grip(0.87, 1), '#384352', 5 * s);
+    c.restore();
+  }
+
+  function airAndPower(g: Game) {
+    standby = !g.power;
+    const t = motion.rotor + g.rideTime + (g.departing ? 2 * g.rideRemaining : 0),
+      s = camera.s;
+    extractor(6.68, 2.39, 0.63, t * 2.48);
+    for (const mirror of [false, true]) {
+      const roof = (x: number, y: number, z: number) => (mirror ? at(y, x, z) : at(x, y, z));
+      for (const x of [-2.55, -0.84]) {
+        const hub = roof(x, -4.66, 3.49);
+        c.save();
+        c.translate(hub.x, hub.y);
+        c.scale(s, s * 0.5);
+        c.rotate((mirror ? -1 : 1) * t * (2.1 - 0.22 * x));
+        c.fillStyle = standby ? '#172739' : '#284963';
+        for (let i = 0; i < 8; i++) {
+          c.rotate(Math.PI / 4);
+          c.beginPath();
+          c.moveTo(15, 0);
+          c.lineTo(58, -18);
+          c.lineTo(73, 5);
+          c.lineTo(20, 8);
+          c.fill();
+        }
+        c.restore();
+        dot(hub, 7 * s, standby ? '#263346' : '#5b8399');
+      }
+      const beacon = roof(-3.52, -3.99, 4.39);
+      if (Math.cos(t * 2.35) > 0.77) {
+        glow(beacon, 58 * s, '#ff43208c');
+        dot(beacon, 6 * s, '#ff8664');
+      }
+    }
+    if (g.power) {
+      // Scrolling telemetry on the dispatch monitors.
+      for (const x of [4.52, 5.39]) {
+        const z = 1.58 - 0.304 * ((t * 0.38 + x) % 1);
+        line(at(x - 0.347, 0.228, z), at(x + 0.34, 0.228, z), '#8cffff68', 2.8 * s);
+        const cursor = at(x + 0.23, 0.23, 1.595);
+        if (Math.sin(t * 6 + x) > 0) dot(cursor, 3 * s, mint);
+      }
+    }
+    // Two short survey ribbons. Under the pallet they stream towards the
+    // open end. At the rail a loose tie is disturbed by the vault.
+    for (const tunnel of [true, false]) {
+      const q = motion.cue(tunnel ? 'tunnel' : 'rail');
+      const passing =
+        g.transit?.id === (tunnel ? 'tunnel' : 'rail') ? Math.sin(Math.PI * g.crossingProgress) : 0;
+      const wave = Math.sin(t * 4.9 + (tunnel ? 1 : 0));
+      const dx = 0.06 * wave + q * (0.15 + 0.09 * wave) + passing * 0.24;
+      const knot = (f: number) =>
+        tunnel
+          ? at(5.71 + 0.048 * Math.sin(t * 5 + 4 * f) * f, 3.616 + dx * f, 1.1 - 0.364 * f + dx * f * 0.21)
+          : at(3.5 + dx * f, 1.44 + 0.025 * f, 1.085 - 0.32 * f + 0.19 * dx * f);
+      const color = standby ? '#974334' : '#de4826';
+      line(knot(0), knot(0.5), color, 8 * s);
+      line(knot(0.5), knot(1), color, 9 * s);
+      line(knot(0.72), knot(0.85), standby ? '#b8a78c' : '#ffdf95', 9 * s);
+    }
+  }
+
+  function latch(g: Game) {
+    if (g.open) return;
+    const slide = motion.cue('door');
+    const s = camera.s;
+    for (const side of [-1, 1]) {
+      const x = 2 + side * (0.42 + 0.117 * (1 - slide));
+      line(at(x - 0.127, 2.707, 1.29), at(x + 0.127, 2.707, 1.29), '#0a1a2a', 11 * s);
+      line(at(x - 0.115, 2.707, 1.29), at(x + 0.115, 2.707, 1.29), '#91a7af', 6 * s);
+      line(at(x, 2.707, 1.227), at(x, 2.707, 1.353), '#152935', 6 * s);
+    }
+    if (slide) glow(at(2, 2.69, 2.2), slide * 72 * s, '#ffb74dbb');
+  }
+
+  function cartTracks(g: Game) {
+    const nudge = motion.cue('cart');
+    if (!nudge) return;
+    const s = camera.s;
+    c.save();
+    for (const side of [-1, 1]) {
+      if (!g.canRoll(side)) continue;
+      for (const y of [4.68, 5.32]) {
+        for (let j = 0; j < 4; j++) {
+          const x = g.cart.x + side * (0.69 + j * 0.227);
+          c.globalAlpha = nudge * (0.55 + 0.45 * Math.sin(g.time * 10 - j * 1.6));
+          line(at(x - 0.07, y, 0.062), at(x + 0.07, y, 0.062), '#8dfae6', Math.max(1.7, 6 * s));
+        }
+      }
+    }
+    c.restore();
+  }
+  // Mechanical parts are projected in room coordinates so camera zoom and pan
+  // keep the handles, hinges and indicators attached to the baked scenery.
+  function mechanisms(g: Game, lever: number) {
+    const s = camera.s,
+      e = g.effect,
+      age = e ? g.time - e.t : 10;
+    c.save();
+    c.lineCap = 'round';
+    const pivot = screen(pt(7, 0.5), 1.15);
+    const handle = screen(pt(7, 0.65 + 0.12 * Math.sin(Math.PI * lever)), 1.42 - 0.54 * lever);
+    line(pivot, handle, '#0c1826', 17 * s);
+    line(pivot, handle, '#a8b5bd', 8 * s);
+    const tip = pt(handle.x + 20 * s, handle.y + 10 * s),
+      base = pt(handle.x - 20 * s, handle.y - 10 * s);
+    line(tip, base, '#3b2112', 19 * s);
+    line(tip, base, '#ffb239', 12 * s);
+    const led = screen(pt(7.23, 0.47), 1.73);
+    glow(led, 29 * s, g.power ? mint : red);
+    dot(led, 5 * s, g.power ? mint : red);
+    if (g.power && motion.rattle > 0.16) {
+      const charge = (motion.rattle - 0.16) / 0.14;
+      const fuse = at(6.83, 0.56, 1.46);
+      glow(fuse, charge * 78 * s, '#7dfdffba');
+      for (let i = 0; i < 3; i++) {
+        const end = at(
+          6.83 + 0.18 * Math.cos(g.time * 23 + i * 2),
+          0.59,
+          1.5 + charge * 0.26 * Math.sin(2 * i + 1),
+        );
+        line(fuse, end, '#fff8cc', 2.4 * s);
+      }
+    }
+    if (e?.item === 'light' && age > 0.21 && age < 0.55) {
+      const t = (age - 0.21) / 0.34;
+      glow(handle, 110 * s * (1 - t), '#96eeffcc');
+      for (let i = 0; i < 11; i++) {
+        const u = i * 2.4;
+        const spark = (f: number) =>
+          pt(handle.x + s * f * Math.cos(u) * 110, handle.y + s * (f * Math.sin(u) * 63 + 85 * f * f));
+        line(spark(t), spark(t * 0.81), i % 2 ? '#aaf4ff' : '#ffce87', 2 * s);
+      }
+    }
+    lockerDoor();
+    tuning(g);
+    if (g.hidden) glow(screen(pt(0.53, 4), 2.02), 34 * s, '#58ffd9b8');
+    const music = g.time - g.rangAt;
+    if (g.radioAt || music < 2.1) {
+      const k = music < 2.1 ? music * 3 : g.time * 1.6;
+      const lamp = screen(pt(0.4, 6), 1.39);
+      glow(lamp, (36 + 23 * Math.sin(k * 6)) * s, amber);
+      for (const y of [5.77, 6.23]) {
+        const q = screen(pt(0.41, y), 1.2);
+        c.save();
+        c.translate(q.x, q.y);
+        c.transform(1, -0.5, 0, 1, 0, 0);
+        for (let j = 0; j < 2; j++) {
+          const f = (k + 0.5 * j) % 1;
+          c.globalAlpha = 1 - f;
+          c.beginPath();
+          c.arc(0, 0, (12 + f * (music < 2.1 ? 60 : 18)) * s, 0, Math.PI * 2);
+          c.strokeStyle = amber;
+          c.lineWidth = 4 * s;
+          c.stroke();
+        }
+        c.restore();
+      }
+    }
+    if (g.cargo || (e?.item === 'lift' && age < 1.6)) {
+      for (const [x, y] of [
+        [5.61, 8.44],
+        [8.44, 5.61],
+      ]) {
+        const theta = g.animationTime * 7.5;
+        const center = at(x, y, 1.726 + g.platformHeight);
+        const ray = at(x + 0.23 * Math.cos(theta), y + 0.23 * Math.sin(theta), 1.726 + g.platformHeight);
+        line(center, ray, '#ffb04165', 10 * s);
+        glow(ray, 42 * s, '#ffb433a8');
+      }
+    }
+    if (e?.item === 'lift' && age < 1.6) {
+      for (let i = 0; i < 3; i++) {
+        const pulse = ease((age - i * 0.18) / 0.9);
+        c.globalAlpha = 1 - pulse;
+        ring(screen(fixed.lift, g.platformHeight + 0.1 + pulse * 0.5), s * (50 + pulse * 110), amber, 2.4);
+      }
+    }
+    c.restore();
+  }
+
+  return { motion, mechanisms, airAndPower, lockerPoint, latch, cartTracks, handleCase };
+}

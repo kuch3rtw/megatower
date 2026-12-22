@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#11151b">
+  <link rel="icon" href="./icons/pwa-192.png">
   <title>KOMACHI · MEGATOWER LAB</title>
   <link rel="stylesheet" href="/src/pages/lab/lab.css">
 </head>
@@ -14,6 +15,11 @@
       <select aria-label="Выбрать анимацию"></select>
     </nav>
     <a href="./">К башне ↗</a>
+    <nav class="districts" aria-label="Локации">
+      <a aria-current="page" href="./lab.html">Лапшичная</a>
+      <a href="./workshop.html">Мастерская</a>
+      <a href="./shift.html">Миссия <span aria-hidden="true">↗</span></a>
+    </nav>
   </header>
   <div id="playback">
     <section id="shift" aria-label="Управление воспроизведением">
@@ -29,7 +35,9 @@
     </section>
   </div>
   <main title="Удерживайте предмет, чтобы переместить его">
-    <canvas aria-label="Лапшичная KOMACHI, 8 на 7 клеток"></canvas>
+    <div id="room">
+      <canvas aria-label="Лапшичная KOMACHI, 8 на 7 клеток"></canvas>
+    </div>
     <div id="perimeter" hidden>
       <div class="tape"></div><div class="tape"></div>
       <button class="lock" type="button"></button><button class="lock" type="button"></button>
@@ -41,6 +49,7 @@
     </button>
     <output>Собираем комнату…</output>
   </main>
+  <canvas id="skyline" aria-hidden="true"></canvas>
   <section id="service" hidden aria-label="Заказы">
     <div class="queue">
       <button id="manage" aria-haspopup="dialog">Заказы</button>

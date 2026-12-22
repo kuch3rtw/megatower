@@ -1,0 +1,100 @@
+import { expect, it } from 'vitest';
+import { fixed, Game, pt } from '../../../src/pages/shift/game';
+import { choosePose, frameFor } from '../../../src/pages/shift/cast';
+import ren from '../../../art/shift/ren.json';
+import guard from '../../../art/shift/guard.json';
+
+it('maps world directions to the dimetric views and clamps the last action frame', () => {
+  expect(frameFor([ren.walk, 0], 0)).toEqual(ren.walk.frames[0]);
+  expect(frameFor([ren.walk, 0], -Math.PI / 2)).toEqual(ren.walk.frames[3]);
+  expect(frameFor([guard.aim, 0], Math.PI / 4)).toEqual(guard.aim.frames[1]);
+  expect(frameFor([ren.vault, 1], Math.PI * 2)).toEqual(ren.vault.frames.at(-4));
+  for (const atlas of [ren, guard]) {
+    for (const strip of Object.values(atlas)) {
+      expect(strip.frames.length % strip.views).toBe(0);
+      for (const [x, y, w, h, dx, dy, index] of strip.frames) {
+        if (
+          x < 0 ||
+          y < 0 ||
+          w <= 0 ||
+          h <= 0 ||
+          x + w > 2048 ||
+          y + h > 2048 ||
+          dx < -176 ||
+          dy < -302 ||
+          !Number.isInteger(index)
+        )
+          throw Error('Invalid frame');
+      }
+    }
+  }
+});
+it('keeps the case with its owner on the floor, on patrol and in the crawlway', () => {
+  const g = new Game();
+  g.started = true;
+  g.pos = pt(6, 4);
+  g.guard = pt(1, 2);
+  g.wait = 10;
+  g.quiet = true;
+  g.parcel = { kind: 'ren' };
+  expect(choosePose(g, false)[0]).toBe(ren.lowhold);
+  g.interact('tunnel');
+  g.holdTunnel();
+  g.advanceFrame(2);
+  expect(g.waitingInside).toBe(true);
+  const held = choosePose(g, false);
+  expect(held[0]).toBe(ren.slide);
+  g.advanceFrame(1.3);
+  expect(choosePose(g, false)[1]).toBeCloseTo(held[1]);
+  g.leaveTunnel();
+  g.advanceFrame(2);
+  g.dropCase();
+  expect(choosePose(g, false)[0]).toBe(ren.floor);
+  g.parcel = { kind: 'guard' };
+  expect(choosePose(g, true)[0]).toBe(guard.hold);
+  g.wait = 0;
+  g.next = pt(2, 2);
+  expect(choosePose(g, true)[0]).toBe(guard.haul);
+});
+it('switches from throw to vault and from patrol to aim and report', () => {
+  const g = new Game();
+  g.started = true;
+  g.pos = pt(3, 1);
+  g.guard = pt(1, 6);
+  g.wait = 8;
+  g.parcel = { kind: 'ren' };
+  g.interact('rail');
+  expect(choosePose(g, false)[0]).toBe(ren.toss);
+  g.advanceFrame(1.6);
+  expect(choosePose(g, false)[0]).toBe(ren.vault);
+  g.mode = 'aim';
+  expect(choosePose(g, true)[0]).toBe(guard.aim);
+  g.mode = 'report';
+  expect(choosePose(g, true)[0]).toBe(guard.radio);
+});
+it('keeps one hand on the cargo while operating equipment or reporting', () => {
+  const g = new Game();
+  g.parcel = { kind: 'ren' };
+  g.effect = { kind: 'use', item: 'light', p: g.pos, q: pt(7, 0), t: g.time };
+  expect(choosePose(g, false)[0]).toBe(ren.loadedpanel);
+  g.effect.item = 'cart';
+  expect(choosePose(g, false)[0]).toBe(ren.loadedpush);
+  g.parcel = { kind: 'guard' };
+  g.mode = 'report';
+  expect(choosePose(g, true)[0]).toBe(guard.loadedradio);
+  g.mode = 'aim';
+  expect(choosePose(g, true)[0]).toBe(guard.loadedaim);
+});
+it('switches to the carried case exactly as its pickup animation finishes, even when moving', () => {
+  const g = new Game();
+  g.parcel = { kind: 'ren' };
+  g.route.push(pt(3, 1));
+  for (const kind of ['use', 'magnet'] as const) {
+    g.effect = { kind, item: 'case', p: g.pos, q: fixed.case, t: 0 };
+    const end = kind === 'magnet' ? 0.46 : 0.49;
+    g.time = end - 0.01;
+    expect(choosePose(g, false)[0]).toBe(ren.grab);
+    g.time = end;
+    expect(choosePose(g, false)[0]).toBe(ren.haul);
+  }
+});
