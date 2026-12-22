@@ -32,7 +32,7 @@ it('maps world directions to the dimetric views and clamps the last action frame
 it('keeps the case with its owner on the floor, on patrol and in the crawlway', () => {
   const g = new Game();
   g.started = true;
-  g.pos = pt(6, 4);
+  g.pos = pt(7, 4);
   g.guard = pt(1, 2);
   g.wait = 10;
   g.quiet = true;
@@ -97,4 +97,12 @@ it('switches to the carried case exactly as its pickup animation finishes, even 
     g.time = end;
     expect(choosePose(g, false)[0]).toBe(ren.haul);
   }
+});
+it('shows the radio pose only during the call before interception', () => {
+  const g = new Game();
+  g.assign('intercept', pt(6, 6), 0.4);
+  g.next = pt(4, 4);
+  expect(choosePose(g, true)[0]).toBe(guard.radio);
+  g.wait = 0;
+  expect(choosePose(g, true)[0]).toBe(guard.walk);
 });

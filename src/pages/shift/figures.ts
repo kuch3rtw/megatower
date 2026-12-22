@@ -46,10 +46,12 @@ flat in float surface;
 uniform sampler2D room;
 uniform float night;
 uniform float cloak;
+uniform float reveal;
 out vec4 pixel;
 void main(){
   float z=32.+texture(room,location.xy/vec2(textureSize(room,0))).r*15.9375;
-  if(z+.07<location.z)discard;
+  bool covered=z+.07<location.z;
+  if(covered && reveal==0.)discard;
   vec3 eye=vec3(.612372,.612372,.5),N=normalize(n);
   // Keep the large planes readable when a sleeve is only a few pixels wide.
   vec3 light=normalize(vec3(-.21,.78,.96));
@@ -75,7 +77,9 @@ void main(){
     float scan = smoothstep(.87,1.,cos(height*39.+cloak*22.));
     col = col*.47 + vec3(.14,.96,.89)*(.27+.66*(1.-facing)+.32*scan);
   }
-  pixel=vec4(col,1.);
+  // Keep the feet behind the foreground even when revealing the torso.
+  float alpha=covered ? reveal * mix(.32,1.,smoothstep(.05,1.,height)) : 1.;
+  pixel=vec4(col*alpha,alpha);
 }`;
 
 async function load(url: string) {
@@ -116,7 +120,8 @@ export async function createStage(urls: string[], depth?: DepthPass, resolution 
       anchor = uniform('anchor'),
       bones = uniform('bones[0]'),
       night = uniform('night'),
-      cloak = uniform('cloak');
+      cloak = uniform('cloak'),
+      reveal = uniform('reveal');
     // Bind one depth map per actor. The clear border of the cropped map
     // extends outwards, so it cannot repeat over Ren on the freight lift.
     function upload(pass?: DepthPass) {
@@ -171,6 +176,7 @@ export async function createStage(urls: string[], depth?: DepthPass, resolution 
       z = 0,
       dark = false,
       blink = 0,
+      throughCover = 0,
     ) => {
       const mesh = models[i];
       g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT);
@@ -185,6 +191,7 @@ export async function createStage(urls: string[], depth?: DepthPass, resolution 
       g.uniformMatrix4fv(bones, false, pose);
       g.uniform1f(night, +dark);
       g.uniform1f(cloak, blink);
+      g.uniform1f(reveal, throughCover * 0.8);
       g.drawElements(g.TRIANGLES, mesh.count, g.UNSIGNED_SHORT, 0);
       return surface;
     };
@@ -209,11 +216,21 @@ export async function makeFigures(depth: DepthPass, ladder: DepthPass) {
     _dir: number,
     standby: boolean,
     previewTime: number,
+    reveal = 0,
   ) => {
     const motion = motions[+watch];
     motion.update(game, previewTime);
     const a = project(p);
-    const frame = stage(+watch, motion.bones, motion.yaw, a, p.z, standby, watch ? 0 : game.cloakLeft);
+    const frame = stage(
+      +watch,
+      motion.bones,
+      motion.yaw,
+      a,
+      p.z,
+      standby,
+      watch ? 0 : game.cloakLeft,
+      reveal,
+    );
     ctx.drawImage(frame, a.u - 192, a.v - 304);
   };
 }

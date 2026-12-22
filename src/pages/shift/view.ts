@@ -1,14 +1,27 @@
 import { bridge, passingTrain } from './transit';
 import { paintSkyline } from '../../shared/lib/skyline';
 import { RoomCamera } from './camera';
+import { hitsCase, readerPost, vaultFloor, vaultProp } from './vaultTap';
 import { makeWorkshop } from './workshop';
 import { floorExample, type Hint } from './guide';
 import { visibilityDistance } from './cone';
 import { PatrolPreview } from './preview';
 import { makeFigures } from './figures';
-import { project, roomWidth, roomHeight, centerU, ladderOrigin } from './projection';
+import { badgeOffset } from './motion';
+import { makeCutaway, propOpacity, revealRen } from './occlusion';
+import {
+  project,
+  roomWidth,
+  roomHeight,
+  centerU,
+  ladderOrigin,
+  hitsRack,
+  hitsCart,
+  hitsComputer,
+} from './projection';
 import {
   clear,
+  diagnosticDuration,
   firstCell,
   sensorRadius,
   lastCell,
@@ -35,7 +48,8 @@ const images = import.meta.glob<string>('../../../art/shift/*.{webp,png}', {
 });
 const art: Record<string, HTMLImageElement> = {};
 const dimmed: Record<string, HTMLCanvasElement> = {};
-let standby = false;
+let standby = false,
+  spriteActors = false;
 const canvas = document.querySelector('canvas')!,
   c = canvas.getContext('2d')!;
 const mint = '#7ff5dc',
@@ -52,6 +66,7 @@ const height = {
   radio: 1.44,
   cart: 1.68,
   light: 1.85,
+  computer: 1.46,
   door: 1.78,
   barrel: 1.12,
   service: 0.07,
@@ -69,6 +84,7 @@ let displaySize = '',
 // Depth is measured along the camera axis. The room stores 16 steps per
 // unit from 32, each prop stores 64 steps per unit relative to its foot.
 let roomDepth: Uint8ClampedArray;
+let cutaway: ReturnType<typeof makeCutaway>;
 type Prop = 'gate' | 'case' | 'cart';
 const props = new Map<Prop, ReturnType<typeof prepareProp>>();
 function prepareProp(id: Prop) {
@@ -90,6 +106,16 @@ function prepareProp(id: Prop) {
   const scale = id === 'cart' ? 1 : w / h,
     pivot = h / 2 + (96 * Math.sqrt(1.5)) / scale;
   let key = '';
+  // Reuse the prop depth and its current wall mask for picking. No GPU
+  // readback on tap, and no invisible rectangle across the open entrance.
+  function contains(tap: Point, foot: Point) {
+    const s = camera.s * scale;
+    const x = Math.floor((tap.x - foot.x) / s + w / 2);
+    const y = Math.floor((tap.y - foot.y) / s + pivot);
+    if (!key || x < 0 || x >= w || y < 0 || y >= h) return false;
+    const i = (y * w + x) * 4;
+    return bytes[i] !== 255 && !mask.data[i + 3];
+  }
   function draw(p: Point, z: number, size: number) {
     const origin = world(p, z),
       ratio = size * scale;
@@ -128,7 +154,7 @@ function prepareProp(id: Prop) {
       s = camera.s * ratio;
     c.drawImage(canvas, a.x - w * 0.5 * s, a.y - pivot * s, w * s, h * s);
   }
-  return draw;
+  return { draw, contains };
 }
 function inFrontOfRail(p: Point) {
   const { w, h, x, y, s } = camera;
@@ -186,6 +212,7 @@ export async function preload() {
   const ladder = readDepth('ladderDepth', offset.u, offset.v);
   const mask = room.pixels;
   roomDepth = mask;
+  cutaway = makeCutaway(mask);
   for (const id of ['cart', 'case', 'gate'] as const) props.set(id, prepareProp(id));
   prepareFloor(mask);
   prepareSensors();
@@ -197,6 +224,7 @@ export async function preload() {
   else {
     const [{ makeCast }] = await Promise.all([import('./cast'), loadArt(true)]);
     actors = makeCast(art, room, ladder);
+    spriteActors = true;
   }
   resize();
 }
@@ -246,25 +274,89 @@ function markerHeight(g: Game, id: Item) {
   if (id === 'lift') return height.lift + g.platformHeight;
   return id === 'case' && g.parcel.kind === 'floor' ? 0.39 : height[id];
 }
-export function hit(g: Game, p: Point, magnet = false) {
+const reader = () => screen(readerPost, 1.55);
+// Same scale and local axes as the character shader. Leave a generous
+// touch radius for the guard's sway and for the smaller sprite fallback.
+function badgePoint(p: Point, heading: number, check = 0) {
+  const [x, y, z] = badgeOffset(check);
+  const c = Math.cos(heading),
+    s = Math.sin(heading);
+  return screen(pt(p.x + (c * x + s * y) * 0.0119, p.y + (c * y - s * x) * 0.0119), z * 0.0119);
+}
+export function hitsCard(g: Game, p: Point) {
+  if (
+    !g.started ||
+    g.hidden ||
+    g.transit ||
+    !g.warehouseControls ||
+    g.hasCard ||
+    !g.caseProtected ||
+    g.doorLocked ||
+    dist(g.guard, g.pos) > 2.6
+  )
+    return false;
+  const badge = badgePoint(g.guard, g.heading, g.cardCheck);
+  if (!g.canPrepareTheft && !g.cardCheck && vaultFloor(g, floor(p))) return false;
+  const radius = Math.max(14, 58 * camera.s);
+  return (
+    dist(p, badge) < radius ||
+    (g.canPrepareTheft && dist(p, screen(g.guard, 1.42)) < Math.max(12, 72 * camera.s)) ||
+    (g.cardCheck > 0 && dist(p, reader()) < radius)
+  );
+}
+export function hit(g: Game, p: Point, magnet = false, drag = false) {
   if (!g.warehouseControls) return;
+  const cell = floor(p);
+  const walking = !magnet && vaultFloor(g, cell);
+  const gate = gatePose(g);
+  // The closed panel and the dispatch desk project over vault cells.
+  // Keep the centres walkable even when the camera is zoomed out.
+  const floorDistance = walking ? dist(p, screen(cell)) / camera.s : Infinity;
+  if (gate.settled && (g.open || floorDistance >= 18) && props.get('gate')?.contains(p, screen(gate.pos)))
+    return 'door';
+  if (hitsCase(g, p, screen, camera.s)) return 'case';
+  if (!walking && g.canScanCard && dist(p, reader()) < Math.max(9, 42 * camera.s)) return 'door';
   let winner: Item | undefined,
     best = Infinity;
   for (const id of items) {
+    if (id === 'door' && !magnet) continue;
     if ((!g.canPickUp && id === 'case') || (magnet && !['case', 'door', 'cart'].includes(id))) continue;
     if ((id === 'service' && !g.canService) || (id === 'barrel' && !g.canShiftBarrel)) continue;
     const tag = tags.get(id);
+    if (id === 'computer' && floorDistance < 13) continue;
     if (tag && Math.abs(tag.x - p.x) < tag.half && Math.abs(tag.y - p.y) < 13) return id;
-    if (id === 'cart' && inFrontOfRail(p)) continue;
+    if (id === 'computer') {
+      if (hitsComputer(p, screen(fixed.computer), camera.s)) return id;
+      continue;
+    }
+    if (walking || id === 'door') continue;
+    if (id === 'cart') {
+      const base = screen(g.cart);
+      if (hitsCart(p, base, camera.s, magnet || drag)) {
+        // The chassis occupies its own blocked cell even when the lift
+        // stack overlaps it. Do not extend that exception to the load.
+        if ((cell.x === g.cart.x && cell.y === g.cart.y) || !inFrontOfRail(p)) return id;
+      }
+      continue;
+    }
+    if (id === 'tunnel') {
+      // The lit lintel and the rollers belong to one physical target in every light state.
+      if (hitsRack(p, screen(fixed.tunnel), camera.s) && !winner) winner = id;
+      continue;
+    }
     for (const strip of strips) {
       if (strip.id !== id) continue;
       const gap = stripDistance(p, strip.a, strip.b);
-      if (gap < Math.max(9, 18 * camera.s) && gap < best) {
+      // Padding around the right lift lamp otherwise covers the rack sill and
+      // its approach on small phones, especially when carrying the case.
+      const besideRack = id === 'lift' && strip.a.x > screen(fixed.lift).x;
+      const radius = besideRack ? 18 * camera.s : Math.max(9, 18 * camera.s);
+      if (gap < radius && gap < best) {
         winner = id;
         best = gap;
       }
     }
-    if (id === 'rail' || id === 'tunnel') {
+    if (id === 'rail') {
       const d = dist(p, passageMarker(id));
       if (d < Math.max(14, 68 * camera.s) && d < best) {
         winner = id;
@@ -274,13 +366,7 @@ export function hit(g: Game, p: Point, magnet = false) {
     }
     const a = screen(g.at(id), markerHeight(g, id)),
       b = screen(g.at(id), id === 'lift' ? g.platformHeight : 0);
-    // The breaker is a tall cabinet with the handle on the front face.
-    // Include the casing, down to its base, but leave the adjacent floor free.
-    if (
-      id === 'door' &&
-      stripDistance(p, screen(fixed.door, 0.3), screen(fixed.door, 2.52)) < Math.max(11, 58 * camera.s)
-    )
-      return id;
+    // Include the breaker's casing down to its base, leaving the adjacent floor free.
     if (id === 'light') {
       const half = Math.max(22, 86 * camera.s);
       if (
@@ -301,15 +387,15 @@ export function hit(g: Game, p: Point, magnet = false) {
       best = score;
     }
   }
-  return winner;
+  return walking ? vaultProp(g, p, screen, camera.s) : winner;
 }
-function line(a: Point, b: Point, color: string, w = 1.5) {
-  c.beginPath();
-  c.moveTo(a.x, a.y);
-  c.lineTo(b.x, b.y);
-  c.strokeStyle = color;
-  c.lineWidth = w;
-  c.stroke();
+function line(a: Point, b: Point, color: string, w = 1.5, ctx = c) {
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = w;
+  ctx.stroke();
 }
 function dot(p: Point, r: number, col: string) {
   c.fillStyle = col;
@@ -508,7 +594,7 @@ function relayPoint(p: Point, press = 0) {
   );
 }
 function drawRoute(g: Game) {
-  if (g.changingFloor || g.movingLift) return;
+  if (g.changingFloor || g.movingLift || g.waitingInside) return;
   const z = g.inRelay ? -relayDepth : 0;
   let prev = screen(g.inRelay ? relayPoint(g.pos) : g.pos, z);
   for (const q of g.route) {
@@ -517,6 +603,11 @@ function drawRoute(g: Game) {
     line(prev, now, !g.inRelay && g.sees(q) ? red : mint, 2.4);
     c.setLineDash([]);
     prev = now;
+  }
+  if (g.transit?.id === 'tunnel') {
+    const exit = g.transit.to;
+    ring(screen(exit), 52 * camera.s, g.sees(exit) ? red : mint, 2);
+    if (g.route.length === 1) return;
   }
   if (g.route.length) ring(prev, 52 * camera.s, mint);
 }
@@ -557,7 +648,7 @@ function overlay(g: Game, aim: string, trail?: Point[]) {
   }
 }
 function sprite(name: Prop, p: Point, z = 0, size = 1) {
-  props.get(name)!(p, z, size);
+  props.get(name)!.draw(p, z, size);
   if (name === 'case') {
     const { u, v, depth } = world(p, z + 0.6 * size);
     if (32 + roomDepth[Math.round(v) * roomWidth + Math.round(u)] / 16 >= depth - 0.16) {
@@ -570,9 +661,18 @@ function ease(value: number) {
   const t = Math.max(0, Math.min(1, value));
   return t * t * (3 - 2 * t);
 }
+// Lift off the seal first, then slide along the outside of the left wall.
+function gatePose(g: Game) {
+  const t = (g.time - g.doorChanged - 0.08) / 0.42;
+  const travel = g.open ? t : 1 - t;
+  return {
+    pos: pt(2 - 1.18 * ease((travel - 0.16) / 0.84), 2.52 + 0.26 * ease(travel / 0.24)),
+    settled: t >= 1,
+  };
+}
 const between = (a: Point, b: Point, t: number) => pt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
 function passageMarker(id: 'rail' | 'tunnel') {
-  return screen(id === 'rail' ? fixed.rail : pt(6, 3.54), height[id]);
+  return screen(id === 'rail' ? fixed.rail : pt(fixed.tunnel.x, fixed.tunnel.y + 0.54), height[id]);
 }
 function passageHint(g: Game, id: 'rail' | 'tunnel', selected: boolean) {
   const marker = passageMarker(id),
@@ -582,7 +682,8 @@ function passageHint(g: Game, id: 'rail' | 'tunnel', selected: boolean) {
   if (exit && (selected || !g.route.length)) {
     const end = screen(exit);
     c.setLineDash([3, 5]);
-    line(marker, end, c0, 1.8);
+    // The rack marker is on the lintel. The actual crawl joins the two floor cells.
+    line(id === 'tunnel' ? screen(origin) : marker, end, c0, 1.8);
     c.setLineDash([]);
     ring(end, 51 * camera.s, g.sees(exit) ? red : c0, 2);
   }
@@ -593,16 +694,8 @@ function passageHint(g: Game, id: 'rail' | 'tunnel', selected: boolean) {
     );
 }
 
-const { motion, mechanisms, airAndPower, lockerPoint, latch, cartTracks, handleCase } = makeWorkshop(
-  c,
-  camera,
-  screen,
-  line,
-  dot,
-  glow,
-  ring,
-  ease,
-);
+const { motion, mechanisms, airAndPower, lockerPoint, latch, cartTracks, handleCase, dispatch } =
+  makeWorkshop(c, camera, screen, line, dot, glow, ring, ease);
 // A small off-screen layer keeps the contacts behind the same shelving
 // and rails as the feet, without re-masking the entire level every frame.
 const contact = document.createElement('canvas');
@@ -629,7 +722,49 @@ function groundContact(p: Point, guard: boolean) {
   layer.globalCompositeOperation = 'source-over';
   c.drawImage(contact, feet.x - 90 * s, feet.y - 45 * s, 180 * s, 90 * s);
 }
-function actor(g: Game, guard: boolean, clock: number) {
+// The mesh carries the badge during patrol. Only use the small flat
+// counterpart for the hand-off, Ren's scan and the sprite renderer.
+function pass(p: Point, tilt: number) {
+  const unit = Math.max(0.3, 1.5 * camera.s);
+  c.save();
+  c.translate(p.x, p.y);
+  c.rotate(tilt);
+  c.scale(unit, unit);
+  c.fillStyle = '#091524';
+  c.fillRect(-8, -11, 16, 22);
+  c.fillStyle = '#bcd4d7';
+  c.fillRect(-3, -13, 6, 5);
+  c.fillStyle = '#ffb332';
+  c.fillRect(-6, -7, 12, 16);
+  c.fillStyle = '#172535';
+  c.fillRect(-6, -3, 12, 3);
+  c.fillStyle = '#fff4bd';
+  c.fillRect(-4, 5, 8, 2);
+  c.restore();
+}
+function cardReader(g: Game) {
+  const p = reader(),
+    s = camera.s;
+  const color = g.doorLocked || g.alarm ? red : !g.caseProtected ? mint : amber;
+  const w = Math.max(9, 48 * s);
+  c.save();
+  c.translate(p.x, p.y);
+  c.transform(1, 0.5, 0, 1, 0, 0);
+  c.fillStyle = '#071521';
+  c.fillRect(-w / 2, -w * 0.73, w, 1.46 * w);
+  c.fillStyle = '#354454';
+  c.fillRect(-w * 0.4, -w * 0.61, w * 0.8, w * 1.2);
+  c.fillStyle = color;
+  c.fillRect(-w * 0.32, -w * 0.5, w * 0.64, w * 0.16);
+  c.fillRect(-w * 0.27, -w * 0.1, w * 0.54, w * 0.41);
+  c.fillStyle = '#112237';
+  c.fillRect(-w * 0.27, 0, w * 0.54, w * 0.12);
+  c.restore();
+  if (g.cardCheck || g.canScanCard || g.effect?.kind === 'scan') {
+    glow(p, w * (1.8 + 0.4 * Math.sin(g.time * 6)), color + '88');
+  }
+}
+function actor(g: Game, guard: boolean, clock: number, reveal = 0) {
   const { s, w, h, x, y } = camera;
   const effect = g.effect,
     age = effect ? g.time - effect.t : 10;
@@ -659,20 +794,26 @@ function actor(g: Game, guard: boolean, clock: number) {
   else if (!locker && (guard || !g.transit)) groundContact(p, guard);
   c.save();
   c.globalAlpha = (1 - entering) * (!guard && g.cloakLeft ? 0.46 + 0.54 * (1 - ease(g.cloakLeft / 0.13)) : 1);
+  if (guard && g.warehouseControls && revealRen(g)) {
+    c.globalAlpha = Math.max(0.55, propOpacity(g.pos, g.guard, 245, 50));
+  }
   c.translate(w / 2 + x - centerU * s, h / 2 + y - camera.pivotV * s);
   c.scale(s, s);
   c.imageSmoothingQuality = 'high';
-  actors(c, g, guard, full(p, z), dir, standby, clock / 1000);
+  actors(c, g, guard, full(p, z), dir, standby, clock / 1000, reveal);
   c.restore();
   if (g.departing || locker || (!guard && (g.transit || (!g.inRelay && z < -0.5)))) return;
   if (guard) {
+    if (spriteActors && !g.hasCard && g.caseProtected && !g.doorLocked) {
+      pass(badgePoint(p, dir, g.cardCheck), -0.08);
+    }
     const b = pt(at.x, at.y - 292 * s);
     if (g.detected > 0 || g.mode !== 'patrol') {
       dot(b, 11, '#181826');
       c.font = 'bold 15px system-ui';
       c.fillStyle = g.mode === 'aim' || g.alarm ? red : amber;
       c.textAlign = 'center';
-      if (g.mode === 'report' || g.checkingHatch) {
+      if (g.onRadio) {
         dot(b, 1.8, amber);
         c.lineWidth = 1.5;
         c.strokeStyle = amber;
@@ -796,9 +937,28 @@ function paintBackdrop(g: Game, blackOut: number) {
     for (const y of [2.91, 3.8, 4.67, 5.55]) glow(screen(pt(0.22, y), 3.12), 137 * s, '#ff632018', c);
     for (const x of [4, 5, 6]) glow(screen(pt(x, 0.32), 3.11), 143 * s, '#17d1ec26', c);
     glow(screen(fixed.case, 1.2), 119 * s, '#ffc15626', c);
-    glow(screen(pt(6, 3.49), 0.86), 75 * s, '#58e6fc27', c);
+    glow(screen(pt(fixed.tunnel.x, fixed.tunnel.y + 0.49), 0.86), 75 * s, '#58e6fc27', c);
   }
   c.restore();
+  // Bare metal along the old scrape, running to the previous drum seat.
+  // Keep wear on the floor after the drum moves. No outline around the lid.
+  for (const side of [-1, 1]) {
+    for (const [a, b, d] of [
+      [1.04, 1.31, 0.32],
+      [1.35, 1.77, 0.32],
+      [1.17, 1.65, 0.38],
+    ]) {
+      const y = fixed.service.y + side * d;
+      line(screen(pt(a, y), 0.02), screen(pt(b, y), 0.02), '#15202ec4', 6 * s, c);
+      line(
+        screen(pt(a, y), 0.038),
+        screen(pt(b, y), 0.038),
+        blackOut > 0.5 ? '#7a8b99a0' : '#ffe4b9cf',
+        3 * s,
+        c,
+      );
+    }
+  }
 }
 function firstStep(clock: number) {
   const a = screen(floorExample);
@@ -896,8 +1056,8 @@ function fixture(
       lamp(at(3.5, 0.76, 1.05), at(3.5, 1.24, 1.05), 7, 74);
       break;
     case 'tunnel':
-      lamp(at(5.67, 3.56, 1.04), at(6.33, 3.56, 1.04), 6, 86);
-      glow(at(6, 3.55, 0.25), 76 * s, tint + '84');
+      lamp(at(p.x - 0.28, p.y + 0.56, 1.04), at(p.x + 0.28, p.y + 0.56, 1.04), 6, 86);
+      glow(at(p.x, p.y + 0.55, 0.25), 76 * s, tint + '84');
       break;
   }
   c.restore();
@@ -911,7 +1071,7 @@ const emitters = [
   [1, 1],
   [-1, 1],
 ].map(([x, y]) => pt(fixed.case.x + x * sensorRadius, fixed.case.y + y * sensorRadius));
-const beams: [Point, Point][] = [];
+const beams: { start: Point; end: Point; side: number }[] = [];
 function exposed(p: Point, z: number) {
   const { u, v, depth } = world(p, z);
   return 32 + roomDepth[Math.round(v) * roomWidth + Math.round(u)] / 16 >= depth - 0.15;
@@ -926,7 +1086,7 @@ function prepareSensors() {
       const visible = exposed(p, sensorHeight);
       if (visible) begin ??= p;
       if (begin && (!visible || n === 128)) {
-        beams.push([begin, p]);
+        beams.push({ start: begin, end: p, side: i });
         begin = undefined;
       }
     }
@@ -937,24 +1097,42 @@ function sensorLoop(g: Game, clock: number) {
   const s = camera.s;
   const time = g.started ? g.animationTime : clock / 1000;
   const power = g.alarm || g.sensorsArmed;
-  const pulse = 0.5 + 0.5 * Math.sin(time * (g.alarm ? 9 : 3.3));
-  const color = power ? '#ff433a' : '#76ffe1';
+  const remaining = g.diagnosticSeconds;
+  const ending = remaining > 0 && remaining <= 3;
+  const pulse = 0.5 + 0.5 * Math.sin(time * (g.alarm || ending ? 9 : 3.3));
+  // The patrol tests the circuit. Keep the red beams live until Ren authorizes entry.
+  const testing = power && g.cardCheck === 1;
+  const switched = !g.power && g.effect?.item === 'light' ? g.time - g.effect.t : Infinity;
+  const backup = g.sensorsArmed ? ease((switched - 0.25) / 0.2) * (1 - ease((switched - 0.55) / 0.7)) : 0;
+  const color = testing || ending ? amber : power ? '#ff433a' : '#76ffe1';
   c.save();
   c.lineCap = 'round';
   if (power)
-    for (const [start, end] of beams) {
+    for (const { start, end } of beams) {
       const a = screen(start, sensorHeight),
         b = screen(end, sensorHeight);
-      line(a, b, '#ff231a42', Math.max(2, 12 * s));
+      line(a, b, '#ff231a42', Math.max(2, (12 + 15 * backup) * s));
       line(a, b, '#ff574ed9', Math.max(0.93, 4.4 * s));
       const spot = between(a, b, (((time * 0.55) % 1) + 1) % 1);
       glow(spot, 30 * s, '#ff412084');
     }
+  // The cut-off is immediate. A short afterglow retracts in sequence.
+  const elapsed = seconds(diagnosticDuration - g.diagnosticLeft);
+  if (remaining && elapsed < 0.52) {
+    for (const { start, end, side } of beams) {
+      const t = ease((elapsed - side * 0.09) / 0.25);
+      if (t >= 1) continue;
+      const a = screen(start, sensorHeight);
+      const b = between(screen(end, sensorHeight), a, t);
+      line(a, b, '#76ffe1aa', Math.max(1, 4 * s));
+      glow(b, 56 * s, '#76ffe1ba');
+    }
+  }
   for (const p of emitters) {
     if (!exposed(p, sensorHeight)) continue;
     const a = screen(p, sensorHeight);
-    glow(a, (34 + 20 * pulse) * s, color + 'ad');
-    dot(a, Math.max(1.45, 7 * s), color);
+    glow(a, (testing ? 84 : 34 + (remaining ? 54 : 20) * pulse + 50 * backup) * s, color + 'ad');
+    dot(a, Math.max(1.45, (testing ? 13 : remaining ? 10 : 7) * s), color);
     dot(a, Math.max(0.67, 3 * s), '#fff3c8');
   }
   if (g.alarm) {
@@ -998,7 +1176,11 @@ function liftLayer(g: Game, layer: 'platform' | 'railing') {
   const image = (standby ? dimmed : art)[layer];
   const w = image.width * camera.s,
     h = image.height * camera.s;
+  c.save();
+  if (layer === 'railing' && revealRen(g) && g.warehouseControls && g.near('lift'))
+    c.globalAlpha = Math.min(1, 0.36 + (8 - Math.max(g.pos.x, g.pos.y)) * 0.56);
   c.drawImage(image, pos.x - w / 2, pos.y - h / 2, w, h);
+  c.restore();
 }
 // The right hinge swings away from the barrel. The guard stands behind the lid.
 function hatch(g: Game) {
@@ -1087,7 +1269,7 @@ function drawRelay(g: Game, clock: number) {
   c.restore();
   drawRoute(g);
   actor(g, false, clock);
-  if (g.inRelay) bayLayer(art.bank, 1);
+  if (g.inRelay) bayLayer(art.bank, revealRen(g) ? propOpacity(g.pos, pt(1, 7), 170, 112) : 1);
   targeting(g, clock);
 }
 export function draw(
@@ -1138,6 +1320,8 @@ export function draw(
   c.resetTransform();
   c.drawImage(backdrop, 0, 0);
   c.restore();
+  dispatch(g, emergencyLight);
+  const reveal = cutaway(c, g, screen(g.pos), s, standby ? art.behindDark : art.behind);
   c.save();
   motion.update(g, selected, hint);
   airAndPower(g);
@@ -1173,18 +1357,24 @@ export function draw(
   }
   const objs: { depth: number; render: () => void }[] = [];
   const add = (p: Point, render: () => void) => objs.push({ depth: p.x + p.y, render });
+  const opacity = (p: Point, height: number, width: number) =>
+    g.warehouseControls && revealRen(g) ? propOpacity(g.pos, p, height, width, g.quiet) : 1;
   const box = g.parcel;
   if (box.kind === 'home')
     add(fixed.case, () => {
+      c.save();
+      c.globalAlpha = opacity(fixed.case, 185, 80);
       sprite('case', fixed.case, 0.99);
+      c.restore();
       fixture(g, 'case', selected, hint, aim);
     });
   const t = ease(age / 0.46);
-  const slide = ease((g.time - g.doorChanged - 0.08) / 0.42);
-  const door = pt(2 - 0.92 * (g.open ? slide : 1 - slide), 2.52);
+  const { pos: door, settled } = gatePose(g);
   add(door, () => {
-    if (door.x > 1.1) sprite('gate', door);
-    if (slide === 1) {
+    c.save();
+    c.globalAlpha = opacity(door, 300, 65);
+    sprite('gate', door);
+    if (settled) {
       latch(g);
       if (g.doorLocked && !g.open) {
         glow(screen(door, 1.42), 114 * s, '#fe3625a0');
@@ -1193,6 +1383,9 @@ export function draw(
         }
       } else fixture(g, 'door', selected, hint, aim);
     }
+    c.globalAlpha = opacity(readerPost, 200, 26);
+    cardReader(g);
+    c.restore();
   });
   const sliding = effect?.kind === 'cart' && age < 0.52;
   const nudge = motion.cue('cart') * 0.121 * (g.canRoll(1) ? 1 : g.canRoll(-1) ? -1 : 0);
@@ -1200,7 +1393,17 @@ export function draw(
     ? between(effect.p, effect.q, ease((age - 0.09) / 0.34))
     : pt(g.cart.x + nudge, g.cart.y);
   add(cart, () => {
+    // Let the destination and Ren show through when using the floor behind the load.
+    const behind = (q: Point) => {
+      const dx = g.cart.x - q.x,
+        dy = g.cart.y - q.y;
+      return dx > 0 && dy > 0 && dx + dy <= 4 && Math.abs(dx - dy) < 1;
+    };
+    const goal = g.route.at(-1);
+    c.save();
+    c.globalAlpha = goal && g.warehouseControls && behind(goal) ? 0.35 : opacity(cart, 200, 94);
     sprite('cart', cart);
+    c.restore();
     fixture(g, 'cart', selected, hint, aim, cart);
   });
   const moved = ease((g.time - g.barrelMovedAt - 0.075) / 0.52);
@@ -1215,6 +1418,7 @@ export function draw(
     glow(pt(0, 0), 94 * s, '#040c18ea');
     c.restore();
     c.save();
+    c.globalAlpha = opacity(drum, 140, 72);
     c.translate(a.x, a.y);
     c.rotate(0.095 * Math.sin(moved * Math.PI * 2));
     c.drawImage(image, -144 * s, -144 * s, 288 * s, 288 * s);
@@ -1222,11 +1426,14 @@ export function draw(
   });
   add(g.guard, () => actor(g, true, clock));
   if (!g.warehouseControls) add(fixed.service, () => hatch(g));
-  if (g.warehouseControls) add(g.pos, () => actor(g, false, clock));
+  if (g.warehouseControls) add(g.pos, () => actor(g, false, clock, reveal));
   if (box.kind === 'floor') {
     const drop = effect?.kind === 'drop' ? 1 - ease(age / 0.4) : 0;
     add(box.p, () => {
+      c.save();
+      c.globalAlpha = opacity(box.p, 62, 55);
       sprite('case', box.p, drop * 0.49, 0.69);
+      c.restore();
       if (!drop) fixture(g, 'case', selected, hint, aim);
     });
   } else if (box.kind === 'flight') {
@@ -1256,6 +1463,16 @@ export function draw(
     );
   }
   objs.sort((a, b) => a.depth - b.depth).forEach((o) => o.render());
+  if (effect && age < 0.6 && (effect.kind === 'steal' || effect.kind === 'scan')) {
+    const steal = effect.kind === 'steal';
+    const hand = screen(g.pos, g.quiet ? 0.92 : 1.32);
+    const a = steal ? badgePoint(effect.q, g.heading) : hand;
+    const b = steal ? hand : reader();
+    const f = ease((age - 0.06) / 0.39);
+    const p = between(a, b, f);
+    p.y -= 56 * s * Math.sin(Math.PI * f);
+    pass(p, -0.08 - 0.5 * Math.sin(Math.PI * f));
+  }
   liftLayer(g, 'railing');
   if (!g.warehouseControls) {
     tags.clear();
@@ -1289,7 +1506,7 @@ export function draw(
       if (!g.transit && (g.optic || selected === id)) passageHint(g, id, selected === id);
       continue;
     }
-    const a = screen(id === 'cart' ? cart : g.at(id), markerHeight(g, id)),
+    const a = screen(id === 'cart' ? cart : id === 'door' ? door : g.at(id), markerHeight(g, id)),
       target = g.cargo ? id === 'lift' : id === 'case';
     const active = aim === 'magnet' && g.magnetic(id);
     if (aim === 'blink' || !camera.contains(a)) continue;

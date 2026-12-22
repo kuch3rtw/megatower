@@ -1,7 +1,7 @@
 import {
   build, canBuild, canMove, catalog,
   expansionBusiness, gameOnFloor, moveShop, preservesPublicAccess, sameCell, shopAt,
-  type Cell, type Entry, type Game
+  type Cell, type Game
 } from '../../../entities/tower';
 
 import { canBuildStoryVenue, canSpendOnDevelopment, type StoryGame } from '../../../features/story';

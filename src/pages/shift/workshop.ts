@@ -192,6 +192,54 @@ export function makeWorkshop(
     c.restore();
   }
 
+  // The left display shares the protected supply with the sensors.
+  // Paint onto the two glass faces before the cutaway and actors.
+  function dispatch(g: Game, backup: boolean) {
+    const s = camera.s;
+    const age = g.effect?.item === 'computer' ? g.time - g.effect.t : Infinity;
+    const countdown = g.diagnosticSeconds;
+    const reading = !!countdown || (age > 0.13 && (age < 1.2 || g.readingDispatch));
+    const armed = g.sensorsArmed || g.alarm;
+    for (const x of [4.52, 5.39]) {
+      const left = x < 5;
+      if (!backup && !(reading && left)) {
+        const z = 1.58 - 0.304 * ((motion.rotor * 0.38 + x) % 1);
+        line(at(x - 0.347, 0.228, z), at(x + 0.34, 0.228, z), '#8cffff68', 2.8 * s);
+        if (Math.sin(motion.rotor * 6 + x) > 0) dot(at(x + 0.23, 0.23, 1.595), 3 * s, mint);
+        continue;
+      }
+      const center = at(x, 0.222, 1.465);
+      c.save();
+      c.translate(center.x, center.y);
+      c.transform(s, s * 0.5, 0, s, 0, 0);
+      c.fillStyle = left ? '#0a202b' : '#040d18';
+      c.fillRect(-36, -32, 72, 64);
+      if (left) {
+        c.fillStyle = '#d4fff8';
+        c.font = 'bold 22px monospace';
+        c.textAlign = 'center';
+        c.fillText('K-17', 0, -7);
+        c.fillStyle = armed ? '#ff5042' : mint;
+        if (countdown) {
+          c.fillStyle = countdown <= 3 ? amber : mint;
+          c.font = 'bold 32px monospace';
+          c.fillText('0' + countdown, 0, 25);
+        } else if (armed) {
+          for (const y of [0, 10, 20]) c.fillRect(-29, y, 58, 5);
+        } else {
+          c.fillRect(-29, 10, 19, 5);
+          c.fillRect(10, 10, 19, 5);
+        }
+        if (reading && age > 0.13 && age < 0.58) {
+          c.fillStyle = '#bffffb99';
+          c.fillRect(-36, -32 + 60 * ease((age - 0.13) / 0.45), 72, 4);
+        }
+      }
+      c.restore();
+      if (left) glow(at(x, 0.23, 1.37), 65 * s, armed ? '#ff402646' : '#5affdd40');
+    }
+  }
+
   function airAndPower(g: Game) {
     standby = !g.power;
     const t = motion.rotor + g.rideTime + (g.departing ? 2 * g.rideRemaining : 0),
@@ -224,15 +272,6 @@ export function makeWorkshop(
         dot(beacon, 6 * s, '#ff8664');
       }
     }
-    if (g.power) {
-      // Scrolling telemetry on the dispatch monitors.
-      for (const x of [4.52, 5.39]) {
-        const z = 1.58 - 0.304 * ((t * 0.38 + x) % 1);
-        line(at(x - 0.347, 0.228, z), at(x + 0.34, 0.228, z), '#8cffff68', 2.8 * s);
-        const cursor = at(x + 0.23, 0.23, 1.595);
-        if (Math.sin(t * 6 + x) > 0) dot(cursor, 3 * s, mint);
-      }
-    }
     // Two short survey ribbons. Under the pallet they stream towards the
     // open end. At the rail a loose tie is disturbed by the vault.
     for (const tunnel of [true, false]) {
@@ -243,7 +282,11 @@ export function makeWorkshop(
       const dx = 0.06 * wave + q * (0.15 + 0.09 * wave) + passing * 0.24;
       const knot = (f: number) =>
         tunnel
-          ? at(5.71 + 0.048 * Math.sin(t * 5 + 4 * f) * f, 3.616 + dx * f, 1.1 - 0.364 * f + dx * f * 0.21)
+          ? at(
+              fixed.tunnel.x - 0.29 + 0.048 * Math.sin(t * 5 + 4 * f) * f,
+              fixed.tunnel.y + 0.616 + dx * f,
+              1.1 - 0.364 * f + dx * f * 0.21,
+            )
           : at(3.5 + dx * f, 1.44 + 0.025 * f, 1.085 - 0.32 * f + 0.19 * dx * f);
       const color = standby ? '#974334' : '#de4826';
       line(knot(0), knot(0.5), color, 8 * s);
@@ -371,5 +414,5 @@ export function makeWorkshop(
     c.restore();
   }
 
-  return { motion, mechanisms, airAndPower, lockerPoint, latch, cartTracks, handleCase };
+  return { motion, mechanisms, airAndPower, lockerPoint, latch, cartTracks, handleCase, dispatch };
 }

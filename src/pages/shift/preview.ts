@@ -21,6 +21,8 @@ export class PatrolPreview {
       g.cart.x,
       g.barrel.x,
       g.security,
+      !!g.diagnosticLeft,
+      g.missingReported,
       g.parcel.kind,
       g.radioAt,
       g.bolt?.launched,

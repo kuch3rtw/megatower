@@ -2,6 +2,11 @@
 /dist/
 /dist-ssr/
 /coverage/
+__pycache__/
+*.pyc
+*.blend[0-9]*
+*.exr
+*.raw
 *.tsbuildinfo
 *.log
 .env

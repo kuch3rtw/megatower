@@ -17,7 +17,7 @@ export function choosePose(g: Game, watch: boolean): Pose {
   const age = e ? g.time - e.t : 10;
   if (watch) {
     if (g.mode === 'aim') return still(g.parcel.kind === 'guard' ? guard.loadedaim : guard.aim);
-    if (g.mode === 'report') return still(g.parcel.kind === 'guard' ? guard.loadedradio : guard.radio);
+    if (g.onRadio) return still(g.parcel.kind === 'guard' ? guard.loadedradio : guard.radio);
     if (!g.departing && g.next && !g.wait) {
       const dx = g.next.x - g.guard.x,
         dy = g.next.y - g.guard.y;
@@ -84,6 +84,8 @@ export function makeCast(art: ImageBank, room: DepthPass, ladder: DepthPass) {
     p: { x: number; y: number; z: number },
     dir: number,
     standby: boolean,
+    _previewTime = 0,
+    reveal = 0,
   ) => {
     const anchor = project(p);
     const [x, y, w, h, dx, dy, index] = frameFor(choosePose(g, watch), dir);
@@ -99,13 +101,14 @@ export function makeCast(art: ImageBank, room: DepthPass, ladder: DepthPass) {
     const data = pixels.data;
     let covered = false;
     for (let j = 0; j < h; j++) {
+      const opacity = 255 - 204 * reveal * Math.min(1, Math.max(0.32, -(dy + j) / 117.58));
       const row = (top + j) * pass.width + start;
       const front = (anchor.depth + (dy + j) / 235.15 - (p.z < 0 ? 0.06 : 0.24) - 32) * 16;
       let a = j * 352 * 4 + 3;
       for (let i = 0; i < w; i++, a += 4) {
         const hidden = i >= left && i < right && pass.pixels[row + i] < front;
         if (hidden) covered = true;
-        data[a] = hidden ? 255 : 0;
+        data[a] = hidden ? opacity : 0;
       }
     }
     if (standby) {

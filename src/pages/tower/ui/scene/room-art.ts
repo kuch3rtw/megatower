@@ -108,7 +108,6 @@ function texturedSide(g: Graphics, layer: MaterialLayer, room: Cell, [column, ro
 }
 
 const wood: Colors = [0xe3aa70, 0x9a6145, 0xb47853];
-const copper: Colors = [0xf8c780, 0xb7714d, 0xd38f59];
 const steel: Colors = [0x93a4ad, 0x53646d, 0x657880];
 const teal: Colors = [0x82c4aa, 0x327973, 0x54968a];
 const purple: Colors = [0x9e81cb, 0x49365f, 0x6a4e89];

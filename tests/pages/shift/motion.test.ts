@@ -31,6 +31,23 @@ it('keeps the drawn cone on the same side of each obstacle as gameplay visibilit
   }
 });
 
+it('keeps the visor aligned with the sight cone through patrol turns and distractions', () => {
+  const g = new Game(),
+    guard = new Motion(true);
+  g.started = true;
+  let worst = 0;
+  for (let frame = 0; frame < 33 * 60; frame++) {
+    g.tick(1 / 60);
+    guard.update(g);
+    // The shader rotates the head's local +Y by the actor's world yaw.
+    const forward = 2 * 16 + 4;
+    const yaw = guard.yaw + Math.atan2(guard.bones[forward], guard.bones[forward + 1]);
+    const error = yaw - g.heading;
+    worst = Math.max(worst, Math.abs(Math.atan2(Math.sin(error), Math.cos(error))));
+  }
+  expect(worst).toBeLessThan(0.001);
+});
+
 it('turns across the angle wrap, plants the supporting foot and holds a paused pose', () => {
   const g = new Game(),
     actor = new Motion(false);
@@ -80,6 +97,30 @@ it('plays an idle gesture with fixed feet and keeps K-17 on the wrist after pick
     expect(visible(actor, 19)).toBe(i / 60 >= 0.49);
   }
   expect(origin(actor, 19)[2]).toBeCloseTo(origin(actor, 11)[2] - 6);
+});
+
+it('moves the guard’s badge from the belt to the reader and removes it after theft', () => {
+  const g = new Game();
+  const guard = new Motion(true);
+  g.started = true;
+  g.guard = pt(2, 3);
+  g.index = 1;
+  g.heading = Math.PI;
+  g.wait = 2;
+  guard.update(g);
+  expect(g.cardCheck).toBe(1);
+  expect(origin(guard, 25)[2]).toBeGreaterThan(origin(guard, 0)[2] + 35);
+  g.wait = 1;
+  g.time++;
+  guard.update(g);
+  expect(visible(guard, 25)).toBe(true);
+  expect(origin(guard, 25)[2]).toBeCloseTo(origin(guard, 0)[2] + 4);
+  g.pos = pt(2, 4);
+  g.quiet = true;
+  g.requestTheft();
+  expect(g.hasCard).toBe(true);
+  guard.update(g);
+  expect(visible(guard, 25)).toBe(false);
 });
 
 it('handles patrol, scanner, noise and alarm without mutating the simulation', () => {
@@ -185,3 +226,95 @@ it('anchors the scarf to the back of the jacket through both crossings', () => {
     }
   }
 });
+
+it('braces for an audible distraction without replaying it on a distant pulse', () => {
+  const g = new Game(),
+    guard = new Motion(true);
+  g.started = true;
+  g.guard = pt(5, 4);
+  guard.update(g);
+  expect(g.noise(pt(6, 5), 5)).toBe(true);
+  const height = origin(guard, 0)[2];
+  for (let i = 1; i <= 48; i++) {
+    g.time = i / 60;
+    guard.update(g);
+    if (i === 12) {
+      expect(origin(guard, 0)[2]).toBeLessThan(height - 6);
+      expect(origin(guard, 14)[1]).toBeGreaterThan(32);
+      expect(origin(guard, 14)[2]).toBeLessThan(origin(guard, 2)[2]);
+    }
+  }
+  expect(g.noise(pt(1, 1), 1)).toBe(false);
+  expect(g.heardAt).toBe(0);
+  expect(g.pulse?.t).toBe(g.time);
+  for (let i = 49; i <= 64; i++) {
+    g.time = i / 60;
+    guard.update(g);
+  }
+  expect(origin(guard, 0)[2]).toBeCloseTo(height, 0);
+  expect(origin(guard, 14)[1]).toBeLessThan(25);
+});
+
+it('touches the headset during the short dispatch, then releases it on the move', () => {
+  const g = new Game(),
+    guard = new Motion(true);
+  g.started = true;
+  g.pos = pt(1, 1);
+  g.guard = pt(5, 4);
+  g.parcel = { kind: 'ren' };
+  g.diagnosticLeft = 1 / 60;
+  guard.update(g);
+  let contact = 0;
+  for (let i = 0; i < 60; i++) {
+    g.tick(1 / 60);
+    guard.update(g);
+    if (g.onRadio && origin(guard, 14)[2] > origin(guard, 2)[2] + 8) contact++;
+    const forward = 2 * 16 + 4;
+    const yaw = guard.yaw + Math.atan2(guard.bones[forward], guard.bones[forward + 1]);
+    expect(Math.cos(yaw - g.heading)).toBeCloseTo(1, 5);
+  }
+  expect(contact).toBeGreaterThan(8);
+  expect(g.onRadio).toBe(false);
+  expect(g.mode).toBe('intercept');
+  expect(origin(guard, 14)[2]).toBeLessThan(120);
+});
+
+it.each([false, true])(
+  'settles under the rack through the entire hidden interval and reverses (cargo %s)',
+  (loaded) => {
+    const g = new Game(),
+      ren = new Motion(false);
+    g.started = true;
+    g.guard = pt(2, 3);
+    g.wait = 20;
+    g.pos = pt(7, 4);
+    g.time = 3;
+    g.quiet = loaded;
+    if (loaded) g.parcel = { kind: 'ren' };
+    ren.update(g);
+    g.interact('tunnel');
+    g.holdTunnel();
+    let reversed = false;
+    for (let i = 0; i < 240 && g.transit; i++) {
+      g.tick(1 / 60);
+      ren.update(g);
+      if (g.crossingProgress >= 0.18 && g.crossingProgress <= 0.82) {
+        expect(origin(ren, 0)[2]).toBeCloseTo(28);
+        expect(origin(ren, 2)[2]).toBeLessThan(46);
+        expect(Math.min(origin(ren, 4)[2], origin(ren, 7)[2])).toBeGreaterThan(0);
+      }
+      expect(visible(ren, 19)).toBe(loaded);
+      if (g.waitingInside) {
+        const pose = ren.bones.slice();
+        ren.update(g);
+        expect(ren.bones).toEqual(pose);
+        expect(g.leaveTunnel(true)).toBe(true);
+        reversed = true;
+      }
+    }
+    expect(reversed).toBe(true);
+    expect(g.transit).toBeUndefined();
+    expect(g.pos).toEqual(pt(7, 4));
+    expect(origin(ren, 0)[2]).toBeGreaterThan(49);
+  },
+);

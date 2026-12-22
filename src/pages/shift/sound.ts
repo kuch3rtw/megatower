@@ -1,4 +1,5 @@
-type Cue = 'coin' | 'alarm' | 'siren' | 'power' | 'radio' | 'vent' | 'shot' | 'cart' | 'impact' | 'scrape';
+import type { Sound } from './game';
+type Cue = Exclude<Sound, 'step'>;
 
 // One filtered noise loop for rain, reused in short envelopes for footsteps.
 class Ambience {
@@ -151,6 +152,8 @@ class Ambience {
       alarm: [440, 330],
       siren: [660, 495, 660, 495],
       power: [180, 90],
+      terminal: [740, 1109],
+      countdown: [880],
     }[event];
     const phrase = event === 'radio' ? [notes[beat % notes.length]] : notes;
     phrase.forEach((f, i) => {
@@ -162,7 +165,11 @@ class Ambience {
       tone.connect(gain).connect(this.ctx.destination);
       gain.gain.setValueAtTime(0.001, at);
       gain.gain.exponentialRampToValueAtTime(
-        event === 'radio' ? 0.04 : event === 'coin' ? 0.062 : 0.15,
+        event === 'radio' || event === 'terminal' || event === 'countdown'
+          ? 0.04
+          : event === 'coin'
+          ? 0.062
+          : 0.15,
         at + 0.008,
       );
       gain.gain.exponentialRampToValueAtTime(0.001, at + 0.35);

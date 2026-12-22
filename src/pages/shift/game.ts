@@ -4,6 +4,7 @@ export const pt = (x: number, y: number) => ({ x, y });
 // Keep patrol, gestures and exposures on one clock. HUD durations use
 // wall seconds at normal play speed.
 export const pace = 0.75;
+export const diagnosticDuration = 8 * pace;
 const rideDuration = 1.7 * pace;
 export const seconds = (duration: number) => duration / pace;
 export const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -21,6 +22,7 @@ export const names = {
   service: 'Сервисный лаз',
   door: 'Дверь 09',
   light: 'Щиток',
+  computer: 'Компьютер',
   radio: 'Радио',
   locker: 'Шкаф',
   cart: 'Грузовая платформа',
@@ -35,13 +37,16 @@ export const fixed = {
   service: pt(2, 7),
   door: pt(2, 2.5),
   light: pt(7, 0),
+  computer: pt(5, 0),
   radio: pt(0, 6),
   locker: pt(0, 4),
   lift: pt(7, 7),
-  tunnel: pt(6, 3),
+  tunnel: pt(7, 3),
   rail: pt(3.5, 1),
 };
 export const sensorRadius = 1.26;
+// Normalized interval beneath the rack, shared by visibility and the crawl pose.
+export const tunnelCover = { start: 0.18, end: 0.82 } as const;
 // Both floors share the same horizontal coordinates. Fourteen ladder rungs separate them.
 export const relayDepth = 14 * 0.309;
 export const relay = { button: pt(0, 7), exit: fixed.service };
@@ -56,8 +61,8 @@ function relayFloor(p: Point) {
 const barrelStop = pt(1, 7);
 const cartBeat = 0.85 * pace;
 const rattleDuration = 5 * pace;
-const highCover = [pt(-2, -2), pt(-2, -1), pt(2, -2), pt(5, 6), fixed.tunnel, pt(7, 3)];
-export const blocks = [...highCover, fixed.case, pt(-2, 0), pt(2, -1), pt(7, 4)];
+const highCover = [pt(-2, -2), pt(-2, -1), pt(2, -2), pt(5, 6), pt(6, 3), fixed.tunnel];
+export const blocks = [...highCover, fixed.case, pt(-2, 0), pt(2, -1)];
 // A crouch changes the guard's sight line, never collisions or implant range.
 export function obstacles(s: Game, sight: boolean) {
   return sight && !s.quiet ? highCover : [...blocks, s.cart, s.barrel];
@@ -67,6 +72,8 @@ export type Sound =
   | 'alarm'
   | 'siren'
   | 'power'
+  | 'terminal'
+  | 'countdown'
   | 'radio'
   | 'vent'
   | 'shot'
@@ -90,13 +97,15 @@ type Crossing = {
   heldAt?: number;
   scraped?: boolean;
 };
-const vault = (p: Point) => p.x <= 3 && p.y <= 2;
+export const vault = (p: Point) => p.x <= 3 && p.y <= 2;
 const threshold = pt(2, 3),
   inside = pt(2, 2),
+  liftPost = pt(6, 6),
   pedestal = pt(1, -1);
+const liftWatchDuration = 6 * pace;
 const caseImpact = 5;
 export const passages = {
-  tunnel: [pt(6, 4), pt(6, 2)],
+  tunnel: [pt(fixed.tunnel.x, fixed.tunnel.y + 1), pt(fixed.tunnel.x, fixed.tunnel.y - 1)],
   rail: [pt(4, 1), pt(3, 1)],
 };
 export type Passage = keyof typeof passages;
@@ -115,6 +124,8 @@ type Mode =
   | 'repair'
   | 'respond'
   | 'intercept'
+  | 'watchLift'
+  | 'checkExit'
   | 'checkDoor'
   | 'seal'
   | 'recover'
@@ -132,12 +143,13 @@ const rounds: Task[] = [
 ];
 const dirs = [pt(0, -1), pt(-1, 0), pt(1, 0), pt(0, 1)];
 // The vault, dispatch hall and projecting elevator share the same floor.
-export const firstCell = -2,
+export const firstCell = -3,
   lastCell = 8;
 export function onFloor({ x, y }: Point) {
   return (
     (x >= 1 && y >= 1 && x <= 7 && y <= 7) ||
-    (x >= firstCell && x <= 3 && y >= firstCell && y <= 0) ||
+    (x >= -2 && x <= 3 && y >= -2 && y <= 0) ||
+    (x >= -1 && x <= 1 && y >= firstCell && y < -2) ||
     (x >= 6 && y >= 6 && x <= lastCell && y <= lastCell)
   );
 }
@@ -150,6 +162,10 @@ export function clear(s: Game, p: Point) {
 const rowSize = lastCell - firstCell + 1;
 const outline = [
   pt(-2.5, -2.5),
+  pt(-1.5, -2.5),
+  pt(-1.5, -3.5),
+  pt(1.5, -3.5),
+  pt(1.5, -2.5),
   pt(3.5, -2.5),
   pt(3.5, 0.5),
   pt(7.5, 0.5),
@@ -260,6 +276,132 @@ export class Game {
     return this.canPickUp && !this.open && !this.caseAcrossRail && vault(this.pos) !== vault(this.at('case'));
   }
   security: 'armed' | 'off' | 'alarm' = 'armed';
+  hasCard = false;
+  private theftTarget?: Point;
+  get preparingTheft() {
+    return !!this.theftTarget;
+  }
+  get canScanCard() {
+    return this.hasCard && this.caseProtected && !this.doorLocked;
+  }
+  // The guard briefly has the pass in hand while checking the door.
+  get cardCheck() {
+    if (
+      this.hasCard ||
+      !this.caseProtected ||
+      this.doorLocked ||
+      this.open ||
+      this.mode !== 'patrol' ||
+      this.index !== 1 ||
+      !this.wait ||
+      !same(this.guard, threshold)
+    )
+      return 0;
+    const elapsed = rounds[1].wait - this.wait;
+    return Math.max(0, Math.min(1, elapsed / 0.62, (1.45 - elapsed) / 0.4));
+  }
+  private behind(p: Point, reach: number) {
+    if (
+      !this.started ||
+      this.ascending ||
+      this.locked ||
+      !this.warehouseControls ||
+      this.transit ||
+      this.hidden ||
+      this.hasCard ||
+      !this.caseProtected ||
+      this.doorLocked ||
+      this.mode === 'aim'
+    )
+      return false;
+    const d = dist(this.guard, p);
+    return (
+      d >= 0.57 &&
+      d <= reach &&
+      Math.cos(angle(this.guard, p) - this.heading) <= -0.65 &&
+      crossing(this.guard, p, 'x', 3.5) >= 2.5 &&
+      ray(this, this.guard, p)
+    );
+  }
+  get behindGuard() {
+    return this.behind(this.pos, 1.45);
+  }
+  get canSteal() {
+    return this.quiet && this.behindGuard && !this.cardCheck;
+  }
+  // Never pathfind to a moving actor. At most finish one unobstructed
+  // approach step to the rear of a stationary guard.
+  get theftStep() {
+    if (!this.quiet || !this.wait || !this.behind(this.pos, 2.3) || this.behindGuard) return;
+    const next = this.route[0];
+    if (next && this.behind(next, 1.45) && this.wait > dist(this.pos, next) / this.walkSpeed) return next;
+    if (this.wait <= 1 / this.walkSpeed) return;
+    if (!same(round(this.pos), this.pos)) return;
+    for (const d of dirs) {
+      const q = pt(this.pos.x + d.x, this.pos.y + d.y);
+      if (this.behind(q, 1.45) && passable(this, this.pos, q)) return q;
+    }
+  }
+  get canPrepareTheft() {
+    return this.quiet && (this.behindGuard || !!this.theftStep);
+  }
+  private stopForTheft() {
+    this.stop();
+    // Completing a half-step into the guard would turn a successful tap
+    // into an immediate capture. Return along that same edge instead.
+    const next = this.route[0];
+    if (next && dist(next, this.guard) < 0.8) {
+      this.route = [pt(next.x + Math.sign(this.pos.x - next.x), next.y + Math.sign(this.pos.y - next.y))];
+    }
+  }
+  requestTheft() {
+    if (this.preparingTheft) {
+      this.stop();
+      this.note('Кража отменена');
+      return;
+    }
+    if (this.canSteal) {
+      this.stealCard();
+      return;
+    }
+    const step = this.theftStep;
+    if (!step && !(this.quiet && this.behindGuard && this.cardCheck)) {
+      // The guard can turn between touch-down and release.
+      if (this.warehouseControls && !this.transit && this.route[0] && dist(this.route[0], this.guard) < 0.8)
+        this.stopForTheft();
+      this.note(this.quiet ? 'Подойди ближе со спины' : 'Подкрадись со спины в режиме «Тихо»');
+      return;
+    }
+    this.stopForTheft();
+    if (step) this.route = [step];
+    this.theftTarget = this.guard;
+    this.msg = '';
+  }
+  private checkTheft() {
+    if (!this.theftTarget) return;
+    if (!same(this.guard, this.theftTarget) || !this.quiet || !this.behind(this.pos, 2.3)) {
+      this.stop();
+      this.note('Положение изменилось. Кража отменена');
+    } else if (!this.route.length && !this.cardCheck) {
+      this.theftTarget = undefined;
+      this.stealCard();
+    }
+  }
+  stealCard() {
+    if (!this.canSteal) return false;
+    this.stopForTheft();
+    this.hasCard = true;
+    this.effect = { kind: 'steal', p: this.pos, q: this.guard, t: this.time };
+    if (!this.route.length) this.facing = angle(this.pos, this.guard);
+    this.record('Кража карты');
+    this.audio.push('coin');
+    this.note(
+      same(this.guard, threshold)
+        ? 'Карта у тебя. Дождись, пока он отойдёт'
+        : 'Карта у тебя. Приложи её к двери 09',
+    );
+    return true;
+  }
   private alarmAt = 0;
   get alarm() {
     return this.security === 'alarm';
@@ -288,18 +430,40 @@ export class Game {
   get warehouseControls() {
     return !this.inRelay && !this.changingFloor;
   }
-  get sensorsArmed() {
+  // A diagnostic suspends only the beams. The pass and the relay still work.
+  get caseProtected() {
     return this.security === 'armed' && this.parcel.kind === 'home';
+  }
+  diagnosticLeft = 0;
+  get diagnosticSeconds() {
+    return Math.max(0, Math.ceil(seconds(this.diagnosticLeft) - 1e-8));
+  }
+  get sensorsArmed() {
+    return this.caseProtected && !this.diagnosticLeft;
+  }
+  get readingDispatch() {
+    return this.effect?.item === 'computer' && !this.route.length && this.near('computer');
+  }
+  get dispatchReport() {
+    if (this.alarm) return 'Тревога · Лифт заблокирован';
+    if (this.parcel.kind !== 'home') return 'Ячейка пуста';
+    if (this.diagnosticLeft)
+      return this.doorLocked ? 'Лазеры отключены · Дверь заблокирована' : 'Забери кейс до включения лазеров';
+    if (!this.sensorsArmed) return 'Датчики отключены';
+    if (this.doorLocked) return 'Датчики активны · Дверь 09 заблокирована';
+    return this.hasCard
+      ? 'Датчики активны · Карта подходит к двери 09'
+      : 'Датчики активны · Отключение по карте у двери 09';
   }
   barrelMovedAt = -Infinity;
   get barrel() {
     return this.barrelMovedAt === -Infinity ? fixed.service : barrelStop;
   }
   get canShiftBarrel() {
-    return this.sensorsArmed && this.barrel === fixed.service;
+    return this.caseProtected && this.barrel === fixed.service;
   }
   get canService() {
-    return this.sensorsArmed && this.barrel === barrelStop;
+    return this.caseProtected && this.barrel === barrelStop;
   }
   cartRattleUntil = 0;
   get rattlePhase() {
@@ -379,6 +543,7 @@ export class Game {
   }
   doorChanged = -1;
   missingReported = false;
+  private dispatchAlert = false;
   cart = pt(3, 5);
   open = false;
   power = true;
@@ -399,6 +564,7 @@ export class Game {
   next?: Point;
   detected = 0;
   inSight = false;
+  private rackLead?: Point;
   private cloakUntil = 0;
   get chanceReady() {
     return this.cloakUntil === 0 && this.loadout.includes('chance');
@@ -414,6 +580,11 @@ export class Game {
   msg = '';
   until = 0;
   pulse?: { p: Point; r: number; t: number };
+  // An inaudible pulse still draws a ring, but cannot restart the guard's reaction.
+  heardAt = -Infinity;
+  get onRadio() {
+    return this.mode === 'report' || this.checkingHatch || (this.mode === 'intercept' && this.wait > 0);
+  }
   transit?: Crossing;
   get waitingInside() {
     return this.transit?.heldAt !== undefined;
@@ -425,7 +596,13 @@ export class Game {
     const tr = this.transit;
     return tr ? Math.max(0, Math.min(1, ((tr.heldAt ?? this.time) - tr.t) / tr.duration)) : 0;
   }
-  effect?: { item?: Item; p: Point; q: Point; t: number; kind: 'use' | 'blink' | 'magnet' | 'cart' | 'drop' };
+  effect?: {
+    item?: Item;
+    p: Point;
+    q: Point;
+    t: number;
+    kind: 'use' | 'blink' | 'magnet' | 'cart' | 'drop' | 'steal' | 'scan';
+  };
   audio: Sound[] = [];
   constructor(
     public loadout: Mod[] = [],
@@ -534,6 +711,7 @@ export class Game {
     if (this.checkingRack) return 'Проверяет стеллаж';
     if (this.mode === 'recover') return this.wait ? 'Поднимает К-17' : 'Заметил К-17';
     if (this.mode === 'returnCase') return 'Возвращает К-17';
+    if (this.mode === 'checkExit') return this.wait ? 'Ждёт у выхода из лаза' : 'Обходит стеллаж';
     if (this.mode === 'checkDoor') return this.wait ? 'Осматривает хранилище' : 'Заметил открытую дверь';
     if (this.mode === 'seal') return 'Закрывает дверь';
     if (this.mode === 'aim') return 'На прицеле';
@@ -543,16 +721,24 @@ export class Game {
     if (this.mode === 'investigate' && this.cloakLeft) return 'Ищет Рэна';
     if (this.mode === 'investigate')
       return same(this.target, this.cart) ? 'Идёт к платформе' : 'Идёт на звук';
-    if (this.mode === 'intercept') return this.wait > 0 ? 'Заметил пропажу' : 'Спешит к лифту';
+    if (this.mode === 'intercept')
+      return this.wait > 0
+        ? this.dispatchAlert
+          ? 'Получил сигнал К-17'
+          : 'Заметил пропажу'
+        : 'Спешит к лифту';
+    if (this.mode === 'watchLift') return 'Охраняет лифт';
     if (this.mode === 'repair')
       return dist(this.guard, fixed.light) <= 1.01 ? 'Включает свет' : 'Идёт к щитку';
     return this.wait > 0 ? rounds[this.index].title : 'Патрулирует';
   }
+  private facingPoint(p: Point, halfAngle: number) {
+    return Math.cos(angle(this.guard, p) - this.heading) >= Math.cos(halfAngle);
+  }
   sees(p: Point, ignoreCart = false, player = true) {
-    const d = dist(this.guard, p);
     return (
-      d <= this.range &&
-      (d < 0.78 || Math.cos(angle(this.guard, p) - this.heading) >= Math.cos(this.spread)) &&
+      dist(this.guard, p) <= this.range &&
+      this.facingPoint(p, this.spread) &&
       ray(this, this.guard, p, ignoreCart ? this.cart : undefined, player)
     );
   }
@@ -570,7 +756,13 @@ export class Game {
   }
   get recognitionTime() {
     if (this.mode === 'sweep' && !this.changingFloor) return this.quiet ? 1.06 : 0.85;
-    return this.quiet ? 0.61 : 0.36;
+    const normal = this.quiet ? 0.61 : 0.36;
+    // A face-to-face crossing is distinct from grazing the edge of the cone.
+    const direct =
+      this.warehouseControls &&
+      dist(this.guard, this.pos) <= 1 &&
+      this.facingPoint(this.pos, this.spread / 2);
+    return direct ? normal / 2 : normal;
   }
   near(id: Item, p = this.pos) {
     if (!this.warehouseControls) return false;
@@ -598,7 +790,7 @@ export class Game {
       case 'case':
         return 'Забрать кейс';
       case 'door':
-        return this.open ? 'Закрыть дверь' : 'Открыть дверь';
+        return this.canScanCard ? 'Приложить карту' : this.open ? 'Закрыть дверь' : 'Открыть дверь';
       case 'lift':
         return this.cargo ? 'Уехать' : 'Вызвать звонком';
       case 'radio':
@@ -607,6 +799,8 @@ export class Game {
         return this.hidden ? 'Выйти из шкафа' : 'Спрятаться';
       case 'light':
         return this.power ? 'Погасить свет' : 'Включить свет';
+      case 'computer':
+        return this.caseProtected ? 'Диагностика · 8 с' : 'Открыть накладную';
       case 'cart':
         return 'Толкнуть';
     }
@@ -656,6 +850,7 @@ export class Game {
       this.facing = -pi / 2;
       this.effect = { kind: 'use', item: 'service', p: this.pos, q: this.pos, t: this.time };
       this.security = 'off';
+      this.diagnosticLeft = 0;
       this.relayPressedAt = this.time;
       this.record('Сигнализация отключена');
       this.audio.push('power');
@@ -664,6 +859,7 @@ export class Game {
   }
   stop() {
     if (this.changingFloor) return;
+    this.theftTarget = undefined;
     this.relayOrder = undefined;
     if (this.beforeVault) {
       this.transit = undefined;
@@ -677,8 +873,7 @@ export class Game {
   }
   go(to: Point, paused = false) {
     if (this.locked || this.changingFloor) return false;
-    if (this.waitingInside && (!clear(this, to) || !this.leaveTunnel(to.y > 3 !== this.transit!.to.y > 3)))
-      return false;
+    if (this.waitingInside && (!clear(this, to) || !this.exitTowards(to))) return false;
     if (this.hidden) {
       this.leaveLocker(paused);
       // A tap on the backdrop or on scenery still brings Ren out.
@@ -701,6 +896,7 @@ export class Game {
     // A turn back along the same edge can begin immediately, even mid-step.
     const reverse = !this.transit && !paused && keep.length && steps.length && dist(this.pos, steps[0]) < 1;
     this.route = reverse ? steps : [...keep, ...steps];
+    this.theftTarget = undefined;
     this.relayOrder = undefined;
     this.entryHintUntil = 0;
     this.queued = undefined;
@@ -748,6 +944,8 @@ export class Game {
     if (!best) {
       if (!this.route.length && !this.queued) this.focus = id;
       if (id === 'cart') this.note('Конец рельса. Сдвинь платформу в другую сторону');
+      else if (id === 'case' && this.queued?.id === 'rail' && this.parcel.kind === 'home')
+        this.note('Коснись кейса после прыжка');
       else this.explainEntry();
       return false;
     }
@@ -777,11 +975,16 @@ export class Game {
       (id === 'case' && !this.canPickUp)
     )
       return;
+    if (id === 'computer' && this.diagnosticLeft) {
+      this.note('Диагностика уже идёт');
+      return;
+    }
     if (id === 'case' && this.caseAcrossRail && !this.route.length) id = 'rail';
     if (this.waitingInside) {
-      if (!this.leaveTunnel(id !== 'tunnel' && this.at(id).y > 3 !== this.transit!.to.y > 3)) return;
+      if (!this.exitTowards(this.at(id))) return;
     }
     if (this.transit?.id === id) return;
+    this.theftTarget = undefined;
     if (this.hidden) {
       this.leaveLocker(paused);
       if (id === 'locker') return;
@@ -837,6 +1040,7 @@ export class Game {
     )
       return false;
     if (wall(this, p, this.guard) && dist(p, this.guard) > r * 0.42) return false;
+    this.heardAt = this.time;
     this.assign('investigate', p);
     return true;
   }
@@ -881,6 +1085,7 @@ export class Game {
       this.note('Бросай на свободный пол в прямой видимости');
       return false;
     }
+    this.theftTarget = undefined;
     this.bolt = {
       from: this.pos,
       to: p,
@@ -907,6 +1112,7 @@ export class Game {
       this.note('Выбери подсвеченное место в прямой видимости');
       return false;
     }
+    this.theftTarget = undefined;
     this.effect = { p: this.pos, q: p, t: this.time, kind: 'blink' };
     this.facing = angle(this.pos, p);
     this.pos = p;
@@ -954,6 +1160,7 @@ export class Game {
       this.changeFloor();
       return true;
     }
+    const scan = id === 'door' && !magnet && this.canScanCard;
     let sound: Sound = 'power';
     if (id === 'rail' || id === 'tunnel') {
       const to = otherSide(id, this.pos)!;
@@ -1031,7 +1238,10 @@ export class Game {
       this.checkSensors();
       this.parcel = { kind: 'ren' };
       sound = 'coin';
-      if (!this.alarm) this.note('Кейс у тебя. Вернись в лифт');
+      if (!this.alarm)
+        this.note(
+          this.diagnosticLeft ? 'Кейс у тебя. Скоро охрана узнает о пропаже' : 'Кейс у тебя. Вернись в лифт',
+        );
     } else if (id === 'door') {
       if (
         (Math.abs(this.guard.y - 2.5) < 0.48 && Math.abs(this.guard.x - 2) < 0.55) ||
@@ -1040,9 +1250,17 @@ export class Game {
         this.note('В проёме охранник');
         return false;
       }
-      this.open = !this.open;
-      this.doorChanged = this.time;
-      this.noise(pt(2, 3), magnet ? 1.5 : 2.4);
+      if (scan) {
+        this.security = 'off';
+        this.diagnosticLeft = 0;
+        this.record('Карта · датчики К-17 отключены');
+        this.note('Доступ разрешён. Датчики К-17 отключены');
+      }
+      if (!scan || !this.open) {
+        this.open = !this.open;
+        this.doorChanged = this.time;
+      }
+      if (!scan) this.noise(threshold, magnet ? 1.5 : 2.4);
     } else if (id === 'locker') {
       if (!this.hidden && (this.mode === 'aim' || (!this.cloakLeft && this.sees(this.pos)))) {
         this.note('Охранник видит тебя');
@@ -1053,12 +1271,19 @@ export class Game {
     } else if (id === 'radio') {
       this.radioAt = this.radioAt ? 0 : this.time + 3;
       this.note(this.radioAt ? 'Музыка через 4 с. Уходи от радио' : 'Таймер отменён');
+    } else if (id === 'computer') {
+      if (this.diagnosticLeft) return false;
+      if (this.sensorsArmed) {
+        this.diagnosticLeft = diagnosticDuration;
+        this.note('Лазеры отключены на 8 с');
+      }
+      sound = 'terminal';
     } else if (id === 'light') {
       this.power = !this.power;
       this.note(
         this.power
           ? 'Свет включён'
-          : this.mode === 'aim' || this.mode === 'report'
+          : this.mode === 'aim' || this.mode === 'report' || this.mode === 'returnCase'
           ? 'Свет погашен'
           : 'Свет погашен. Охранник идёт к щитку',
       );
@@ -1086,11 +1311,18 @@ export class Game {
     if (magnet) this.ready.magnet = this.time + 4;
     if (this.departing) this.effect = undefined;
     else if (id !== 'cart')
-      this.effect = { item: id, p: this.pos, q: p, t: this.time, kind: magnet ? 'magnet' : 'use' };
+      this.effect = {
+        item: id,
+        p: this.pos,
+        q: p,
+        t: this.time,
+        kind: scan ? 'scan' : magnet ? 'magnet' : 'use',
+      };
     if (!this.departing) this.facing = angle(this.pos, p);
     this.audio.push(sound);
     this.focus = undefined;
-    this.record((magnet ? 'Магнит · ' : '') + names[id]);
+    if (id === 'computer' && this.diagnosticLeft) this.record('Диагностика К-17');
+    else this.record((magnet ? 'Магнит · ' : '') + names[id]);
     return true;
   }
   resume() {
@@ -1098,28 +1330,45 @@ export class Game {
     else if (!this.power) this.assign('repair', pt(7, 1));
     else this.assign('patrol', rounds[this.index].p);
   }
+  // Infer the other exit from the last visible approach. Ren may still
+  // stop, double back or take a different route behind cover.
+  private observedRackExit() {
+    // Ignore a fleeting glimpse. A sustained suspicion is enough to check
+    // the opening, even if it wasn't enough to identify Ren.
+    if (this.detected < 0.4 || this.searchingBelow) return;
+    if (this.transit?.id === 'tunnel') return this.crossingProgress < 0.5 ? this.transit.to : undefined;
+    for (const entrance of passages.tunnel) {
+      if (dist(this.pos, entrance) <= 1 && Math.cos(angle(this.pos, entrance) - this.facing) > 0.8)
+        return otherSide('tunnel', entrance);
+    }
+  }
   private see(dt: number) {
     // Cover on the lift is physical. A guard who flanks the stack can see
     // a stationary player, including one who hasn't given a move order.
-    const visible = this.searchingBelow
-      ? this.inBeam && !this.cloakLeft && !this.hidden
-      : !this.inRelay &&
-        !this.cloakLeft &&
-        !this.hidden &&
-        !(
-          this.transit &&
-          this.transit.id !== 'rail' &&
-          this.crossingProgress > 0.18 &&
-          this.crossingProgress < 0.82
-        ) &&
-        this.sees(this.pos);
+    const exposed = !this.cloakLeft && !this.hidden;
+    const inHall =
+      exposed &&
+      !this.searchingBelow &&
+      !this.inRelay &&
+      !(
+        this.transit &&
+        this.transit.id !== 'rail' &&
+        this.crossingProgress > tunnelCover.start &&
+        this.crossingProgress < tunnelCover.end
+      );
+    const distance = dist(this.guard, this.pos);
+    const visible = this.searchingBelow ? exposed && this.inBeam : inHall && this.sees(this.pos);
+    // Bumping into the guard can give Ren away from behind. Proximity alone cannot.
+    const contact = inHall && distance < 0.57 && ray(this, this.guard, this.pos);
     this.inSight = visible;
+    const lead = this.rackLead;
+    this.rackLead = undefined;
     if (this.mode !== 'aim') {
       this.detected = Math.min(
         1,
         Math.max(0, this.detected + (visible ? dt / this.recognitionTime : -dt * 0.82)),
       );
-      if (this.detected >= 1 || (visible && this.warehouseControls && dist(this.guard, this.pos) < 0.75)) {
+      if (contact || this.detected >= 1 || (visible && this.warehouseControls && distance < 0.75)) {
         // Intercept the first lock before an alarm or a shot. The guard
         // checks the last real sighting and still hears the player's steps.
         if (this.chanceReady) {
@@ -1136,29 +1385,33 @@ export class Game {
         this.seen++;
         if (!this.alarm) this.audio.push('alarm');
         this.assign('aim', this.inRelay ? this.pos : round(this.pos));
-        this.aimDuration = !this.inRelay && dist(this.guard, this.pos) <= 1.3 ? 0.42 : 0.72;
+        this.aimDuration = !this.inRelay && distance <= 1.3 ? 0.42 : 0.72;
         this.shot = Math.max(this.aimDuration, this.shieldUntil - this.time);
         this.detected = 1;
         this.msg = '';
       }
     }
-    if (this.mode !== 'aim') return;
-    if (!visible) {
-      this.shot = 0;
-      this.detected = 0;
-      // A broken lock ends pursuit. Keep an interrupted grid step, but discard
-      // the player's coordinates and report from here before resuming the beat.
-      if (this.alarm) {
-        this.assign('respond', round(this.pos));
-        return;
+    if (!visible && !contact) {
+      const lostAim = this.mode === 'aim';
+      if (lostAim) {
+        this.shot = this.detected = 0;
+        if (this.alarm) {
+          this.assign('respond', round(this.pos));
+          return;
+        }
+        this.audio.push('radio');
       }
-      this.assign('report', this.guard, 2.8);
-      this.audio.push('radio');
-      this.note('Контакт потерян. Есть время уйти');
+      // Never track a hidden player. Check the predicted exit or report in place.
+      if (lead && !this.alarm && !this.cloakLeft) this.assign('checkExit', lead);
+      else if (lostAim) {
+        this.assign('report', this.guard, 2.8);
+        this.note('Контакт потерян. Есть время уйти');
+      }
       return;
     }
+    if (visible) this.rackLead = this.observedRackExit();
+    if (this.mode !== 'aim') return;
     if (!this.searchingBelow) this.target = round(this.pos);
-    const contact = !this.searchingBelow && dist(this.guard, this.pos) < 0.57;
     this.shot = Math.max(0, this.shot - dt);
     if (this.time < this.shieldUntil || (this.shot > 0 && !contact)) return;
     if (!contact) {
@@ -1224,18 +1477,30 @@ export class Game {
     }
     if (this.alarm) this.assign('respond', round(this.pos));
     else this.inspectRoom();
-    // Inventory checks also notice a case abandoned away from its pedestal.
+    // A sighting or a case already being recovered takes priority over
+    // the radio. Once dispatched, a distraction can break the intercept.
     if (
+      this.dispatchAlert &&
+      !this.missingReported &&
+      this.mode !== 'report' &&
+      this.mode !== 'recover' &&
+      this.mode !== 'returnCase' &&
+      !this.alarm
+    ) {
+      this.missingReported = true;
+      this.assign('intercept', liftPost, 0.65 * pace);
+    } else if (
       this.mode === 'patrol' &&
       this.index === 4 &&
       this.wait > 2 &&
       this.wait < 2.5 &&
       this.power &&
+      !this.diagnosticLeft &&
       this.parcel.kind !== 'home' &&
       !this.missingReported
     ) {
       this.missingReported = true;
-      this.assign('intercept', pt(6, 6), 3.7);
+      this.assign('intercept', liftPost, 3.7);
       this.audio.push('radio');
       this.note('Охранник заметил пропажу и проверит лифт');
     }
@@ -1257,7 +1522,9 @@ export class Game {
         this.wait = Math.max(0, this.wait - dt);
       if (this.mode === 'patrol' || this.mode === 'intercept')
         turn(this.checkingRack ? rackHeading : rounds[this.index].face);
-      else if (this.mode === 'inspect') turn(angle(this.guard, this.target));
+      else if (this.mode === 'watchLift')
+        turn(-0.75 * pi + 0.85 * Math.cos((2 * pi * this.wait) / liftWatchDuration));
+      else if (this.mode === 'inspect' || this.mode === 'checkExit') turn(angle(this.guard, this.target));
       else if (this.guardingHatch)
         turn(angle(this.guard, fixed.service) + ((this.flashlight?.x ?? 2) - 2) * 0.44);
       else if (this.mode === 'search') this.heading += dt * 1.65;
@@ -1285,12 +1552,15 @@ export class Game {
         } else if (this.mode === 'returnCase') {
           this.parcel = { kind: 'home' };
           this.missingReported = false;
+          this.dispatchAlert = false;
           this.audio.push('step');
           this.note('К-17 снова в хранилище');
           this.assign('seal', threshold);
         } else if (
           this.mode === 'report' ||
+          this.mode === 'watchLift' ||
           this.mode === 'search' ||
+          this.mode === 'checkExit' ||
           this.mode === 'sweep' ||
           this.mode === 'inspect'
         )
@@ -1310,7 +1580,8 @@ export class Game {
         this.assign('search', fixed.service, 3.8);
         return;
       }
-      const goal = round(this.target);
+      // Watch from beside the opening. Leave the exit free and walk around the cargo.
+      const goal = this.mode === 'checkExit' ? pt(this.target.x - 1, this.target.y) : round(this.target);
       const target = clear(this, goal)
         ? goal
         : dirs
@@ -1342,6 +1613,9 @@ export class Game {
       this.next ??= target && path(this, this.guard, target)?.[0];
       if (!this.next) {
         if (this.mode === 'respond') turn(angle(this.guard, this.pos));
+        else if (this.mode === 'intercept' && this.dispatchAlert && same(this.guard, liftPost))
+          this.assign('watchLift', liftPost, liftWatchDuration);
+        else if (this.mode === 'checkExit' && same(this.guard, goal)) this.wait = 3.6 * pace;
         else if (this.mode === 'checkDoor') this.wait = 2.2;
         else if (this.mode === 'seal') this.wait = 0.72;
         else if (this.mode === 'recover' && same(this.guard, goal)) this.wait = 0.95;
@@ -1365,12 +1639,17 @@ export class Game {
   }
   holdTunnel() {
     const tr = this.transit;
-    if (tr?.id !== 'tunnel' || this.crossingProgress >= 0.82) return;
+    if (tr?.id !== 'tunnel' || this.crossingProgress >= tunnelCover.end) return;
     this.stop();
     tr.hold = true;
   }
   private blocked(p: Point) {
     return dist(p, this.guard) < 0.8 || !!(this.next && same(this.next, p));
+  }
+  private exitTowards(target: Point) {
+    const { from, to } = this.transit!;
+    // A tap on the rack itself is equidistant and continues the current crossing.
+    return this.leaveTunnel(dist(target, from) < dist(target, to));
   }
   leaveTunnel(back = false) {
     const tr = this.transit;
@@ -1407,7 +1686,7 @@ export class Game {
         this.audio.push('scrape');
         this.noise(fixed.tunnel, this.passageNoise(id));
       }
-      if ((tr.hold && t >= 0.5) || (t >= 0.68 && t < 0.82 && this.blocked(to))) {
+      if ((tr.hold && t >= 0.5) || (t >= 0.68 && t < tunnelCover.end && this.blocked(to))) {
         t = Math.min(t, 0.8);
         tr.heldAt = tr.t + t * tr.duration;
         this.stop();
@@ -1470,6 +1749,21 @@ export class Game {
     }
     const before = this.time;
     this.time += dt;
+    if (this.diagnosticLeft) {
+      const previous = this.diagnosticSeconds;
+      this.diagnosticLeft = Math.max(0, this.diagnosticLeft - dt);
+      if (this.diagnosticLeft < 1e-8) {
+        this.diagnosticLeft = 0;
+        if (this.parcel.kind === 'home') {
+          this.audio.push('terminal');
+          this.note('Лазеры К-17 снова активны');
+        } else if (this.parcel.kind !== 'guard' && !this.missingReported) {
+          this.dispatchAlert = true;
+          this.audio.push('radio');
+          this.note('Пропажа К-17 · Сигнал отправлен охране');
+        }
+      } else if (previous <= 4 && this.diagnosticSeconds < previous) this.audio.push('countdown');
+    }
     if (
       this.alarm &&
       Math.floor((this.time - this.alarmAt) / pace) > Math.floor((before - this.alarmAt) / pace)
@@ -1503,7 +1797,22 @@ export class Game {
       this.cross(before);
     } else if (this.route.length) {
       const q = this.route[0];
-      if (!this.inRelay && !passable(this, this.pos, q)) {
+      const doorOrder = this.queued?.id === 'door';
+      const deskOrder = this.queued?.id === 'computer' && this.route.length === 1;
+      // Stop short of an occupied destination. A path through the patrol
+      // or a guard walking into Ren still causes physical contact.
+      if (
+        this.quiet &&
+        !this.inRelay &&
+        !this.danger &&
+        dist(q, this.guard) < 0.8 &&
+        same(this.pos, round(this.pos)) &&
+        (doorOrder || deskOrder || (!this.queued && this.route.length === 1 && this.behindGuard))
+      ) {
+        this.stop();
+        if (doorOrder) this.note('Охранник у двери. Дай ему отойти');
+        if (deskOrder) this.note('Охранник за компьютером');
+      } else if (!this.inRelay && !passable(this, this.pos, q)) {
         this.route = [];
         this.stop();
         this.note('Проход закрылся. Выбери другой путь');
@@ -1529,6 +1838,7 @@ export class Game {
     if (this.outcome) return;
     if (this.queued && !this.route.length) this.onArrival();
     if (!this.locked) this.patrol(dt);
+    if (!this.locked) this.checkTheft();
   }
   // Forecast the patrol if Ren stays out of sight. Delayed noises still fire.
   forecast() {
@@ -1541,6 +1851,7 @@ export class Game {
       hidden: true,
       leavingLocker: false,
     });
+    future.theftTarget = undefined;
     const result: Point[] = [];
     for (let i = 1; i <= 120; i++) {
       future.tick(0.05);

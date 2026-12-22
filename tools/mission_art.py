@@ -12,6 +12,7 @@ PARTS = {
     'shaft': (['shaft/shaft.py'], ['relay.webp', 'bank.webp', 'ladderDepth.png']),
     'actors': (['figures.py'], ['runner.bin', 'sentinel.bin']),
     'warehouse': (['drum/warehouse.py', 'drum/barrel.py'], ['room.webp', 'standby.webp', 'depth.png', 'barrel.webp']),
+    'underlay': (['drum/warehouse.py'], ['behind.webp', 'behindDark.webp', 'behind.json']),
     'cargo': (['scene.py'], ['cart.webp', 'cartDepth.png', 'case.webp', 'caseDepth.png']),
     'door': (['security/security.py'], ['gate.webp', 'gateDepth.png']),
     'lift': (['freight/tower.py'], ['platform.webp', 'railing.webp']),
@@ -57,6 +58,32 @@ def main():
         def copy_script(name):
             dest = work / Path(name).name
             text = (sources / 'shift' / name).read_text()
+            if name == 'drum/warehouse.py':
+                marker = '# Sealed K-series transport containers'
+                if text.count(marker) != 1:
+                    raise ValueError('Missing vault cargo pass')
+                text = text.replace(marker, (ROOT / 'tools/vault_back.py').read_text() + '\n' + marker)
+            if job == 'actors':
+                # The guard has no armour module. Use its free joint for a
+                # detachable pass, animated with the other bones in Motion.
+                marker = 'def watchman():'
+                if text.count(marker) != 1:
+                    raise ValueError('Missing guard model')
+                text = text.replace(marker, marker + """
+    plate(25,ink,0,0,0,16,3,22,1)
+    plate(25,silver,0,0,11,6,3,5,.6)
+    for side in (-1,1):
+        plate(25,'f99b28',0,side*1.6,-1,13,1,16,.3,finish=2)
+        plate(25,ink,0,side*2.2,2,13,.6,3,.2)
+        plate(25,'ffe3a2',0,side*2.2,-6,8,.6,2,.2,finish=2)
+""")
+            if job == 'underlay':
+                # Insert into the staged copy only. Use both lighting setups,
+                # the same camera and the same depth export as the main pass.
+                marker = "with_depth('room')"
+                if text.count(marker) != 1:
+                    raise ValueError('Missing warehouse depth pass')
+                text = text.replace(marker, (ROOT / 'tools/reveal_floor.py').read_text() + '\n' + marker)
             dest.write_text(text.replace('/tmp/mtshift', str(cache)))
             return dest
 
@@ -66,6 +93,25 @@ def main():
                             '--python-exit-code', '1', '-P', copy_script(name)], cwd=work, check=True)
         if job == 'actors':
             out = work
+        elif job == 'underlay':
+            import json
+            raw = cache / 'drum'
+            normal = ready / 'depth.png'
+            if not normal.exists():
+                normal = ROOT / 'art/shift/depth.png'
+            depth = np.fromfile(raw / 'room.raw', dtype='f').reshape(2440, 1680)
+            # Only store pixels uncovered by removing foreground geometry.
+            front = np.asarray(Image.open(normal), dtype='f')
+            cover = (front < 255) & ((depth - 32) * 16 > front + 1.5)
+            mask = Image.fromarray(cover.astype('uint8') * 255)
+            bounds = mask.getbbox()
+            if not bounds:
+                raise ValueError('Empty underlay')
+            (out / 'behind.json').write_text(json.dumps(dict(u=bounds[0], v=bounds[1])) + '\n')
+            for name, target in [('room', 'behind'), ('standby', 'behindDark')]:
+                layer = Image.open(raw / (name + '.webp')).convert('RGBA')
+                layer.putalpha(mask)
+                layer.crop(bounds).save(out / (target + '.webp'), quality=88, method=6)
         elif job == 'warehouse':
             # drum/pack.py also installs the superseded B1 scene. Keep only the upper floor.
             raw = cache / 'drum'

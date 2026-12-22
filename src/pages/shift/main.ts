@@ -1,8 +1,12 @@
 import { svg } from './icons';
 import { readKit } from './kit';
 import { Guide, type Hint } from './guide';
+import { hitsCart } from './projection';
+import { doorwayStep, hitsCase, vaultFloor } from './vaultTap';
 import {
   Game,
+  diagnosticDuration,
+  tunnelCover,
   fixed,
   relayDepth,
   pace,
@@ -17,7 +21,7 @@ import {
   type Mod,
   type Point,
 } from './game';
-import { camera, draw, floor, hit, relayHit, preload, resize, screen } from './view';
+import { camera, draw, floor, hit, hitsCard, relayHit, preload, resize, screen } from './view';
 import { toggleSound, step, cue, motor } from './sound';
 
 const $ = (id: string) => document.getElementById(id) as HTMLButtonElement;
@@ -30,8 +34,9 @@ const describe: Record<Item, string> = {
   tunnel: 'Внутри можно затаиться и развернуться',
   door: 'Открывает путь к кейсу. Охранник проверяет открытую дверь',
   case: 'Коснись кейса, чтобы забрать его',
-  cart: 'Грохот на 5 с заглушит шаги и скрежет рядом',
+  cart: 'Свайп по грузу или тап по основанию. Грохот скроет шум на 5 с',
   light: 'Выключи свет. Охранник будет видеть хуже и пойдёт к щитку',
+  computer: 'Диагностика отключит лазеры на 8 с',
   locker: 'Спрячься, пока охранник не видит. Тап по сцене — выйти',
   lift: 'Звонок отвлечёт охранника',
   radio: 'Через 4 с отвлечёт охранника',
@@ -223,15 +228,17 @@ $('help').onclick = () => {
  <p>В шкафу можно спрятаться. Щиток гасит свет и отвлекает охранника. На паузе можно задать путь несколькими касаниями. Щипок меняет масштаб, свайп двигает камеру.</p>
  <p><b>Гайка для отвлечения.</b> Когда Рэн стоит, проведи от него к свободной точке на полу. Отпусти палец, чтобы бросить, или верни его к Рэну для отмены. На вылазку есть одна гайка. Охранник может пойти на звон после удара.</p>
  <p><b>Охрана К-17.</b> Красные лучи блокируют эвакуацию, если их пересечь. У датчиков отдельное питание. Отключение света их не остановит.</p>
+ <p><b>Компьютер.</b> Диагностика отключит лазеры на 8 секунд. Когда отсчёт закончится, система проверит подставку. Если К-17 пропал, охранник пойдёт к лифту. Его можно отвлечь. Если кейс остался на месте, лучи включатся снова. Уйди из периметра до этого момента, чтобы избежать тревоги.</p>
  <p><b>Кейс.</b> Остановись и нажми «Положить». Тап по К-17 вернёт его в руки, если успеешь раньше охранника. Заметив кейс на полу, он отнесёт его обратно в хранилище.</p>
- <p><b>Дверь 09.</b> Самый быстрый выход с грузом. Заметив открытую дверь, охранник заглянет внутрь и закроет её за собой.</p>
+ <p><b>Дверь 09.</b> Коснись створки с номером 09, чтобы открыть или закрыть дверь. Она сдвигается влево. Тап по порогу или полу за ним ведёт через открытый проём. Заметив открытую дверь, охранник заглянет внутрь и закроет её за собой.</p>
  <p><b>Перила.</b> Рэн перебросит кейс и прыгнет следом. Нажми «Остаться», чтобы пропустить прыжок. Тихий шаг приглушает приземление Рэна, но удар кейса всё равно слышен. Задержи палец на перилах, чтобы увидеть радиус шума. Сдвинь палец в сторону для отмены.</p>
  <p><b>Лаз.</b> В пути нажми «Затаиться», чтобы переждать патруль под стеллажом. Можно выползти вперёд или вернуться. С кейсом Рэн ползёт дольше, а металл скребёт по полу.</p>
  <p>«Только подойти» оставит маршрут без действия. «Стоп» отменяет подход и действие. Дверь 09 открывается с обеих сторон. Низкие жёлтые перила пропускают магнит и скачок.</p>
- <p><b>Пока шкала жёлтая, можно проскочить в обычном темпе.</b> Когда охранник опознает Рэна и начнёт целиться, шкала станет красной. Чтобы развернуться, коснись пола за спиной Рэна. Потеряв тебя из виду, охранник остановится на 3,7 с для доклада по рации. Не подходи вплотную. На паузе можно обдумать ход.</p>
+ <p><b>Пока шкала жёлтая, можно проскочить в обычном темпе.</b> Когда охранник опознает Рэна и начнёт целиться, шкала станет красной. Чтобы развернуться, коснись пола за спиной Рэна. Потеряв тебя из виду, охранник обычно останавливается на 3,7 с для доклада по рации. Если он заметил, как ты направился к лазу, то проверит другой выход. Не подходи вплотную. На паузе можно обдумать ход.</p>
  <p><b>Последний шанс.</b> Один раз за вылазку имплант автоматически сорвёт прицел до тревоги. Пока Рэн полупрозрачный, охранник его не видит, но слышит шум. За 1,2 с уйди за укрытие. Этот срыв не засчитывается как обнаружение. Броня остаётся на случай попадания.</p>
  <p><b>Оранжевый сектор — взгляд охранника.</b> Металлический рельс выдаёт шаги. Включи «Тихо» или отвлеки патруль. Красный луч показывает, куда целится охранник. Высокий груз закрывает Рэна целиком. За низким укрытием нужно присесть кнопкой «Тихо». Одно попадание смертельно. Броня выдержит один выстрел. При проверке пропавшего груза охранник поспешит к лифту.</p>
- <p><b>Грузовая платформа.</b> Тапом толкни её по рельсам. Свайп задаёт направление. На 5 с грохот заглушит шаги и скрежет поблизости. Охранник может пойти на звук. Чтобы скрыться за грузом на платформе, включи «Тихо». <b>Шкаф</b> спрячет Рэна, если охранник не видел, как он вошёл. Коснись сцены, чтобы выйти. Тап по полу сразу задаст маршрут.</p>
+ <p><b>Карта доступа.</b> Включи «Тихо» и подкрадись со спины. Когда над охранником появится рука, коснись её, самого охранника или пропуска. Крестик отменяет кражу. Рэн может сделать последний шаг сам и дождаться, пока охранник вернёт карту на пояс. Если охранник уйдёт или обернётся, кража отменится. Дай ему отойти и коснись двери 09. Считыватель откроет проход и отключит датчики К-17. При блокировке охраной карта не поможет.</p>
+ <p><b>Грузовая платформа.</b> Тап по основанию толкает тележку, по грузу выбирает пол за ним. Свайп по грузу задаёт направление толчка. На 5 с грохот заглушит шаги и скрежет поблизости. Охранник может пойти на звук. Чтобы скрыться за грузом на платформе, включи «Тихо». <b>Шкаф</b> спрячет Рэна, если охранник не видел, как он вошёл. Коснись сцены, чтобы выйти. Тап по полу сразу задаст маршрут.</p>
  <p><b>Магнит</b> притягивает кейс и платформу, открывает дверь. <b>Скачок</b> переносит в подсвеченную точку. <b>Оптика</b> показывает, куда пойдёт охранник за 8 с, если его не отвлечь.</p>`;
   const toggle = button('body', guide ? 'Скрыть подсказки на складе' : 'Показать подсказки на складе', () => {
     setGuide(!guide);
@@ -293,6 +300,12 @@ function finish() {
   button('actions', 'В мастерскую', () => location.assign('./workshop.html'));
   button('actions', 'История попыток', history);
 }
+const stealButton = $('steal');
+stealButton.onpointerdown = (e) => stealButton.setPointerCapture(e.pointerId);
+stealButton.onclick = () => {
+  if (!paused && !aim) g.requestTheft();
+  sync();
+};
 $('drop').onclick = () => {
   if (!paused && !aim) g.dropCase();
   sync();
@@ -318,9 +331,12 @@ function act(id: Item) {
 }
 function context(hint?: Hint) {
   const suggested = hint === 'step' ? undefined : hint;
-  const id = g.focus ?? suggested ?? g.available.find((id) => id !== 'lift' || g.cargo);
+  const reading = g.readingDispatch;
+  const id =
+    g.focus ?? (reading ? 'computer' : suggested) ?? g.available.find((id) => id !== 'lift' || g.cargo);
   let key = [
     id,
+    reading,
     aim,
     !!g.route.length,
     g.open,
@@ -347,7 +363,7 @@ function context(hint?: Hint) {
       g.beforeVault,
       g.transit?.hold,
       g.waitingInside,
-      g.crossingProgress < 0.82,
+      g.crossingProgress < tunnelCover.end,
       paused,
       g.focus,
       g.quiet,
@@ -358,6 +374,12 @@ function context(hint?: Hint) {
   key += ':' + g.ascending + ':' + g.departing + ':' + g.security;
   key += [
     g.doorLocked,
+    !!g.diagnosticLeft,
+    g.hasCard,
+    g.behindGuard,
+    g.canPrepareTheft,
+    g.preparingTheft,
+    g.cardCheck > 0,
     g.guardingHatch,
     g.mode,
     g.inBeam,
@@ -404,7 +426,8 @@ function context(hint?: Hint) {
         ? 'Тап по сцене запланирует выход'
         : 'Касания пола добавляют точки пути',
     );
-    if (g.route.length || g.queued || g.leavingLocker) button('context', 'Сбросить', () => g.stop());
+    if (g.route.length || g.queued || g.leavingLocker || g.preparingTheft)
+      button('context', 'Сбросить', () => g.stop());
     button('context', 'Заново', () => reset(false));
     return;
   }
@@ -462,12 +485,12 @@ function context(hint?: Hint) {
     return;
   }
   if (g.waitingInside) {
-    text('Под стеллажом', g.transit!.to.y > 3 ? 'Вперёд к лифту' : 'Вперёд к щитку');
+    text('Под стеллажом', g.transit!.to.y > fixed.tunnel.y ? 'Вперёд к лифту' : 'Вперёд к щитку');
     button('context', 'Назад', () => g.leaveTunnel(true));
     button('context', 'Вперёд', () => g.leaveTunnel(), 'primary');
     return;
   }
-  if (g.transit?.id === 'tunnel' && g.crossingProgress < 0.82) {
+  if (g.transit?.id === 'tunnel' && g.crossingProgress < tunnelCover.end) {
     text(
       'Лаз под стеллажом',
       g.transit.hold ? 'Рэн остановится внутри' : g.cargo ? 'Кейс скребёт по полу' : 'Рэн ползёт под грузом',
@@ -501,17 +524,44 @@ function context(hint?: Hint) {
     cancel();
     return;
   }
+  if ((g.behindGuard || g.canPrepareTheft) && !g.focus) {
+    text(
+      'Карта доступа',
+      g.preparingTheft
+        ? g.route.length
+          ? 'Рэн подкрадывается со спины'
+          : 'Рэн ждёт, пока карта вернётся на пояс'
+        : g.cardCheck && g.quiet
+        ? g.theftStep
+          ? 'Рэн сделает шаг и дождётся карты'
+          : 'Можно заранее дать команду на кражу'
+        : g.theftStep
+        ? 'Остался один тихий шаг'
+        : g.quiet
+        ? 'Сними с пояса, пока он не обернулся'
+        : 'Подкрадись в режиме «Тихо»',
+    );
+    return;
+  }
   if (id) {
+    if (id === 'computer' && (g.diagnosticLeft || (reading && !g.caseProtected))) {
+      text(g.diagnosticLeft ? 'Диагностика К-17' : 'Накладная К-17', g.dispatchReport);
+      return;
+    }
     if (id === 'door' && g.doorLocked) {
       text(names.door, 'Заблокирована охраной');
       return;
     }
     text(
       names[id],
-      id === 'door' && g.open && guide && g.parcel.kind === 'home'
-        ? g.sensorsArmed
-          ? 'Открыто. Проверь датчики К-17'
-          : 'Открыто. Кейс можно забрать'
+      id === 'computer' && !g.caseProtected
+        ? 'Состояние груза К-17'
+        : id === 'door' && g.canScanCard
+        ? 'Карта отключит датчики К-17'
+        : id === 'door' && g.open
+        ? g.sensorsArmed && guide
+          ? 'Открыто. Датчики активны'
+          : 'Открыто. Тап по полу — идти'
         : id === 'case' && g.caseBehindDoor
         ? g.doorLocked
           ? 'Дверь 09 заблокирована. Путь через перила'
@@ -519,7 +569,9 @@ function context(hint?: Hint) {
         : id === 'lift' && g.cargo
         ? 'Кейс у тебя'
         : id === 'light' && !g.power
-        ? 'Свет выключен'
+        ? g.sensorsArmed
+          ? 'Датчики К-17 на резервном питании'
+          : 'Свет выключен'
         : id === 'rail' && g.caseAcrossRail
         ? 'К-17 лежит за перилами'
         : id === 'rail' && g.cargo
@@ -541,7 +593,7 @@ function context(hint?: Hint) {
       else if (!g.doorLocked)
         button(
           'context',
-          'Открыть дверь 09',
+          g.canScanCard ? 'Приложить карту' : 'Открыть дверь 09',
           () => {
             g.interact('door');
           },
@@ -587,7 +639,12 @@ function sync(hint?: Hint) {
   const put = (id: string, value: string) => {
     if ($(id).textContent !== value) $(id).textContent = value;
   };
-  put('timer', fmt(seconds(g.time)));
+  const countdown = g.diagnosticSeconds;
+  const timer = $('timer');
+  put('timer', fmt(countdown || seconds(g.time)));
+  timer.classList.toggle('diagnostic', !!countdown);
+  timer.classList.toggle('ending', countdown > 0 && countdown <= 3);
+  if (countdown) timer.style.setProperty('--left', String(g.diagnosticLeft / diagnosticDuration));
   if (g.started && $('quiet').disabled !== g.departing) $('quiet').disabled = g.departing;
   put(
     'objective',
@@ -599,6 +656,10 @@ function sync(hint?: Hint) {
       ? 'Покидаем склад'
       : g.alarm
       ? 'Лифт заблокирован'
+      : countdown && g.parcel.kind !== 'home'
+      ? 'К-17 · До проверки груза'
+      : countdown
+      ? 'К-17 · До включения лазеров'
       : g.cargo
       ? 'Доставь кейс в лифт'
       : g.parcel.kind === 'guard'
@@ -609,6 +670,8 @@ function sync(hint?: Hint) {
       ? 'Забери К-17 с пола'
       : g.doorLocked && g.caseBehindDoor
       ? 'Забери кейс через перила'
+      : g.canScanCard
+      ? 'Приложи карту к двери 09'
       : 'Забери кейс К-17 и вернись в лифт',
   );
   const health = 'heart' + (g.armor ? ' armor' : '') + (g.chanceReady ? ' chance' : '');
@@ -620,6 +683,18 @@ function sync(hint?: Hint) {
       'aria-label',
       'Рэн' + (g.armor ? ', броня' : '') + (g.chanceReady ? ', Последний шанс готов' : ''),
     );
+  }
+  const steal =
+    !paused && !aim && !g.locked && (g.canPrepareTheft || g.preparingTheft)
+      ? camera.theftPrompt(screen(g.guard), screen(g.pos), g.detected > 0 || g.mode !== 'patrol')
+      : undefined;
+  visible('steal', !!steal);
+  if (steal) {
+    stealButton.style.translate = `${steal.left}px ${steal.top}px`;
+    stealButton.classList.toggle('side', steal.side);
+    stealButton.classList.toggle('cancel', g.preparingTheft);
+    const label = g.preparingTheft ? 'Отменить кражу' : 'Украсть карту';
+    if (stealButton.getAttribute('aria-label') !== label) stealButton.setAttribute('aria-label', label);
   }
   put(
     'toast',
@@ -633,7 +708,7 @@ function sync(hint?: Hint) {
       : '',
   );
   visible('drop', g.canDrop && !paused && !aim);
-  visible('toast', !g.danger || g.mode === 'aim');
+  visible('toast', !steal && (!g.danger || g.mode === 'aim'));
   const cloaked = g.cloakLeft > 0 && !g.locked;
   visible('warning', g.danger || cloaked);
   if (g.danger || cloaked) {
@@ -661,7 +736,7 @@ function sync(hint?: Hint) {
       !g.departing &&
       !g.danger &&
       !cloaked &&
-      (g.cartRattle > 0 || g.optic || g.detected > 0 || g.mode !== 'patrol'),
+      (g.cartRattle > 0 || g.optic || g.cardCheck > 0 || g.detected > 0 || g.mode !== 'patrol'),
   );
   if (!g.started) return;
   if ($('pause').getAttribute('aria-pressed') !== String(paused)) {
@@ -678,7 +753,11 @@ function sync(hint?: Hint) {
       ? 'До оцепления · ' + Math.ceil(seconds(g.lockdownLeft)) + ' с'
       : g.cartRattle > 0
       ? 'Грохот платформы · ' + Math.ceil(seconds(g.cartRattle)) + ' с'
-      : g.detected > 0 && !g.danger && g.mode !== 'report'
+      : g.cardCheck > 0
+      ? 'Охранник проверяет карту'
+      : g.mode === 'watchLift'
+      ? g.status + ' · ' + Math.ceil(seconds(g.wait)) + ' с'
+      : g.detected > 0 && !g.danger && g.mode !== 'report' && g.mode !== 'checkExit' && g.mode !== 'intercept'
       ? 'Вне сектора'
       : g.status +
         ((g.optic || ['intercept', 'inspect', 'report', 'recover', 'checkDoor', 'seal'].includes(g.mode)) &&
@@ -723,24 +802,38 @@ function tap(p: Point) {
     else $('detail').textContent = 'Нажми «Начать вылазку», затем коснись пола, чтобы Рэн пошёл туда.';
     return;
   }
-  const id = hit(g, p, aim === 'magnet');
+  // A small release drift off the latch must not send Ren behind the case.
+  const id = hit(g, p, aim === 'magnet') ?? (hitsCase(g, origin, screen, camera.s) ? 'case' : undefined);
   if (aim === 'blink') {
     if (g.blink(floor(p))) aim = '';
   } else if (aim === 'magnet') {
     if (id && g.use(id, true)) aim = '';
     else if (!id) g.note('Наведи магнит на металл');
+  } else if (!paused && (pressedCard || hitsCard(g, p))) {
+    g.requestTheft();
   } else if (id) {
     g.interact(id, paused);
     if (g.outcome) finish();
   } else {
-    const q = floor(p);
-    if (dist(p, screen(g.pos, 1 + g.platformHeight)) < 17 && g.route.length && !paused) g.stop();
+    const cell = floor(p);
+    const q = doorwayStep(g, cell, p, screen, camera.s, paused) ?? cell;
+    // At overview scale Ren's tap-to-stop radius can span a walkable cell
+    // behind the load. Keep that cell usable for changing course mid-step.
+    if (
+      g.route.length &&
+      !paused &&
+      dist(p, screen(g.pos, 1 + g.platformHeight)) < 17 &&
+      !vaultFloor(g, q) &&
+      !hitsCart(p, screen(g.cart), camera.s, true)
+    )
+      g.stop();
     else g.go(q, paused);
   }
   sync();
 }
 const touches = new Map<number, Point>();
 let origin = pt(0, 0),
+  pressedCard = false,
   moved = false,
   drag = false;
 let throwing = false,
@@ -755,10 +848,25 @@ canvas.onpointerdown = (e) => {
   touches.set(e.pointerId, p);
   origin = p;
   moved = touches.size > 1;
+  // Retain the intended target even if the guard turns or puts the card
+  // back between pointerdown and pointerup. Never fall through to the floor.
+  pressedCard = !moved && !aim && !paused && hitsCard(g, p);
   throwAt = undefined;
   throwing =
-    !moved && !aim && !paused && g.canThrow && dist(p, screen(g.pos, 1)) < Math.max(18, 96 * camera.s);
-  drag = !throwing && !moved && !aim && g.started && !g.outcome && hit(g, p) === 'cart';
+    !pressedCard &&
+    !moved &&
+    !aim &&
+    !paused &&
+    g.canThrow &&
+    dist(p, screen(g.pos, 1)) < Math.max(18, 96 * camera.s);
+  drag =
+    !pressedCard &&
+    !throwing &&
+    !moved &&
+    !aim &&
+    g.started &&
+    !g.outcome &&
+    hit(g, p, false, true) === 'cart';
 };
 canvas.onpointermove = (e) => {
   const old = touches.get(e.pointerId),

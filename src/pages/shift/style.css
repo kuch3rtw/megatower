@@ -192,6 +192,23 @@ p {
   font-size: clamp(21px, 3.4vh, 30px);
   letter-spacing: -1px;
 }
+#timer.diagnostic {
+  position: relative;
+  color: var(--a);
+}
+#timer.ending {
+  color: var(--amber);
+}
+#timer.diagnostic::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -2px;
+  height: 3px;
+  border-radius: 2px;
+  background: currentColor;
+  transform-origin: left;
+  transform: scaleX(var(--left));
+}
 #health {
   justify-content: flex-end;
   gap: 6px;
@@ -247,6 +264,57 @@ footer .feedback {
   text-align: center;
 }
 #toast:empty {
+  display: none;
+}
+#steal {
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  transition: transform 0.1s;
+  --fill: var(--a);
+}
+#steal svg {
+  width: 26px;
+  height: 26px;
+}
+#steal.cancel {
+  --fill: #102331;
+  color: var(--amber);
+}
+#steal.cancel .hand,
+#steal:not(.cancel) .cross {
+  display: none;
+}
+#steal::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 7px;
+  border-radius: 50%;
+  background: var(--fill);
+  border: 1.5px solid #d5fff080;
+  box-shadow: 0 2px 8px #010811cc, 0 0 0 2px #07161bba;
+}
+#steal.cancel::before {
+  border-color: var(--amber);
+}
+#steal::after {
+  content: '';
+  position: absolute;
+  bottom: 1px;
+  left: 21px;
+  border: 5px solid transparent;
+  border-bottom: 0;
+  border-top-color: var(--fill);
+}
+#steal.side::after,
+#steal.cancel::after {
   display: none;
 }
 #drop {
