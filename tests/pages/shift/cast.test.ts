@@ -30,7 +30,8 @@ it('maps world directions to the dimetric views and clamps the last action frame
   }
 });
 it('keeps the case with its owner on the floor, on patrol and in the crawlway', () => {
-  const g = new Game();
+  // Isolate the pose from the partner's reaction to a noisy landing.
+  const g = new Game([], false, { staffed: false });
   g.started = true;
   g.pos = pt(7, 4);
   g.guard = pt(1, 2);
@@ -57,7 +58,8 @@ it('keeps the case with its owner on the floor, on patrol and in the crawlway', 
   expect(choosePose(g, true)[0]).toBe(guard.haul);
 });
 it('switches from throw to vault and from patrol to aim and report', () => {
-  const g = new Game();
+  // Isolate the pose from the partner's reaction to a noisy landing.
+  const g = new Game([], false, { staffed: false });
   g.started = true;
   g.pos = pt(3, 1);
   g.guard = pt(1, 6);
@@ -105,4 +107,16 @@ it('shows the radio pose only during the call before interception', () => {
   expect(choosePose(g, true)[0]).toBe(guard.radio);
   g.wait = 0;
   expect(choosePose(g, true)[0]).toBe(guard.walk);
+});
+
+it('advances the B1 sprite stride along either axis in both directions', () => {
+  const g = new Game();
+  g.startVentPractice();
+  for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+    g.route = [pt(7,3)];
+    for (const t of [.2,.5,.8]) {
+      g.pos = pt(7-dx*(1-t),3-dy*(1-t));
+      expect(choosePose(g,false)[1]).toBeCloseTo(t);
+    }
+  }
 });

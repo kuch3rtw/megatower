@@ -21,6 +21,7 @@
           ← LAB <span>/ 09</span>
         </a>
         <div class="tools">
+          <button id="map" disabled>Карта</button>
           <button id="zoom" aria-label="Масштаб"></button>
           <button id="sound" aria-label="Звук"></button>
           <button id="history" aria-label="История попыток"></button>
@@ -43,6 +44,10 @@
         <div class="clock">
           <b id="timer">00:00</b>
           <div id="health"></div>
+          <div class="passes" role="status" aria-label="Пропуска">
+            <span id="pass09" hidden><b>09</b> Хранилище</span>
+            <span id="pass10" hidden><b>10</b> Приёмка</span>
+          </div>
         </div>
       </section>
       <div id="stage"></div>
@@ -70,6 +75,7 @@
         <div hidden id="playing">
           <div class="row" id="context"></div>
           <div class="slots" id="controls"></div>
+          <div class="slots" id="duct-controls" hidden></div>
         </div>
       </footer>
     </main>

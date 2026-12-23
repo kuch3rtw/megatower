@@ -17,7 +17,7 @@ it('shares the saved kit with the mission without persisting spent charges', () 
   for (const id of [...mods, 'armor'] as const) togglePart(kit, id);
   expect(saveKit(kit)).toBe(true);
   const loaded = readKit();
-  const g = new Game(loaded.loadout, loaded.armored);
+  const g = new Game(loaded.loadout, loaded.armored, { staffed: false });
   const motion = new Motion(false);
   motion.update(g);
   const bone = (id: number) => motion.bones.slice(id * 16, id * 16 + 16);

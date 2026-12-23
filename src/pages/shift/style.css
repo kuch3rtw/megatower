@@ -185,8 +185,41 @@ p {
   color: #c3d4de;
 }
 .clock {
+  position: relative;
   font-family: ui-monospace, Menlo, monospace;
   text-align: right;
+}
+.passes {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  pointer-events: none;
+}
+.passes span {
+  white-space: nowrap;
+  font: 600 11px/18px system-ui, sans-serif;
+  color: #ffbf5b;
+  background: #05131ff2;
+  padding: 2px 6px 2px 2px;
+  border-radius: 5px;
+}
+#pass10 {
+  color: #53def7;
+}
+.passes b {
+  display: inline-block;
+  padding: 0 4px;
+  margin-right: 2px;
+  border-radius: 3px;
+  background: #ffbf5b;
+  color: #081522;
+  font: 800 12px/18px ui-monospace, monospace;
+}
+#pass10 b {
+  background: #53def7;
 }
 #timer {
   font-size: clamp(21px, 3.4vh, 30px);
@@ -439,6 +472,7 @@ h2 {
   background: linear-gradient(145deg, #154045, #0c2b30);
   color: var(--a);
 }
+#duct-controls button,
 #controls button:only-child {
   min-height: 44px;
   flex-direction: row;
@@ -476,6 +510,8 @@ h2 {
 }
 #context p {
   font-size: 12px;
+  /* Keep two hint lines in the same 55px row as the lift message. */
+  line-height: 1.28;
   margin-top: 3px;
 }
 #context button {
@@ -847,4 +883,115 @@ a.brand {
   #setup.equipped {
     min-height: 113px;
   }
+}
+
+#map {
+  width: 52px;
+  color: var(--a);
+  font-size: 13px;
+}
+@media (max-width: 425px) {
+  .brand span { display: none; }
+  .tools { gap: 1px; }
+}
+@media (max-width: 390px) {
+  .brand svg { display: none; }
+  .tools button, #zoom { width: clamp(32px, 10.8vw, 40px); }
+  #map { width: 46px; }
+}
+.plan {
+  display: block;
+  width: 100%;
+  max-height: 31dvh;
+  margin: 6px auto;
+}
+.key, .key span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 11px;
+  color: #c1d5e0;
+}
+.key { gap: 10px; }
+.key span::before {
+  content: '';
+  background: white;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.key span:first-child::before { background: #0a1722; border: 1px solid #487080; border-radius: 1px; }
+.key span:nth-child(2)::before { background: #ffc46a; height: 3px; border-radius: 0; }
+.key .runner:first-child::before { background: white; border: 0; border-radius: 50%; }
+.key span.enemy::before { background: #ff715e; }
+.places {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  list-style: none;
+  padding: 0;
+  gap: 12px 6px;
+  margin: 15px 0;
+  counter-reset: place;
+}
+.places li { font-size: 13px; }
+.places button {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-height: 34px;
+  padding: 2px 0 2px 24px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  font-weight: 400;
+}
+.plan [data-stop] { cursor: pointer; }
+.plan .picked circle { fill: #ffc46a; stroke: #fff3cc; stroke-width: 3px; }
+.places .picked b { color: inherit; }
+.places .picked { color: #ffc46a; background: #433828; }
+.places .picked::before { background: #ffc46a; }
+.places button::before {
+  counter-increment: place;
+  content: counter(place);
+  position: absolute;
+  left: 0;
+  width: 18px;
+  text-align: center;
+  border-radius: 50%;
+  font: bold 12px/18px ui-monospace, monospace;
+  color: #092636;
+  background: #79efda;
+}
+.map small { display: block; color: #adc5d5; font-size: 12px; }
+.map #actions small { text-align: center; }
+@media (max-width: 370px), (max-height: 630px) {
+  dialog.map { padding: 12px; }
+  .places { gap: 9px 3px; }
+  .places li { font-size: 12px; }
+  .places button { padding-left: 21px; }
+  .map small { font-size: 11px; }
+}
+.room-choice { display: flex; gap: 6px; margin-top: 6px; }
+.room-choice button { flex: 1; min-height: 36px; padding: 6px; font-size: 13px; }
+.room-choice [aria-pressed=true] { border-color: var(--a); color: var(--a); background: #193d43; }
+.plan [data-room] { cursor: pointer; }
+.plan text { font: bold 14px ui-monospace, monospace; }
+.key .door::before { background: #f2bc62; width: 10px; height: 7px; border-radius: 1px; }
+.map h2 { font-size: 20px; }
+@media (max-width: 370px), (max-height: 630px) {
+  .map h2 { font-size: 17px; }
+  .map .key { font-size: 10px; gap: 6px; }
+  .map .key span { font-size: 10px; gap: 3px; }
+  .map .places { margin: 9px 0; gap: 6px; }
+  .map #actions { margin-top: 8px; gap: 4px; }
+}
+
+@media (max-height: 640px) {
+  dialog.map { max-height: 96dvh; }
+  .map .plan { max-height: 27dvh; margin: 3px auto; }
+  .map .places { gap: 4px; }
+  .map .places button { padding-block: 0; }
 }

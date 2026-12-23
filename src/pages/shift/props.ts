@@ -1,4 +1,5 @@
-import { dist, items, type Game, type Item } from './game';
+import type { Game, Item } from './game';
+import { nearby, ordered, previewAllowed, type InteractionId } from './interactions';
 import type { Hint } from './guide';
 
 const ease = (t: number) => {
@@ -13,11 +14,11 @@ export class PropMotion {
   private previous = 0;
   private speed = 1;
   private started = 0;
-  private active?: Item;
+  private active?: InteractionId;
   rotor = 0;
   angle = 0;
   private amount = 0;
-  private returning?: Item;
+  private returning?: InteractionId;
   private returnTime = 0;
   private returnAmount = 0;
   private openingFrom = 0;
@@ -42,23 +43,9 @@ export class PropMotion {
     this.speed = power + (this.speed - power) * decay;
 
     // Avoid a chorus of previews where several objects share one tile.
-    let next: Item | undefined;
-    if (g.started && !g.outcome && !g.hidden && !g.danger && !g.cloakLeft && !g.transit) {
-      if (hint && hint !== 'step') next = hint;
-      else if (selected) next = selected;
-      else if (g.trail.length > 1) {
-        let best = 2.28;
-        for (const id of items) {
-          if (id === 'barrel' || id === 'service') continue;
-          if ((id === 'case' && !g.canPickUp) || (id === 'lift' && !g.cargo) || (id === 'radio' && g.radioAt))
-            continue;
-          const d = dist(g.pos, g.at(id));
-          if (d < best) {
-            best = d;
-            next = id;
-          }
-        }
-      }
+    let next: InteractionId | undefined;
+    if (previewAllowed(g)) {
+      next = hint && hint !== 'step' ? hint : selected ?? ordered(g) ?? nearby(g)?.id;
       if (g.effect && g.effect.item === next && g.time - g.effect.t < 1.3) next = undefined;
     }
     if (next !== this.active) {
@@ -84,7 +71,7 @@ export class PropMotion {
         : 0.32 * this.cue('locker');
   }
 
-  cue(id: Item) {
+  cue(id: InteractionId) {
     const returning =
       this.returning === id ? this.returnAmount * (1 - ease((this.previous - this.returnTime) / 0.23)) : 0;
     return Math.max(returning, this.active === id ? this.amount : 0);

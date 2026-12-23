@@ -1,19 +1,44 @@
-import { centerV } from './projection';
-import { liftDrop } from './game';
+import { centerU, centerV } from './projection';
+
 type Point = { x: number; y: number };
 type Frame = Point & { width: number; height: number };
+export type Bounds = {
+  left: number; top: number; right: number; bottom: number;
+  // Decorative margins in render pixels. A room without them fits in full.
+  roof?: number;
+  rim?: number;
+};
+type SceneSpace = { top: number; bottom: number };
 const limit = (value: number, max: number) => Math.max(-max, Math.min(max, value));
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
-// All drawing and hit testing use the full canvas. Only the framing and
-// pan limits depend on the free rectangle between the HUD panels.
+// Drawing and hit testing use the same transform. Manual pan is relative to
+// the fitted scene, separate from the translation between two local grids.
 export class RoomCamera {
   w = 1;
   h = 1;
   zoom = 1;
   s = 1;
-  x = 0;
-  y = 0;
+  readonly pivotV = centerV;
+  private panX = 0;
+  private panY = 0;
+  private travel = { x: 0, y: 0 };
+  private from: Bounds;
+  private to: Bounds;
+  constructor(initial: Bounds) {
+    this.from = this.to = initial;
+  }
+  private progress = 0;
+  private offset?: Point;
+  private base = { x: 0, y: 0, scale: 1, width: 1, height: 1 };
+  get x() { return this.cx + this.panX + this.base.x * this.zoom + this.travel.x; }
+  get y() { return this.cy + this.panY + this.base.y * this.zoom + this.travel.y; }
+  followDoor(dx: number, dy: number) {
+    this.travel.x = dx;
+    this.travel.y = dy;
+  }
   frame: Frame = { x: 0, y: 0, width: 1, height: 1 };
+  private space: SceneSpace = { top: 0, bottom: 1 };
   contains(p: Point) {
     const { x, y, width, height } = this.frame;
     return p.x >= x && p.x <= x + width && p.y >= y && p.y <= y + height;
@@ -45,43 +70,79 @@ export class RoomCamera {
   private get cy() {
     return this.frame.y + this.frame.height / 2 - this.h / 2;
   }
-  fit(w: number, h: number, frame: Frame) {
-    const dx = (this.x - this.cx) / this.s,
-      dy = (this.y - this.cy) / this.s;
+  fit(w: number, h: number, frame: Frame, space?: SceneSpace) {
     this.w = w;
     this.h = h;
     this.frame = frame;
-    this.x = this.cx + dx * this.s;
-    this.y = this.cy + dy * this.s;
+    this.space = space ?? { top: frame.y, bottom: frame.y + frame.height };
+    this.reframe();
+  }
+
+  private overview(bounds: Bounds) {
+    const { width, y } = this.frame;
+    const span = bounds.right - bounds.left, extent = bounds.bottom - bounds.top;
+    const { roof = 0, rim = 0 } = bounds;
+    const gap = 10;
+    // Fit the playable part below the HUD. A narrow roof can also occupy
+    // unused header space, but the complete silhouette must fit vertically.
+    const bottom = this.space.bottom - gap;
+    const scale = Math.min(
+      Math.max(1, width - 4) / (span - 2 * rim),
+      Math.max(1, bottom - y - gap) / (extent - roof),
+      Math.max(1, bottom - this.space.top - gap) / extent,
+    );
+    const top = Math.max(this.space.top, y - roof * scale) + gap;
+    const half = extent * scale / 2;
+    const center = Math.max(top + half, Math.min(this.h / 2, bottom - half));
+    return {
+      x: (centerU - (bounds.left + bounds.right) / 2) * scale,
+      y: (centerV - (bounds.top + bounds.bottom) / 2) * scale + center - (this.h / 2 + this.cy),
+      scale, width: span * scale, height: extent * scale,
+    };
+  }
+
+  focus(from: Bounds, to = from, progress = 0, offset?: Point) {
+    if (from === this.from && to === this.to && progress === this.progress && offset === this.offset) return;
+    this.from = from;
+    this.to = to;
+    this.progress = progress;
+    this.offset = offset;
+    this.reframe();
+  }
+
+  private reframe() {
+    // Interpolate completed fits. Fitting interpolated bounds instead changes
+    // velocity abruptly when the limiting axis switches during a lift ride.
+    const a = this.overview(this.from), b = this.overview(this.to), t = this.progress;
+    // Interpolate in the first room's coordinates. The far endpoint uses
+    // its final scale so zooming can't bend the path of the shared door.
+    const dx = (this.offset?.x ?? 0) * b.scale, dy = (this.offset?.y ?? 0) * b.scale;
+    this.base = {
+      x: mix(a.x, b.x - dx, t), y: mix(a.y, b.y - dy, t), scale: mix(a.scale, b.scale, t),
+      width: mix(a.width, b.width, t), height: mix(a.height, b.height, t),
+    };
     this.scale(this.zoom);
   }
-  // Keep the entire car visible on short screens, then frame the playable floor.
-  private extent = 2080;
-  private readonly span = 1640;
-  readonly pivotV = centerV;
-  followLift(height: number, reveal = 0) {
-    const extent = 1580 + 500 * Math.min(1, Math.max(reveal, -height / liftDrop));
-    if (this.extent === extent) return;
-    this.extent = extent;
-    this.scale(this.zoom);
-  }
+
   scale(z: number, from?: Point, to = from) {
     this.zoom = Math.max(1, Math.min(2.45, z));
-    const s = Math.min(this.frame.width / this.span, this.frame.height / this.extent) * this.zoom;
-    const ax = from ? from.x - this.w / 2 : this.cx,
-      ay = from ? from.y - this.h / 2 : this.cy;
-    this.x = (to ? to.x - this.w / 2 : ax) + ((this.x - ax) * s) / this.s;
-    this.y = (to ? to.y - this.h / 2 : ay) + ((this.y - ay) * s) / this.s;
+    const s = this.base.scale * this.zoom;
+    const cx = this.frame.x + this.frame.width / 2, cy = this.frame.y + this.frame.height / 2;
+    const ratio = s / this.s;
+    this.panX = this.panX * ratio + (from && to ? to.x - cx - (from.x - cx) * ratio : 0);
+    this.panY = this.panY * ratio + (from && to ? to.y - cy - (from.y - cy) * ratio : 0);
     this.s = s;
     this.pan(0, 0);
   }
   pan(dx: number, dy: number) {
+    if (this.zoom === 1) {
+      this.panX = this.panY = 0;
+      return;
+    }
     const margin = Math.min(32, (this.zoom - 1) * 100);
-    this.x =
-      this.cx +
-      limit(this.x + dx - this.cx, Math.max(0, (this.span / 2) * this.s - this.frame.width / 2 + margin));
-    this.y =
-      this.cy +
-      limit(this.y + dy - this.cy, Math.max(0, this.extent * 0.5 * this.s - this.frame.height / 2 + margin));
+    const maxX = Math.max(0, (this.base.width * this.zoom - this.frame.width) / 2 + margin);
+    const maxY = Math.max(0, (this.base.height * this.zoom - this.frame.height) / 2 + margin);
+    this.panX = limit(this.panX + dx, maxX);
+    this.panY = limit(this.panY + dy, maxY);
   }
 }

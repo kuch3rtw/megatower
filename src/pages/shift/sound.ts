@@ -148,6 +148,7 @@ class Ambience {
         392, 494, 587, 740, 587, 494, 440, 392, 330, 294, 392, 494, 587, 740, 659, 587, 494, 440, 392, 330,
         392, 294, 392, 494,
       ],
+      dispatch: [1320, 880],
       coin: [1730, 2630, 2200],
       alarm: [440, 330],
       siren: [660, 495, 660, 495],
@@ -165,7 +166,7 @@ class Ambience {
       tone.connect(gain).connect(this.ctx.destination);
       gain.gain.setValueAtTime(0.001, at);
       gain.gain.exponentialRampToValueAtTime(
-        event === 'radio' || event === 'terminal' || event === 'countdown'
+        event === 'radio' || event === 'dispatch' || event === 'terminal' || event === 'countdown'
           ? 0.04
           : event === 'coin'
           ? 0.062

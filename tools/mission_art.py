@@ -1,5 +1,6 @@
 """Rebuild selected Tsukishima art into a fresh staging directory, never the live game."""
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
@@ -9,14 +10,44 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PARTS = {
-    'shaft': (['shaft/shaft.py'], ['relay.webp', 'bank.webp', 'ladderDepth.png']),
     'actors': (['figures.py'], ['runner.bin', 'sentinel.bin']),
-    'warehouse': (['drum/warehouse.py', 'drum/barrel.py'], ['room.webp', 'standby.webp', 'depth.png', 'barrel.webp']),
+    'warehouse': (['drum/warehouse.py', 'drum/barrel.py'], ['room.webp', 'standby.webp', 'depth.png', 'room.bounds.json', 'barrel.webp']),
     'underlay': (['drum/warehouse.py'], ['behind.webp', 'behindDark.webp', 'behind.json']),
     'cargo': (['scene.py'], ['cart.webp', 'cartDepth.png', 'case.webp', 'caseDepth.png']),
     'door': (['security/security.py'], ['gate.webp', 'gateDepth.png']),
-    'lift': (['freight/tower.py'], ['platform.webp', 'railing.webp']),
+    'lift': (['freight/tower.py'], ['platform.webp', 'railing.webp', 'platform.bounds.json']),
 }
+
+
+def warehouse_scene(text):
+    """Replace the legacy local builders only in the staged Blender script."""
+    spec = json.loads((ROOT / 'src/pages/shift/warehouseKit.json').read_text())
+    kit = (ROOT / 'tools/warehouse_assets.py').read_text()
+    start, end = text.index('def carton('), text.index('def drum(')
+    text = text[:start] + kit + '\n' + text[end:]
+    start, end = text.index('for y,z,rad in '), text.index('for y in [3.03,5.07,5.22]')
+    install = """
+assets = warehouse_kit(spec, box, pipe, text, cord, kit_materials)
+carton, pallet, crate = assets.carton, assets.pallet, assets.crate
+assets.extractor('hall')
+"""
+    text = text[:start] + install + text[end:]
+    plan = json.loads((ROOT / 'src/pages/shift/architecture.json').read_text())
+    start = text.index('for x,y,n in [', text.index('# Sealed K-series transport containers'))
+    end = text.index('light(-1.04,-.77,2.82', start)
+    text = text[:start] + f"assets.stock({plan['rooms']['hall']['stock']!r})\n" + text[end:]
+    # Bind the original shaders before weathering and grain read their colours.
+    start = text.index('for m in [wall,steel,iron,black,orange')
+    palette = f"""
+spec = {spec!r}
+kit_materials = {{name:globals()[name] for name in spec['materials']}}
+for name,(color,metal,rough) in spec['materials'].items():
+    inputs = kit_materials[name].node_tree.nodes['Principled BSDF'].inputs
+    inputs['Base Color'].default_value = tuple((v/255)**2.2 for v in bytes.fromhex(color)) + (1,)
+    inputs['Metallic'].default_value = metal
+    inputs['Roughness'].default_value = rough
+"""
+    return text[:start] + palette + text[start:]
 
 
 def main():
@@ -36,6 +67,7 @@ def main():
     if jobs != ['actors']:
         import numpy as np
         from PIL import Image
+        from scene_bounds import room_bounds, platform_bounds
 
     # Legacy generators use two working directories and the same /tmp names.
     # Give each pass its own copy of the scripts and a private render cache.
@@ -59,6 +91,7 @@ def main():
             dest = work / Path(name).name
             text = (sources / 'shift' / name).read_text()
             if name == 'drum/warehouse.py':
+                text = warehouse_scene(text)
                 marker = '# Sealed K-series transport containers'
                 if text.count(marker) != 1:
                     raise ValueError('Missing vault cargo pass')
@@ -94,7 +127,6 @@ def main():
         if job == 'actors':
             out = work
         elif job == 'underlay':
-            import json
             raw = cache / 'drum'
             normal = ready / 'depth.png'
             if not normal.exists():
@@ -116,7 +148,9 @@ def main():
             # drum/pack.py also installs the superseded B1 scene. Keep only the upper floor.
             raw = cache / 'drum'
             depth = np.fromfile(raw / 'room.raw', dtype='f').reshape(2440, 1680)
-            Image.fromarray(np.clip((depth - 32) * 16, 0, 255).round().astype('uint8')).save(out / 'depth.png')
+            pixels = np.clip((depth - 32) * 16, 0, 255).round().astype('uint8')
+            Image.fromarray(pixels).save(out / 'depth.png')
+            room_bounds(out / 'room.bounds.json', pixels)
             for name in ['room.webp', 'standby.webp', 'barrel.webp']:
                 shutil.copyfile(raw / name, out / name)
         else:
@@ -124,6 +158,8 @@ def main():
             subprocess.run([sys.executable, '-I', pack, *(['room'] if job == 'cargo' else [])], cwd=work, check=True)
             if job == 'cargo':
                 out = work
+            if job == 'lift':
+                platform_bounds(out)
         for name in outputs:
             path = out / name
             if not path.stat().st_size:

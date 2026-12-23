@@ -1,3 +1,9 @@
+import { drawVentilation, ventBounds } from './ventilation';
+import { bay as receivingLayout } from './rooms';
+import { roomFrames, shaftFrame } from './framing';
+import { fixtures, type Interactive } from './interactions';
+import type { Guard } from './guard';
+import { extractor as fanAsset } from './warehouseKit.json';
 import { bridge, passingTrain } from './transit';
 import { paintSkyline } from '../../shared/lib/skyline';
 import { RoomCamera } from './camera';
@@ -8,13 +14,12 @@ import { visibilityDistance } from './cone';
 import { PatrolPreview } from './preview';
 import { makeFigures } from './figures';
 import { badgeOffset } from './motion';
-import { makeCutaway, propOpacity, revealRen } from './occlusion';
+import { depthQueue, doorOpacity, makeCutaway, opening, openPassage, propOpacity, revealRen, roomReveal } from './occlusion';
 import {
   project,
   roomWidth,
   roomHeight,
   centerU,
-  ladderOrigin,
   hitsRack,
   hitsCart,
   hitsComputer,
@@ -26,9 +31,12 @@ import {
   sensorRadius,
   lastCell,
   fixed,
-  relay,
-  relayDepth,
-  relaySwitch,
+  liftDrop,
+  duct, relayDepth, relay, ductPosition,
+  receivingLandings,
+  machines, machineIds, cardMount, steam, portal,
+  receivingOrigin,
+  receivingRail,
   beamRadius,
   dist,
   Game,
@@ -47,17 +55,21 @@ const images = import.meta.glob<string>('../../../art/shift/*.{webp,png}', {
   import: 'default',
 });
 const art: Record<string, HTMLImageElement> = {};
+const roomArt: Record<string, ImageBitmap | HTMLImageElement> = {};
 const dimmed: Record<string, HTMLCanvasElement> = {};
 let standby = false,
   spriteActors = false;
-const canvas = document.querySelector('canvas')!,
-  c = canvas.getContext('2d')!;
+const canvas = document.querySelector('canvas')!;
+let c = canvas.getContext('2d')!;
 const mint = '#7ff5dc',
   amber = '#ffca76',
   red = '#ff765d';
 const full = (p: Point, z = 0) => ({ ...p, z });
 const world = (p: Point, z = 0) => project(full(p, z));
-const bayCenter = { x: 1.7, y: 6.65, z: 2.1 - relayDepth };
+const receivingOffset = {
+  x: world(receivingOrigin).u - world(pt(0, 0)).u,
+  y: world(receivingOrigin).v - world(pt(0, 0)).v,
+};
 const height = {
   rail: 1.07,
   tunnel: 0.72,
@@ -72,18 +84,51 @@ const height = {
   service: 0.07,
   lift: 0.1,
 };
-export const camera = new RoomCamera();
+export const camera = new RoomCamera(shaftFrame);
+
 const stage = document.getElementById('stage')!;
 let actors: NonNullable<Awaited<ReturnType<typeof makeFigures>>>;
 const city = document.createElement('canvas');
 const backdrop = document.createElement('canvas');
 let displaySize = '',
-  backgroundKey = '',
-  coneKey = '';
+  backgroundKey = '';
 
 // Depth is measured along the camera axis. The room stores 16 steps per
 // unit from 32, each prop stores 64 steps per unit relative to its foot.
-let roomDepth: Uint8ClampedArray;
+let roomDepth: Uint8ClampedArray, bayDepth: Uint8ClampedArray;
+let fanMask: Path2D, cabinetMask: Path2D, steamMask: Path2D;
+const steamMount = { p: pt(steam.x, (steam.from+steam.to)/2), height: 1.125 };
+const bayFan = fanAsset.mounts.bay;
+const fanMount = { p: pt(bayFan.x + fanAsset.faceOffset, bayFan.y), height: bayFan.height };
+// Sample the static depth pass once. Keep moving parts behind the return
+// wall and cargo, even while the camera pans through the doorway.
+function equipmentMask(depth: Uint8ClampedArray, mount: typeof cardMount, radius: number) {
+  const mask = new Path2D();
+  const step = 1 / 64;
+  // Merge uninterrupted rows so antialiasing cannot stripe a glass pane.
+  let fullRow: number | undefined;
+  for (let y = -radius; y < radius; y += step) {
+    let full = false;
+    let start: number | undefined;
+    for (let x = -radius; x <= radius; x += step) {
+      const p = world(pt(mount.p.x, mount.p.y + x), mount.height + y);
+      const z = 32 + depth[Math.round(p.v) * roomWidth + Math.round(p.u)] / 16;
+      if (x < radius && z >= p.depth - .1) start ??= x;
+      else if (start !== undefined) {
+        full = start === -radius && x === radius;
+        if (full) fullRow ??= y;
+        else mask.rect(start, y, x - start, step);
+        start = undefined;
+      }
+    }
+    if (!full && fullRow !== undefined) {
+      mask.rect(-radius, fullRow, 2*radius, y-fullRow);
+      fullRow = undefined;
+    }
+  }
+  if (fullRow !== undefined) mask.rect(-radius, fullRow, 2*radius, radius-fullRow);
+  return mask;
+}
 let cutaway: ReturnType<typeof makeCutaway>;
 type Prop = 'gate' | 'case' | 'cart';
 const props = new Map<Prop, ReturnType<typeof prepareProp>>();
@@ -116,7 +161,12 @@ function prepareProp(id: Prop) {
     const i = (y * w + x) * 4;
     return bytes[i] !== 255 && !mask.data[i + 3];
   }
-  function draw(p: Point, z: number, size: number) {
+  function draw(p: Point, z: number, size: number, receiving = false) {
+    if (receiving) {
+      const a = screen(p, z), s = camera.s * scale * size;
+      c.drawImage(art[id], a.x - w * 0.5 * s, a.y - pivot * s, w * s, h * s);
+      return;
+    }
     const origin = world(p, z),
       ratio = size * scale;
     const frame = [origin.u, origin.v, z, size, standby].join('/');
@@ -175,12 +225,34 @@ async function loadArt(fallback: boolean) {
       const img = new Image();
       img.src = src;
       await img.decode();
-      art[file.split('/').pop()!.split('.')[0]] = img;
+      const name = file.split('/').pop()!.split('.')[0];
+      // Keep both sides decoded. Browsers can evict an unused WebP between
+      // the initial decode and the first frame that reveals the next room.
+      if (name === 'room' || name === 'standby' || name === 'receivingWatch' || name === 'ventilation') {
+        roomArt[name] = typeof createImageBitmap === 'function' ? await createImageBitmap(img).catch(() => img) : img;
+      } else art[name] = img;
     }),
   );
 }
 export async function preload() {
   await loadArt(false);
+  // Bake the blue emergency fill and warm spill from the receiving sign
+  // once, so crossing in the dark costs the same single background draw.
+  const bay = roomArt.receivingWatch;
+  const dark = dimmed.receivingWatch = document.createElement('canvas');
+  dark.width = bay.width;
+  dark.height = bay.height;
+  const ctx = dark.getContext('2d')!;
+  ctx.drawImage(bay, 0, 0);
+  ctx.globalCompositeOperation = 'source-atop';
+  ctx.fillStyle = '#04143599';
+  ctx.fillRect(0, 0, dark.width, dark.height);
+  const sign = project({ x: .3, y: -2.3, z: 2.45 });
+  const spill = ctx.createRadialGradient(sign.u, sign.v, 0, sign.u, sign.v, 370);
+  spill.addColorStop(0, '#ff50204d');
+  spill.addColorStop(1, '#ff502000');
+  ctx.fillStyle = spill;
+  ctx.fillRect(0, 0, dark.width, dark.height);
   // Tint mobile props once, keeping the per-frame cart and rail masks cheap.
   for (const id of ['cart', 'gate', 'case', 'platform', 'railing', 'barrel']) {
     const sheet = (dimmed[id] = document.createElement('canvas'));
@@ -207,23 +279,31 @@ export async function preload() {
     delete art[name];
     return { u, v, width, height, pixels };
   };
-  const room = readDepth('depth'),
-    offset = ladderOrigin(bayCenter);
-  const ladder = readDepth('ladderDepth', offset.u, offset.v);
+  const room = readDepth('depth');
+  const pivot = project(duct.pivot);
+  const vent = readDepth('ventilationDepth',
+    pivot.u - roomArt.ventilation.width/2, pivot.v - roomArt.ventilation.height/2);
   const mask = room.pixels;
   roomDepth = mask;
   cutaway = makeCutaway(mask);
   for (const id of ['cart', 'case', 'gate'] as const) props.set(id, prepareProp(id));
-  prepareFloor(mask);
+  prepareFloor(floorMask, mask, true);
   prepareSensors();
-  const live = await makeFigures(room, ladder).catch((e) => {
+  const receiving = readDepth('receivingWatchDepth');
+  bayDepth = receiving.pixels;
+  prepareFloor(bayFloorMask, bayDepth, false);
+  fanMask = equipmentMask(receiving.pixels, fanMount, 1);
+  cabinetMask = equipmentMask(receiving.pixels, cardMount, .5);
+  steamMask = equipmentMask(receiving.pixels, steamMount, 1.75);
+  const actorDepth = openPassage(room, portal);
+  const live = await makeFigures(actorDepth, vent, receiving).catch((e) => {
     console.warn(e);
     return undefined;
   });
   if (live) actors = live;
   else {
     const [{ makeCast }] = await Promise.all([import('./cast'), loadArt(true)]);
-    actors = makeCast(art, room, ladder);
+    actors = makeCast(art, actorDepth, vent, receiving);
     spriteActors = true;
   }
   resize();
@@ -233,7 +313,25 @@ export function resize() {
     h = canvas.clientHeight;
   const frame = stage.getBoundingClientRect();
   if (!w || !h || !frame.width || !frame.height) return;
-  camera.fit(w, h, frame);
+  // Labels and buttons stay inside the stage. Scenery can extend into the
+  // transient feedback row on phones and between desktop toolbar controls.
+  const header = document.querySelector('header')!.getBoundingClientRect();
+  const feedback = document.querySelector('footer .feedback')!.getBoundingClientRect();
+  const stacked = feedback.top >= frame.bottom - 1;
+  const toolbarAbove = header.bottom <= frame.y && !stacked;
+  const space = { top: frame.y, bottom: frame.bottom };
+  if (stacked) {
+    space.top = Math.max(header.bottom, frame.y - 24);
+    space.bottom = feedback.bottom;
+  } else if (toolbarAbove) {
+    // Only borrow the top strip if the middle half of the stage is free.
+    const brand = document.querySelector('.brand')!.getBoundingClientRect();
+    const tools = document.querySelector('.tools')!.getBoundingClientRect();
+    if (brand.right <= frame.left + frame.width / 4 && tools.left >= frame.right - frame.width / 4)
+      space.top = 0;
+    space.bottom = h;
+  }
+  camera.fit(w, h, frame, space);
   const dpi = Math.min(devicePixelRatio, 2.5, Math.sqrt(1800000 / Math.max(1, w * h)));
   const sizeKey = [w, h, dpi].join(',');
   if (displaySize === sizeKey) return;
@@ -290,9 +388,8 @@ export function hitsCard(g: Game, p: Point) {
     g.transit ||
     !g.warehouseControls ||
     g.hasCard ||
-    !g.caseProtected ||
     g.doorLocked ||
-    dist(g.guard, g.pos) > 2.6
+    g.guardInside || dist(g.guard, g.pos) > 2.6
   )
     return false;
   const badge = badgePoint(g.guard, g.heading, g.cardCheck);
@@ -304,7 +401,115 @@ export function hitsCard(g: Game, p: Point) {
     (g.cardCheck > 0 && dist(p, reader()) < radius)
   );
 }
+function doorSill(g: Game) {
+  return g.inReceiving || g.transit?.id === 'duct' ? pt(portal.x - receivingOrigin.x, portal.y - receivingOrigin.y) : portal;
+}
+export function hitsReceiving(g: Game, p: Point) {
+  if (!g.receiving || g.inRelay || g.changingFloor) return false;
+  const center = screen(doorSill(g), 1.2);
+  const u = (p.x - center.x) / camera.s;
+  const v = (p.y - center.y) / camera.s - u / 2;
+  return Math.abs(u) <= 56 && Math.abs(v) <= 142;
+}
+// Keep the lens round and legible even when the metal post is only a few pixels wide.
+function accessLight(p: Point, color: string) {
+  const r = Math.max(3, 13 * camera.s);
+  dot(p, r * 1.8, '#06121c');
+  glow(p, r * 2.8, color + '64');
+  dot(p, r, color);
+  dot(pt(p.x - .22 * r, p.y - .28 * r), r * .34, '#ffffffb0');
+}
+
+// The back wall is baked into the warehouse. Clip the replacement passage
+// and the sliding leaf to the same opening, excluding the fixed jambs.
+function inOpening(a: Point, paint: () => void) {
+  c.save();
+  c.translate(a.x, a.y);
+  c.scale(camera.s, camera.s);
+  c.transform(1, 0.5, 0, 1, 0, 0);
+  c.beginPath();
+  c.rect(opening.left, opening.top, opening.width, opening.height);
+  c.clip();
+  c.transform(1, -0.5, 0, 1, 0, 0);
+  paint();
+  c.restore();
+}
+
+// Composite this into the hall before the actors. The room transition fades
+// it with the wall, leaving the real floor visible from the receiving side.
+function drawPassage() {
+  const a = screen(portal, 1.2);
+  const passage = art.receivingPassage;
+  inOpening(a, () => {
+    const x = -passage.width / 2, y = -passage.height / 2;
+    c.fillStyle = '#061221';
+    c.fillRect(x, y, passage.width, passage.height);
+    c.drawImage(passage, x, y);
+  });
+}
+
+// From the warehouse the near return of the wall is in front of the
+// corridor. Cut back just this face as the sight line crosses the jamb.
+function cutDoorWall(amount: number) {
+  if (!amount) return;
+  const a = screen(portal, 1.2);
+  c.save();
+  c.translate(a.x, a.y);
+  c.scale(camera.s, camera.s);
+  c.translate(opening.left + opening.width + 62, -18);
+  c.scale(1, 1.65);
+  c.globalCompositeOperation = 'destination-out';
+  c.globalAlpha = amount;
+  const fade = c.createRadialGradient(0, 0, 79, 0, 0, 152);
+  fade.addColorStop(0, '#000');
+  fade.addColorStop(1, '#0000');
+  c.fillStyle = fade;
+  c.fillRect(-152, -152, 304, 304);
+  c.restore();
+}
+
+function drawReceivingDoor(g: Game) {
+  const sill = doorSill(g);
+  const a = screen(sill, 1.2);
+  const opacity = g.doorProgress < 1 ? 1 : doorOpacity(g.doorwayPosition, sill, g.quiet);
+  if (!g.watch) return;
+  const { receivingFrame: frame, receivingLeaf: leaf } = art;
+  const s = camera.s;
+  const slide = 110 * ease(g.watch.aperture(g.time));
+  c.save();
+  c.globalAlpha = opacity;
+  inOpening(a, () => {
+    c.drawImage(leaf, -leaf.width / 2 - slide, -leaf.height / 2 - slide / 2);
+  });
+  c.drawImage(frame, a.x - frame.width * s / 2, a.y - frame.height * s / 2, frame.width * s, frame.height * s);
+  c.restore();
+  const authorized = g.inReceiving || g.canEnterReceiving;
+  const color = g.watch.scanning ? amber : authorized ? mint : red;
+  accessLight(pt(a.x + 35 * s, a.y + 52 * s), color);
+}
+
+// Both curb passes use the same local floor pivot. During the return pan
+// the receiving floor is still visible in warehouse coordinates.
+function drawCurb(room: 'hall' | 'receiving', g: Game, alpha = 1) {
+  const img = room === 'hall' ? art.receivingHallCurb : art.receivingWall;
+  const offset = room === 'receiving' && !g.inReceiving && !g.changingFloor ? receivingOrigin : pt(0, 0);
+  const a = screen(pt(3.5 + offset.x, 3.5 + offset.y));
+  const w = img.width * camera.s,
+    h = img.height * camera.s;
+  c.save();
+  c.globalAlpha = alpha;
+  c.drawImage(img, a.x - w / 2, a.y - h / 2, w, h);
+  c.restore();
+}
 export function hit(g: Game, p: Point, magnet = false, drag = false) {
+  if (g.receivingControls) {
+    if (hitsCase(g, p, screen, camera.s)) return 'case';
+    const a = screen(receivingRail, 0.7);
+    const u = (p.x - a.x) / camera.s;
+    const v = (p.y - a.y) / camera.s - u / 2;
+    if (!magnet && Math.abs(u) < 101 && Math.abs(v) < 51) return 'rail';
+    return;
+  }
   if (!g.warehouseControls) return;
   const cell = floor(p);
   const walking = !magnet && vaultFloor(g, cell);
@@ -315,6 +520,7 @@ export function hit(g: Game, p: Point, magnet = false, drag = false) {
   if (gate.settled && (g.open || floorDistance >= 18) && props.get('gate')?.contains(p, screen(gate.pos)))
     return 'door';
   if (hitsCase(g, p, screen, camera.s)) return 'case';
+  if (g.watch && g.canScanCard && dist(p, reader()) < Math.max(6, 24 * camera.s)) return 'door';
   if (!walking && g.canScanCard && dist(p, reader()) < Math.max(9, 42 * camera.s)) return 'door';
   let winner: Item | undefined,
     best = Infinity;
@@ -503,22 +709,22 @@ function cartHints(g: Game, cart: Point) {
     }
 }
 // Keep the sight cone on the floor, off the tops of the crates and the gate.
-const cone = document.createElement('canvas'),
-  floorMask = document.createElement('canvas');
-function prepareFloor(mask: Uint8ClampedArray) {
-  const w = (cone.width = floorMask.width = art.room.width / 2),
-    h = (cone.height = floorMask.height = art.room.height / 2);
-  const ctx = floorMask.getContext('2d')!,
+const floorMask = document.createElement('canvas'), bayFloorMask = document.createElement('canvas');
+const cones = new WeakMap<Guard, { canvas: HTMLCanvasElement; key: string }>();
+function prepareFloor(target: HTMLCanvasElement, mask: Uint8ClampedArray, lift: boolean) {
+  const w = target.width = roomWidth / 2, h = target.height = roomHeight / 2;
+  const ctx = target.getContext('2d')!,
     pixels = ctx.createImageData(w, h);
   const center = world(pt(0, 0));
   for (let i = 0; i < w * h; i++) {
     const v = Math.floor(i / w) * 2,
       u = (i % w) * 2;
-    const dz = center.depth - (32 + mask[v * art.room.width + u] / 16);
+    const dz = center.depth - (32 + mask[v * roomWidth + u] / 16);
     const height = dz * 0.5 - (Math.sqrt(3 / 8) * (v - center.v)) / 96;
     if (Math.abs(height) < 0.145) pixels.data[4 * i + 3] = 255;
   }
   ctx.putImageData(pixels, 0, 0);
+  if (!lift) return;
   // The mobile deck is absent from the static depth pass.
   ctx.beginPath();
   for (const p of [pt(5.5, 5.5), pt(5.5, 8.5), pt(8.5, 8.5), pt(8.5, 5.5)]) {
@@ -527,80 +733,79 @@ function prepareFloor(mask: Uint8ClampedArray) {
   }
   ctx.fill();
 }
-function sightCone(g: Game) {
+function drawSectors(g: Game, bay: boolean) {
+  if (g.departing) return;
+  for (const npc of g.guards) {
+    if (npc.inside !== bay || !npc.drawsSector(g)) continue;
+    sightCone(g, npc);
+  }
+}
+
+function sightCone(g: Game, npc: Guard) {
   const { w, h, x, y, s } = camera;
-  const left = w / 2 + x - centerU * s,
-    top = h / 2 + y - camera.pivotV * s;
+  const left = w / 2 + x - centerU * s, top = h / 2 + y - camera.pivotV * s;
+  const range = npc.rangeFor(g), spread = npc.spreadFor(g);
+  const high = npc.aiming(g) || !!(npc.pursuit && !npc.pursuit.lost);
   const key = [
-    g.guard.x,
-    g.guard.y,
-    g.heading,
-    g.spread,
-    g.range,
-    g.cart.x,
-    g.barrel.x,
-    g.quiet,
-    g.open,
-    g.mode === 'aim',
-    s,
+    npc.inside, npc.pos.x, npc.pos.y, npc.heading, range, spread, high,
+    g.quiet, !!g.steamLeft, g.open, g.cart.x, g.cart.y, g.barrel.x, g.barrel.y,
   ].join(',');
-  if (key === coneKey) {
+  let cache = cones.get(npc);
+  if (!cache) {
+    const canvas = document.createElement('canvas');
+    canvas.width = roomWidth / 2;
+    canvas.height = roomHeight / 2;
+    cones.set(npc, cache = { canvas, key: '' });
+  }
+  const cone = cache.canvas;
+  if (cache.key === key) {
     c.drawImage(cone, left, top, roomWidth * s, roomHeight * s);
     return;
   }
-  coneKey = key;
+  cache.key = key;
   const layer = cone.getContext('2d')!;
   layer.clearRect(0, 0, cone.width, cone.height);
   layer.save();
-  layer.scale(0.5 / s, 0.5 / s);
-  layer.translate(-left, -top);
-  const a = screen(g.guard),
-    r = g.range;
+  // Cache visibility in the room's projection, independent of camera motion.
+  layer.scale(.5, .5);
+  const a = world(npc.pos);
   layer.beginPath();
-  layer.moveTo(a.x, a.y);
-  const cover = obstacles(g, true);
+  layer.moveTo(a.u, a.v);
+  const cover = npc.inside ? undefined : obstacles(g, true);
   for (let i = -38; i <= 38; i++) {
-    const h = g.heading + (g.spread * i) / 38;
-    const dx = Math.sin(h),
-      dy = Math.cos(h);
-    const d = visibilityDistance(g, dx, dy, cover);
-    const end = screen(pt(g.guard.x + d * dx, g.guard.y + d * dy));
-    layer.lineTo(end.x, end.y);
+    const heading = npc.heading + spread * i / 38;
+    const dx = Math.sin(heading), dy = Math.cos(heading);
+    const d = visibilityDistance(g, dx, dy, cover, npc);
+    const b = world(pt(npc.pos.x + dx*d, npc.pos.y + dy*d));
+    layer.lineTo(b.u, b.v);
   }
   layer.closePath();
-  const high = g.mode === 'aim',
-    color = high ? '#ff3e37' : '#ff994a';
-  const grad = layer.createRadialGradient(a.x, a.y, 1, a.x, a.y, 135 * r * s);
+  finishSector(layer, pt(a.u, a.v), range, high, npc.inside ? bayFloorMask : floorMask);
+  c.drawImage(cone, left, top, roomWidth * s, roomHeight * s);
+}
+
+function finishSector(layer: CanvasRenderingContext2D, a: Point, range: number, high: boolean, mask: HTMLCanvasElement) {
+  const color = high ? '#ff3e37' : '#ff994a';
+  const grad = layer.createRadialGradient(a.x, a.y, 2, a.x, a.y, 135 * range);
   grad.addColorStop(0, color + 'a0');
   grad.addColorStop(1, color + '23');
   layer.fillStyle = grad;
   layer.fill();
   layer.strokeStyle = color + 'bf';
-  layer.lineWidth = 1.2;
+  layer.lineWidth = 3;
   layer.stroke();
-
   layer.restore();
   layer.globalCompositeOperation = 'destination-in';
-  layer.drawImage(floorMask, 0, 0);
+  layer.drawImage(mask, 0, 0);
   layer.globalCompositeOperation = 'source-over';
-  c.drawImage(cone, left, top, roomWidth * s, roomHeight * s);
-}
-// Leave room for the wall switch and the lift column at the ends of the aisle.
-function relayPoint(p: Point, press = 0) {
-  const end = p.y - 6;
-  return pt(
-    p.x + (1 - end) * (0.23 - 0.215 * p.x) + end * ((2 - p.x) * (0.225 - 0.044 * press) - 0.1 * p.x),
-    p.y + 0.18 * (1 - end),
-  );
 }
 function drawRoute(g: Game) {
   if (g.changingFloor || g.movingLift || g.waitingInside) return;
-  const z = g.inRelay ? -relayDepth : 0;
-  let prev = screen(g.inRelay ? relayPoint(g.pos) : g.pos, z);
+  let prev = screen(g.pos);
   for (const q of g.route) {
-    const now = screen(g.inRelay ? relayPoint(q) : q, z);
+    const now = screen(q);
     c.setLineDash([3, 5]);
-    line(prev, now, !g.inRelay && g.sees(q) ? red : mint, 2.4);
+    line(prev, now, g.warehouseControls && g.sees(q) ? red : mint, 2.4);
     c.setLineDash([]);
     prev = now;
   }
@@ -614,11 +819,11 @@ function drawRoute(g: Game) {
 const preview = new PatrolPreview();
 function overlay(g: Game, aim: string, trail?: Point[]) {
   const s = camera.s;
-  if (!g.departing && !g.checkingHatch && !g.searchingBelow) sightCone(g);
+  drawSectors(g, false);
   if (trail) {
     for (let i = 1; i < trail.length; i++) line(screen(trail[i - 1]), screen(trail[i]), '#c5a8ffae', 3);
   }
-  if (g.optic) {
+  if (g.optic && !g.guardInside) {
     const next = preview.read(g);
     for (let i = 0; i < next.length; i++) {
       const p = screen(next[i]);
@@ -640,11 +845,15 @@ function overlay(g: Game, aim: string, trail?: Point[]) {
         }
       }
   }
-  if (g.pulse && g.time - g.pulse.t < 0.85) {
+  drawNoise(g, false);
+}
+function drawNoise(g: Game, bay: boolean) {
+  if (g.pulse && g.pulse.inside === bay && g.time - g.pulse.t < 0.85) {
     const t = (g.time - g.pulse.t) / 0.85;
-    c.globalAlpha = 1 - t;
-    ring(screen(g.pulse.p), 135 * s * g.pulse.r * t, amber);
-    c.globalAlpha = 1;
+    c.save();
+    c.globalAlpha *= 1 - t;
+    ring(screen(g.pulse.p), 135 * camera.s * g.pulse.r * t, amber);
+    c.restore();
   }
 }
 function sprite(name: Prop, p: Point, z = 0, size = 1) {
@@ -663,11 +872,10 @@ function ease(value: number) {
 }
 // Lift off the seal first, then slide along the outside of the left wall.
 function gatePose(g: Game) {
-  const t = (g.time - g.doorChanged - 0.08) / 0.42;
-  const travel = g.open ? t : 1 - t;
+  const travel = g.shutterTravel;
   return {
     pos: pt(2 - 1.18 * ease((travel - 0.16) / 0.84), 2.52 + 0.26 * ease(travel / 0.24)),
-    settled: t >= 1,
+    settled: travel === Number(g.open),
   };
 }
 const between = (a: Point, b: Point, t: number) => pt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
@@ -694,14 +902,14 @@ function passageHint(g: Game, id: 'rail' | 'tunnel', selected: boolean) {
     );
 }
 
-const { motion, mechanisms, airAndPower, lockerPoint, latch, cartTracks, handleCase, dispatch } =
-  makeWorkshop(c, camera, screen, line, dot, glow, ring, ease);
+const { motion, extractor, breakerGrip, mechanisms, airAndPower, lockerPoint, latch, cartTracks, handleCase, dispatch } =
+  makeWorkshop(() => c, camera, screen, line, dot, glow, ring, ease);
 // A small off-screen layer keeps the contacts behind the same shelving
 // and rails as the feet, without re-masking the entire level every frame.
 const contact = document.createElement('canvas');
 contact.width = 180;
 contact.height = 90;
-function groundContact(p: Point, guard: boolean) {
+function groundContact(p: Point, guard: boolean, bay: boolean) {
   const { u, v } = world(p),
     feet = screen(p),
     s = camera.s;
@@ -718,13 +926,13 @@ function groundContact(p: Point, guard: boolean) {
   layer.lineWidth = 1.35 / s;
   layer.stroke();
   layer.globalCompositeOperation = 'destination-in';
-  layer.drawImage(floorMask, (u - 90) / 2, (v - 45) / 2, 90, 45, 0, 0, 180, 90);
+  layer.drawImage(bay ? bayFloorMask : floorMask, (u - 90) / 2, (v - 45) / 2, 90, 45, 0, 0, 180, 90);
   layer.globalCompositeOperation = 'source-over';
   c.drawImage(contact, feet.x - 90 * s, feet.y - 45 * s, 180 * s, 90 * s);
 }
 // The mesh carries the badge during patrol. Only use the small flat
 // counterpart for the hand-off, Ren's scan and the sprite renderer.
-function pass(p: Point, tilt: number) {
+function pass(p: Point, tilt: number, ten = false) {
   const unit = Math.max(0.3, 1.5 * camera.s);
   c.save();
   c.translate(p.x, p.y);
@@ -734,7 +942,7 @@ function pass(p: Point, tilt: number) {
   c.fillRect(-8, -11, 16, 22);
   c.fillStyle = '#bcd4d7';
   c.fillRect(-3, -13, 6, 5);
-  c.fillStyle = '#ffb332';
+  c.fillStyle = ten ? '#53def7' : '#ffb332';
   c.fillRect(-6, -7, 12, 16);
   c.fillStyle = '#172535';
   c.fillRect(-6, -3, 12, 3);
@@ -745,7 +953,23 @@ function pass(p: Point, tilt: number) {
 function cardReader(g: Game) {
   const p = reader(),
     s = camera.s;
-  const color = g.doorLocked || g.alarm ? red : !g.caseProtected ? mint : amber;
+  const color = g.doorLocked || g.alarm ? red : g.open ? mint : amber;
+  if (g.watch) {
+    const w = Math.max(11, 48 * s);
+    c.save();
+    c.translate(p.x, p.y);
+    c.transform(1, .5, 0, 1, 0, 0);
+    c.fillStyle = '#658190';
+    c.fillRect(-w * .54, -w * .85, w * 1.08, w * 1.7);
+    c.fillStyle = '#081521';
+    c.fillRect(-w * .48, -w * .76, w * .96, w * 1.52);
+    c.fillStyle = amber;
+    c.fillRect(-w * .33, w * .52, w * .66, w * .12);
+    c.restore();
+    if (g.canScanCard) glow(p, w * (1.3 + 0.25 * Math.sin(g.time * 6)), amber + '80');
+    accessLight(p, color);
+    return;
+  }
   const w = Math.max(9, 48 * s);
   c.save();
   c.translate(p.x, p.y);
@@ -764,7 +988,16 @@ function cardReader(g: Game) {
     glow(p, w * (1.8 + 0.4 * Math.sin(g.time * 6)), color + '88');
   }
 }
-function actor(g: Game, guard: boolean, clock: number, reveal = 0) {
+function queueActors(queue: ReturnType<typeof depthQueue>, g: Game, bay: boolean, clock: number, reveal: number) {
+  for (const npc of g.guards) {
+    if (npc.inside === bay) queue.add(npc.pos, () => actor(g, npc, clock));
+  }
+  if (!g.changingFloor && g.doorProgress === 1 && (bay ? g.inReceiving : g.warehouseControls))
+    queue.add(g.pos, () => actor(g, undefined, clock, reveal));
+}
+
+function actor(g: Game, npc: Guard | undefined, clock: number, reveal = 0, hallOpacity = 1) {
+  const guard = !!npc, second = guard && npc === g.watch;
   const { s, w, h, x, y } = camera;
   const effect = g.effect,
     age = effect ? g.time - effect.t : 10;
@@ -772,48 +1005,54 @@ function actor(g: Game, guard: boolean, clock: number, reveal = 0) {
   if (!guard && g.hidden && !locker) return;
   const entering = locker ? (g.hidden ? ease((age - 0.12) / 0.41) : 1 - ease(age / 0.38)) : 0;
   if (entering >= 1) return;
-  const press =
-    !guard && g.inRelay && !g.route.length
-      ? ease((g.time - g.relayPressedAt) / 0.22) * (1 - ease((g.time - g.relayPressedAt - 0.37) / 0.28))
-      : 0;
-  const p = guard
-    ? g.guard
-    : g.changingFloor
-    ? between(g.pos, relayPoint(g.pos), ease(g.descent / 0.18))
-    : g.inRelay
-    ? relayPoint(g.pos, press)
+  const p = npc
+    ? npc.pos
     : entering
     ? between(g.pos, fixed.locker, 0.7 * entering)
-    : g.pos;
-  const dir = guard ? g.heading : g.facing;
+    : g.doorwayPosition;
+  const dir = npc?.heading ?? g.facing;
   const jump = !guard && g.transit?.id === 'rail' ? Math.sin(g.crossingProgress * Math.PI) : 0;
   const z = guard ? 0 : g.platformHeight + 0.94 * jump + g.ladderHeight;
   const at = screen(p, z);
   if (!guard && g.arrival < 1) glow(at, 91 * s, '#0b1329dd');
-  else if (!guard && g.inRelay && !g.changingFloor) glow(at, 75 * s, '#010716c0');
-  else if (!locker && (guard || !g.transit)) groundContact(p, guard);
+  else if (!locker && (guard || !g.transit)) {
+    c.save();
+    // Neither room's floor mask spans the entire recess.
+    if (!guard && g.doorProgress < 1) {
+      const t = g.doorProgress;
+      c.globalAlpha *= 1 - ease(Math.min(t, 1 - t) * 5);
+    }
+    groundContact(p, guard, npc?.inside ?? g.inReceiving);
+    c.restore();
+  }
   c.save();
-  c.globalAlpha = (1 - entering) * (!guard && g.cloakLeft ? 0.46 + 0.54 * (1 - ease(g.cloakLeft / 0.13)) : 1);
-  if (guard && g.warehouseControls && revealRen(g)) {
-    c.globalAlpha = Math.max(0.55, propOpacity(g.pos, g.guard, 245, 50));
+  c.globalAlpha *= (1 - entering) * (!guard && g.cloakLeft ? 0.46 + 0.54 * (1 - ease(g.cloakLeft / 0.13)) : 1);
+  if (npc && npc.inside === g.inReceiving && !g.inRelay && revealRen(g)) {
+    c.globalAlpha *= Math.max(0.55, propOpacity(g.pos, p, 245, 50, g.quiet));
   }
   c.translate(w / 2 + x - centerU * s, h / 2 + y - camera.pivotV * s);
   c.scale(s, s);
   c.imageSmoothingQuality = 'high';
-  actors(c, g, guard, full(p, z), dir, standby, clock / 1000, reveal);
+  if (second && spriteActors) c.filter = 'hue-rotate(176deg) saturate(1.7) brightness(1.32)';
+  // During a crossing sample the warehouse depth in warehouse coordinates
+  // in both directions. The visual anchor stays in the camera's local grid.
+  const crossing = !guard && g.doorProgress < 1;
+  const foot = crossing && g.inReceiving ? pt(p.x + receivingOrigin.x, p.y + receivingOrigin.y) : p;
+  if (foot !== p) c.translate(-receivingOffset.x, -receivingOffset.y);
+  actors(c, g, npc, full(foot, z), dir, standby, clock / 1000, reveal, hallOpacity);
   c.restore();
   if (g.departing || locker || (!guard && (g.transit || (!g.inRelay && z < -0.5)))) return;
-  if (guard) {
-    if (spriteActors && !g.hasCard && g.caseProtected && !g.doorLocked) {
-      pass(badgePoint(p, dir, g.cardCheck), -0.08);
-    }
+  if (npc) {
+    const badge = npc.badge(g);
+    if (spriteActors && badge) pass(badgePoint(p, dir, npc.badgeLift(g)), -.08, badge === '10');
     const b = pt(at.x, at.y - 292 * s);
-    if (g.detected > 0 || g.mode !== 'patrol') {
+    if (npc.suspicion > 0 || npc.pursuit || (!second && g.mode !== 'patrol')) {
       dot(b, 11, '#181826');
       c.font = 'bold 15px system-ui';
-      c.fillStyle = g.mode === 'aim' || g.alarm ? red : amber;
+      const alert = (!second && g.mode === 'aim') || g.alarm || (npc.pursuit && !npc.pursuit.lost);
+      c.fillStyle = alert ? red : amber;
       c.textAlign = 'center';
-      if (g.onRadio) {
+      if (!second && g.onRadio) {
         dot(b, 1.8, amber);
         c.lineWidth = 1.5;
         c.strokeStyle = amber;
@@ -824,12 +1063,12 @@ function actor(g: Game, guard: boolean, clock: number, reveal = 0) {
             c.stroke();
           }
         }
-      } else c.fillText(g.mode === 'aim' || g.alarm ? '!' : '?', b.x, b.y + 5);
-      if (g.detected) {
+      } else c.fillText(alert ? '!' : '?', b.x, b.y + 5);
+      if (npc.suspicion) {
         c.fillStyle = '#121521';
         c.fillRect(b.x - 22, b.y - 19, 44, 5);
         c.fillStyle = red;
-        c.fillRect(b.x - 22, b.y - 19, 44 * g.detected, 5);
+        c.fillRect(b.x - 22, b.y - 19, 44 * npc.suspicion, 5);
       }
     }
   } else {
@@ -857,7 +1096,7 @@ function targeting(g: Game, clock: number) {
   const muzzle = g.searchingBelow
     ? screen(fixed.service, 0.12)
     : screen(pt(from.x + (to.x - from.x) * reach, from.y + (to.y - from.y) * reach), 1.65);
-  const target = screen(g.inRelay ? relayPoint(to) : to, g.ladderHeight + (g.quiet ? 1 : 1.32));
+  const target = screen(to, g.ladderHeight + (g.quiet ? 1 : 1.32));
   if (flash) {
     c.save();
     c.globalAlpha = 1 - (clock - flashStart) / 170;
@@ -910,23 +1149,23 @@ function boltArc(g: Game, target?: Point) {
   dot(q, 4.2, amber);
   dot(q, 2, '#192137');
 }
-function paintBackdrop(g: Game, blackOut: number) {
+function paintBackdrop(g: Game, blackOut: number, moving: boolean) {
   const { w, h, s, x, y } = camera;
   const key = [s, x, y, g.optic, blackOut].join(',');
-  if (key === backgroundKey) return;
-  backgroundKey = key;
+  if (!moving && key === backgroundKey) return;
+  backgroundKey = moving ? '' : key;
   const c = backdrop.getContext('2d')!;
-  c.imageSmoothingQuality = 'high';
+  c.imageSmoothingQuality = moving ? 'low' : 'high';
   c.clearRect(0, 0, w, h);
   const origin = pt(w / 2 + x - centerU * s, h / 2 + y - camera.pivotV * s);
   glow(pt(w / 2 + x, h / 2 + y + 416 * s), 835 * s, '#020a13e0', c);
   c.save();
   if (g.optic) c.filter = 'saturate(.6) hue-rotate(18deg)';
-  if (blackOut < 1) c.drawImage(art.room, origin.x, origin.y, roomWidth * s, roomHeight * s);
+  if (blackOut < 1) c.drawImage(roomArt.room, origin.x, origin.y, roomWidth * s, roomHeight * s);
   c.restore();
   if (blackOut) {
     c.globalAlpha = blackOut;
-    c.drawImage(art.standby, origin.x, origin.y, roomWidth * s, roomHeight * s);
+    c.drawImage(roomArt.standby, origin.x, origin.y, roomWidth * s, roomHeight * s);
     for (const p of [fixed.light, fixed.door, fixed.lift]) glow(screen(p, 1), 200 * s, '#fe69452d', c);
   }
   c.globalAlpha = 1;
@@ -936,7 +1175,7 @@ function paintBackdrop(g: Game, blackOut: number) {
     c.globalAlpha = 1 - blackOut;
     for (const y of [2.91, 3.8, 4.67, 5.55]) glow(screen(pt(0.22, y), 3.12), 137 * s, '#ff632018', c);
     for (const x of [4, 5, 6]) glow(screen(pt(x, 0.32), 3.11), 143 * s, '#17d1ec26', c);
-    glow(screen(fixed.case, 1.2), 119 * s, '#ffc15626', c);
+    if (!g.delivery) glow(screen(fixed.case, 1.2), 119 * s, '#ffc15626', c);
     glow(screen(pt(fixed.tunnel.x, fixed.tunnel.y + 0.49), 0.86), 75 * s, '#58e6fc27', c);
   }
   c.restore();
@@ -971,6 +1210,20 @@ function firstStep(clock: number) {
 
 // Practical lights follow the meshes in scene.py. The warm lights move
 // with the objective. Cool light picks out a handle or threshold in reach.
+function lamp(a: Point, b: Point, light: NonNullable<ReturnType<Interactive['light']>>, width = 5, spread = 58) {
+  const { tint, alpha, core } = light;
+  const s = camera.s;
+  c.save();
+  c.lineCap = 'round';
+  c.globalCompositeOperation = 'lighter';
+  c.globalAlpha *= alpha;
+  glow(between(a, b, .5), spread * s, tint + 'ae');
+  line(a, b, tint + '55', Math.max(3, 2.7 * width * s));
+  line(a, b, tint, Math.max(1.6, width * s));
+  line(a, b, core, Math.max(.7, width * s * .4));
+  c.restore();
+}
+
 function fixture(
   g: Game,
   id: Item,
@@ -980,34 +1233,20 @@ function fixture(
   p = g.at(id),
   lever = 0,
 ) {
-  const objective = g.cargo ? !g.alarm && id === 'lift' : id === 'case' && g.canPickUp;
-  const focus = selected === id || hint === id || (aim === 'magnet' && g.magnetic(id));
-  const proximity = g.warehouseControls ? ease((2.3 - dist(g.pos, p)) / 1.2) : 0;
-  const near = id !== 'lift' && g.trail.length > 1 && !g.hidden && !g.transit && !g.danger && proximity > 0;
-  if (!objective && !focus && !g.optic && !near) return;
+  const target = aim === 'magnet' && g.magnetic(id) || hint === id ? id : selected;
+  const light = fixtures[id].light(g, motion.cue(id), target, !!hint, p);
+  if (!light) return;
   // The travelling handle must not shine through the stack by the lift.
   if (id === 'cart' || (id === 'case' && g.parcel.kind === 'floor')) {
     const { u, v, depth } = world(p, id === 'cart' ? 1.66 : 0.2);
     if (32 + roomDepth[Math.round(v) * roomWidth + Math.round(u)] / 16 < depth - 0.65) return;
   }
-  const s = camera.s,
-    warm = objective || (id === 'door' && hint === 'door');
-  const tint = warm ? '#ffac34' : '#27ffdc';
-  const spill = (hint || selected ? 0.18 : 0.58) * proximity;
-  const power = focus ? 0.86 : objective ? 0.7 : g.optic ? 0.65 : spill;
-  const pulse = Math.min(1, 0.66 + 0.31 * motion.cue(id) + 0.12 * Math.sin(g.time * 3 + p.x + p.y));
+  const s = camera.s;
   c.save();
-  c.lineCap = 'round';
-  c.globalCompositeOperation = 'lighter';
-  c.globalAlpha = power * pulse;
-  function lamp(a: Point, b: Point, width = 5, spread = 58) {
+  const strip = (a: Point, b: Point, width = 5, spread = 58) => {
     strips.push({ id, a, b });
-    const center = between(a, b, 0.5);
-    glow(center, spread * s, tint + 'ae');
-    line(a, b, tint + '55', Math.max(3, 2.7 * width * s));
-    line(a, b, tint, Math.max(1.6, width * s));
-    line(a, b, warm ? '#ffdea2' : '#cdfffa', Math.max(0.7, width * s * 0.4));
-  }
+    lamp(a, b, light, width, spread);
+  };
   const at = (x: number, y: number, z: number) => screen(pt(x, y), z);
   switch (id) {
     case 'case': {
@@ -1015,8 +1254,8 @@ function fixture(
       const size = home ? 1 : 0.69,
         base = home ? 0.99 : 0;
       const front = (x: number, z: number) => at(p.x + x * size, p.y + 0.335 * size, base + z * size);
-      lamp(front(-0.22, 0.27), front(0.22, 0.27), 6, 88);
-      lamp(front(0.41, 0.27), at(p.x + 0.44 * size, p.y - 0.26 * size, base + 0.27 * size), 2, 42);
+      strip(front(-0.22, 0.27), front(0.22, 0.27), 6, 88);
+      strip(front(0.41, 0.27), at(p.x + 0.44 * size, p.y - 0.26 * size, base + 0.27 * size), 2, 42);
       break;
     }
     case 'lift':
@@ -1024,40 +1263,45 @@ function fixture(
         [5.61, 8.44],
         [8.44, 5.61],
       ])
-        lamp(at(x - 0.06, y, 1.6 + g.platformHeight), at(x + 0.06, y, 1.6 + g.platformHeight), 10, 85);
+        strip(at(x - 0.06, y, 1.6 + g.platformHeight), at(x + 0.06, y, 1.6 + g.platformHeight), 10, 85);
       break;
     case 'door':
-      if (!g.open) lamp(at(1.74, 2.665, 2.208), at(2.26, 2.665, 2.208), 7, 78);
-      for (const x of [1.45, 2.55]) lamp(at(x, 2.69, 0.2), at(x, 2.69, 2.52), 3.7, 53);
+      if (!g.open) strip(at(1.74, 2.665, 2.208), at(2.26, 2.665, 2.208), 7, 78);
+      for (const x of [1.45, 2.55]) strip(at(x, 2.69, 0.2), at(x, 2.69, 2.52), 3.7, 53);
       break;
     case 'cart':
-      lamp(at(p.x + 0.57, p.y - 0.37, 1.66), at(p.x + 0.57, p.y + 0.37, 1.66));
-      lamp(at(p.x - 0.55, p.y - 0.37, 1.66), at(p.x - 0.55, p.y + 0.37, 1.66));
+      strip(at(p.x + 0.57, p.y - 0.37, 1.66), at(p.x + 0.57, p.y + 0.37, 1.66));
+      strip(at(p.x - 0.55, p.y - 0.37, 1.66), at(p.x - 0.55, p.y + 0.37, 1.66));
       break;
     case 'locker':
       if (!g.hidden && motion.angle < 0.7) {
-        lamp(lockerPoint(0.23, 0.98, motion.angle, 0.06), lockerPoint(0.23, 1.33, motion.angle, 0.06), 7, 85);
+        strip(lockerPoint(0.23, 0.98, motion.angle, 0.06), lockerPoint(0.23, 1.33, motion.angle, 0.06), 7, 85);
         // Ren can stand directly in front of the latch. Spill light through
         // the top louvre so the locker still reads at arm's length.
-        lamp(lockerPoint(0.21, 2.1), lockerPoint(0.67, 2.1), 3, 54);
+        strip(lockerPoint(0.21, 2.1), lockerPoint(0.67, 2.1), 3, 54);
       }
       break;
     case 'radio':
       c.globalAlpha *= 0.55;
-      lamp(at(0.4, 5.68, 1.39), at(0.4, 6.32, 1.39), 5, 65);
+      strip(at(0.4, 5.68, 1.39), at(0.4, 6.32, 1.39), 5, 65);
       break;
     case 'light': {
       c.globalAlpha *= 0.78;
-      const tip = at(7, 0.65 + 0.12 * Math.sin(Math.PI * lever), 1.42 - 0.54 * lever);
-      lamp(pt(tip.x - 20 * s, tip.y - 10 * s), pt(tip.x + 20 * s, tip.y + 10 * s), 9, 81);
+      const { base, tip } = breakerGrip(lever);
+      strip(base, tip, 9, 81);
       break;
     }
+    case 'computer':
+      strip(at(4.28, .23, 1.19), at(4.76, .23, 1.19), 5, 65);
+      break;
     case 'rail':
-      lamp(at(3.5, 0.76, 1.05), at(3.5, 1.24, 1.05), 7, 74);
+      if (g.inReceiving) strip(at(p.x-.24, p.y, .99), at(p.x+.24, p.y, .99), 7, 74);
+      else strip(at(p.x, p.y-.24, 1.05), at(p.x, p.y+.24, 1.05), 7, 74);
       break;
     case 'tunnel':
-      lamp(at(p.x - 0.28, p.y + 0.56, 1.04), at(p.x + 0.28, p.y + 0.56, 1.04), 6, 86);
-      glow(at(p.x, p.y + 0.55, 0.25), 76 * s, tint + '84');
+      strip(at(p.x - 0.28, p.y + 0.56, 1.04), at(p.x + 0.28, p.y + 0.56, 1.04), 6, 86);
+      c.globalAlpha *= light.alpha;
+      glow(at(p.x, p.y + 0.55, 0.25), 76 * s, light.tint + '84');
       break;
   }
   c.restore();
@@ -1100,11 +1344,10 @@ function sensorLoop(g: Game, clock: number) {
   const remaining = g.diagnosticSeconds;
   const ending = remaining > 0 && remaining <= 3;
   const pulse = 0.5 + 0.5 * Math.sin(time * (g.alarm || ending ? 9 : 3.3));
-  // The patrol tests the circuit. Keep the red beams live until Ren authorizes entry.
-  const testing = power && g.cardCheck === 1;
+  const testing = !power && g.cardCheck === 1;
   const switched = !g.power && g.effect?.item === 'light' ? g.time - g.effect.t : Infinity;
   const backup = g.sensorsArmed ? ease((switched - 0.25) / 0.2) * (1 - ease((switched - 0.55) / 0.7)) : 0;
-  const color = testing || ending ? amber : power ? '#ff433a' : '#76ffe1';
+  const color = ending ? amber : power ? '#ff433a' : '#76ffe1';
   c.save();
   c.lineCap = 'round';
   if (power)
@@ -1183,122 +1426,302 @@ function liftLayer(g: Game, layer: 'platform' | 'railing') {
   c.restore();
 }
 // The right hinge swings away from the barrel. The guard stands behind the lid.
+// The grate retracts into the slab before Ren puts a foot on the first
+// rung. Keep the two front edges of the aperture fixed throughout.
 function hatch(g: Game) {
-  const s = camera.s;
-  const edge = (x: number, y: number, angle = 0) =>
-    screen(pt(2.46 - x * Math.cos(angle), 7 + y), 0.047 + x * Math.sin(angle));
-  const angle = ease(g.relayReveal) * 1.51;
-  c.beginPath();
-  for (const a of [edge(0, -0.46), edge(0.92, -0.46), edge(0.92, 0.46), edge(0, 0.46)]) c.lineTo(a.x, a.y);
+  const size = camera.s*96;
+  const p = screen(fixed.service,.047);
+  c.save();
+  c.transform(size,size*.5,-size,size*.5,p.x,p.y);
   c.fillStyle = '#06101b';
-  c.fill();
-  for (const y of [-0.46, 0.46]) line(edge(0, y), edge(0.92, y), '#7496a3', 6 * s);
-  for (const x of [0, 0.92]) line(edge(x, -0.46), edge(x, 0.46), '#3a5261', 7 * s);
-  for (let i = 0; i < 8; i++) {
-    const y = i * 0.116 - 0.406;
-    line(edge(0, y, angle), edge(0.91, y, angle), '#111b29', 9 * s);
-    line(edge(0, y, angle), edge(0.91, y, angle), '#78919c', 4 * s);
+  c.fillRect(-.46,-.46,.92,.92);
+  c.strokeStyle = '#7496a3';
+  c.lineWidth = .049;
+  c.strokeRect(-.46,-.46,.92,.92);
+  c.beginPath();
+  c.rect(-.44,-.44,.88,.88);
+  c.clip();
+  c.translate(-.94*ease(g.descent/.1),0);
+  for (let i=0;i<8;i++) {
+    c.fillStyle = '#78919c';
+    c.fillRect(-.44,-.42+i*.11,.88,.046);
   }
-  for (const y of [-0.46, 0.46]) line(edge(0, y, angle), edge(0.92, y, angle), '#577989', 11 * s);
-  for (const x of [0, 0.46, 0.92]) {
-    line(edge(x, -0.46, angle), edge(x, 0.46, angle), '#192637', 13 * s);
-    line(edge(x, -0.46, angle), edge(x, 0.46, angle), '#a2baca', 5 * s);
-  }
-  line(edge(0.935, -0.2, angle), edge(0.935, 0.2, angle), '#ed9f44', 10 * s);
+  c.fillStyle = '#3a5261';
+  c.fillRect(-.036,-.44,.072,.88);
+  c.fillRect(.364,-.44,.076,.88);
+  c.fillStyle = '#ed9f44';
+  c.fillRect(.367,-.196,.069,.392);
+  c.restore();
 }
-export function relayHit(p: Point) {
+function grille(ctx: CanvasRenderingContext2D, open: boolean) {
+  function plate(x: number, y: number, w: number, h: number, color: string) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+  }
+  plate(-66, -65, 132, 137, '#071526');
+  plate(-63, -63, 126, 126, '#395565');
+  plate(-63, -63, 126, 4, '#93b5bc');
+  plate(-54, -54, 108, 108, '#06121a');
+  if (open) return;
+  for (let y = -50; y < 50; y += 14) {
+    plate(-50, y, 100, 8, '#193549');
+    plate(-50, y, 100, 3, '#618298');
+  }
+  for (const x of [-60, 55]) for (const y of [-59, 54]) plate(x, y, 5, 5, '#0c2032');
+  plate(-26, 49, 52, 16, '#102232');
+  plate(-23, 50, 46, 9, '#e07834');
+  plate(-23, 50, 46, 3, '#ffcb72');
+}
+// Use the wall's local plane and depth before drawing the moving glass.
+function drawCabinet(g: Game) {
+  const a = screen(cardMount.p, cardMount.height), s = camera.s;
+  c.save();
+  c.translate(a.x,a.y);
+  c.transform(-96*s,48*s,0,-117.58*s,0,0);
+  c.clip(cabinetMask);
+  c.scale(-1/96,-1/117.58);
+  c.beginPath();
+  c.rect(-35,-49,70,98);
+  c.clip();
+  if (!g.cabinet.empty) {
+    // Suspended laminated pass, contact chip, stripe and serial.
+    c.fillStyle = '#d9c9a6';
+    c.beginPath();
+    c.roundRect(-22,-29,44,61,4);
+    c.fill();
+    c.fillStyle = '#ce8434';
+    c.fillRect(-22,-24,44,11);
+    c.fillStyle = '#172831';
+    c.fillRect(-22,-13,44,4);
+    c.fillRect(-17,0,12,14);
+    c.fillStyle = '#e5aa4a';
+    c.fillRect(-16,1,10,12);
+    c.fillStyle = '#193341';
+    c.fillRect(-16,6,10,1);
+    c.font = 'bold 18px monospace';
+    c.textAlign = 'center';
+    c.fillText('09',8,13);
+    for(let i=0; i<10; i++) c.fillRect(-16+3.4*i,20,i%3===0 ? 2.5 : 1,7);
+    c.fillStyle = '#778d99';
+    c.fillRect(-6,-38,12,16);
+    c.fillStyle = '#dbe6e6';
+    c.fillRect(-4,-37,8,4);
+  }
+  const cue = motion.cue('cabinet');
+  const slide = 100*ease(g.cabinetOpen) + 7*cue*(1-g.cabinetOpen);
+  c.translate(0,-slide);
+  const glass = c.createLinearGradient(-34,-48,34,48);
+  for (const [t,color] of [[0,'#83bdce59'],[.33,'#87d2e136'],[.34,'#c7fcff69'],
+    [.42,'#e1ffff50'],[.43,'#5d9bb734'],[1,'#0e354e77']] as const) glass.addColorStop(t,color);
+  c.fillStyle = glass;
+  c.fillRect(-35,-49,70,98);
+  c.strokeStyle = '#84aab5';
+  c.lineWidth = 3;
+  c.strokeRect(-34,-48,68,96);
+  c.fillStyle = '#253943';
+  c.fillRect(-35,34,70,14);
+  c.fillStyle = '#a1aeb5';
+  c.fillRect(-19,36,38,5);
+  c.restore();
+  const light = fixtures.cabinet.light(g, cue);
+  if (light) {
+    // Stay on the handle, or the bottom of the card if the glass is open.
+    const y = Math.max(29,38-slide);
+    const latch = (x: number) => pt(a.x+x*s, a.y+(y-x*.5)*s);
+    c.save();
+    const transform = c.getTransform();
+    c.translate(a.x,a.y);
+    c.transform(-96*s,48*s,0,-117.58*s,0,0);
+    c.clip(cabinetMask);
+    c.setTransform(transform);
+    lamp(latch(-19), latch(19), light, 6, 70);
+    c.restore();
+  }
+}
+
+function sortingLine(g: Game) {
   const s = camera.s;
-  const panel = dist(p, screen(relaySwitch, relaySwitch.z));
-  const ladder = stripDistance(p, screen(relay.exit, 0.12 - relayDepth), screen(relay.exit));
-  if (panel < Math.max(23, 87 * s) && panel < ladder) return 'button';
-  if (ladder < Math.max(19, 72 * s)) return 'exit';
-}
-// The slab and lift well occlude the bay. Until the hatch opens, leave the skyline visible.
-function bayLayer(img: HTMLImageElement, alpha: number) {
-  const center = screen(bayCenter, bayCenter.z);
-  const w = img.width * camera.s,
-    h = img.height * camera.s;
-  c.globalAlpha = alpha;
-  c.drawImage(img, center.x - w / 2, center.y - h / 2, w, h);
-  c.globalAlpha = 1;
-}
-function drawRelay(g: Game, clock: number) {
-  const { s } = camera;
-  c.save();
-  c.globalAlpha = ease(g.relayReveal);
-  const pushed = ease((g.time - g.relayPressedAt - 0.1) / 0.18);
-  const color = pushed > 0.5 ? mint : '#ff4535';
-  const face = screen(pt(relaySwitch.x + 0.057 * (1 - pushed), relaySwitch.y), relaySwitch.z);
-  glow(face, (96 + 21 * Math.sin(g.time * 3.3)) * s, color + 'ad');
-  c.save();
-  c.translate(face.x, face.y);
-  c.transform(1, -0.5, 0, 1.225, 0, 0);
-  dot(pt(0, 0), 31 * s, color);
-  dot(pt(-4 * s, -5 * s), 14 * s, '#fffae780');
-  c.restore();
-  const spot = g.flashlight;
-  if (spot) {
-    const from = screen(fixed.service, -0.14),
-      to = screen(relayPoint(spot), -relayDepth);
-    const r = beamRadius * 0.8 * 96 * Math.SQRT2 * s;
-    const beam = c.createLinearGradient(from.x, from.y, to.x, to.y);
-    beam.addColorStop(0, '#fffadaaf');
-    beam.addColorStop(0.45, '#ffec9f4d');
-    beam.addColorStop(1, '#ffdc801f');
-    c.beginPath();
-    c.moveTo(from.x - 5 * s, from.y);
-    c.lineTo(to.x - r, to.y);
-    c.ellipse(to.x, to.y, r, r * 0.5, 0, Math.PI, 0, true);
-    c.lineTo(from.x + 5 * s, from.y);
-    c.fillStyle = beam;
-    c.fill();
-    glow(from, 59 * s, '#fffadbcc');
-    glow(to, 1.44 * r, '#ffd56ba0');
-    c.beginPath();
-    c.ellipse(to.x, to.y, r, r * 0.5, 0, 0, Math.PI * 2);
-    c.fillStyle = '#ffedab66';
-    c.fill();
-    c.lineWidth = Math.max(1, s * 5);
-    c.strokeStyle = g.inBeam ? red : '#fff8cae0';
-    c.stroke();
-  } else if (g.sees(fixed.service)) {
-    const lamp = screen(relay.exit, 3.66 - relayDepth);
-    glow(lamp, 91 * s, '#fe3625bb');
-    dot(lamp, 8 * s, red);
+  if (g.beltProgress < 1) {
+    const z = .98 + (g.beltProgress * 4 % 1) * .94;
+    line(screen(pt(1.03,-2.27),z),screen(pt(2.97,-2.27),z),'#ffb161bb',s*6);
   }
-  c.restore();
-  drawRoute(g);
-  actor(g, false, clock);
-  if (g.inRelay) bayLayer(art.bank, revealRen(g) ? propOpacity(g.pos, pt(1, 7), 170, 112) : 1);
-  targeting(g, clock);
+  drawCabinet(g);
 }
-export function draw(
-  g: Game,
-  clock: number,
-  selected?: Item,
-  aim = '',
-  trail?: Point[],
-  throwAt?: Point,
-  hint?: Hint,
-) {
-  camera.followLift(g.platformHeight, ease(g.relayReveal));
-  const { w, h, s, x, y } = camera;
-  const effect = g.effect,
-    age = effect ? g.time - effect.t : 10;
-  const lever = effect?.item === 'light' ? ease((age - 0.1) / 0.32) : 1;
-  const blackOut = g.power ? 1 - lever : lever;
-  const emergencyLight = blackOut > 0.5;
-  if (standby !== emergencyLight) {
-    standby = emergencyLight;
+
+function bayEquipment(g: Game) {
+  const s = camera.s;
+  const fan = screen(fanMount.p, fanMount.height);
+  c.save();
+  const previous = c.getTransform();
+  c.translate(fan.x, fan.y);
+  c.transform(-96*s, 48*s, 0, -117.58*s, 0, 0);
+  c.clip(fanMask);
+  c.setTransform(previous);
+  extractor('bay', motion.rotor - g.steamLeft * Math.PI / (2 * fanAsset.speed), standby);
+  c.restore();
+  sortingLine(g);
+  // Light the actual moving switches, strips and monitor glass in their wall planes.
+  for (const id of machineIds) {
+    const m = machines[id], a = screen(m.panel, m.height);
+    const active = id === 'purge' ? !!g.steamLeft : id === 'belt' && g.beltProgress < 1;
+    const fixture = fixtures[id];
+    const cue = motion.cue(id);
+    const light = fixture.light(g, cue);
+    const color = active ? amber : fixture.ready(g) ? mint : '#394651';
+    const slope = m.face === 'x' ? -.5 : .5;
+    c.save();
+    c.translate(a.x,a.y);
+    c.transform(s, slope*s, 0, s, 0, 0);
+    c.fillStyle = color;
+    if (id === 'relay') {
+      for (let j=0; j<3; j++) {
+        c.fillStyle = g.radioCut ? '#303e4d' : (j === Math.floor(g.time*5)%3 ? '#eaffff' : mint);
+        c.fillRect(-22+16*j,g.radioCut ? 9 : -9,11,11);
+      }
+    } else if (id === 'belt') {
+      c.fillStyle = active ? '#703415' : '#093a42';
+      c.fillRect(-33,-21,66,42);
+      c.fillStyle = color;
+      for (let j=0; j<4; j++) {
+        const width = 17 + 34 * (.5+.5*Math.sin(g.time*4+j*9));
+        c.fillRect(-27,-15+8*j,width,4);
+      }
+    } else if (id === 'purge') {
+      c.fillRect(-15,-6,30,12);
+      c.fillStyle = '#fcf2d4';
+      c.fillRect(active ? 5 : -13+4*cue,-7,8,14);
+    } else {
+      c.fillRect(-15,20,30,7);
+      if (g.cacheEmpty) {
+        c.fillStyle = '#071523';
+        c.fillRect(-25,-40,50,59);
+        c.fillStyle = '#435465';
+        c.fillRect(-21,9,42,6);
+      }
+    }
+    c.restore();
+    if (light) {
+      const y = id === 'cache' ? 23 : id === 'belt' ? 21 : id === 'relay' ? -4 : 0;
+      const edge = (x: number) => pt(a.x+x*s, a.y+(y+x*slope)*s);
+      lamp(edge(-22), edge(22), light, 6, 78);
+    }
   }
-  paintBackdrop(g, blackOut);
+  if (g.steamLeft) {
+    c.save();
+    const at = screen(steamMount.p, steamMount.height);
+    const previous = c.getTransform();
+    c.translate(at.x, at.y);
+    c.transform(-96*s,48*s,0,-117.58*s,0,0);
+    c.clip(steamMask);
+    c.setTransform(previous);
+    c.globalAlpha *= Math.min(1,g.steamLeft*2);
+    // Jets follow the physical slots. The visible curtain spans the sight cut.
+    const pitch = (steam.to-steam.from)/5;
+    for (let j=0; j<5; j++) {
+      const y = steam.from+(j+.5)*pitch;
+      const base = screen(pt(steam.x,y),.04);
+      line(screen(pt(steam.x,y-.17),.04),screen(pt(steam.x,y+.17),.04),'#c4f7ff',5*s);
+      glow(base,48*s,'#d7faffc4');
+      for (let i=0; i<10; i++) {
+        const t = (g.time*1.14+i/10+j*.367)%1;
+        const p = screen(pt(steam.x+.09*Math.sin(i*3+t*4),y+.14*t*Math.cos(i*17+j+t*5)), .08+t*2.13);
+        c.save();
+        c.globalAlpha *= 1-t*t;
+        glow(p,(28+68*t)*s,'#ccf1ff97');
+        c.restore();
+      }
+    }
+    c.restore();
+  }
+}
+// Bake the floor grille once through the same depth mask as the sight cones.
+function makeFloorGrille(open: boolean) {
+  const tile = document.createElement('canvas');
+  tile.width = 200;
+  tile.height = 100;
+  const layer = tile.getContext('2d')!;
+  layer.setTransform(.69, .345, -.69, .345, 100, 50);
+  grille(layer,open);
+  layer.resetTransform();
+  const { u, v } = world(duct.bay);
+  layer.globalCompositeOperation = 'destination-in';
+  layer.drawImage(bayFloorMask, (u - 100) / 2, (v - 50) / 2, 100, 50, 0, 0, 200, 100);
+  return tile;
+}
+let floorGrille: HTMLCanvasElement | undefined, openGrille: HTMLCanvasElement | undefined;
+function drawReceivingItems(g: Game, aim: string) {
+  const s = camera.s;
+  drawSectors(g, true);
+  drawNoise(g, true);
+  if (g.ductKnown) {
+    const p = screen(duct.bay);
+    const open = g.changingFloor && g.transit?.id === 'duct' ? ease(g.descent/.1) : 0;
+    c.save();
+    c.translate(p.x,p.y);
+    c.scale(s,s);
+    if (open) c.drawImage(openGrille ??= makeFloorGrille(true),-100,-50);
+    if (open < 1) {
+      // Clip the moving portion after depth masking it against the crates.
+      if (open) {
+        c.transform(1,.5,-1,.5,0,0);
+        c.beginPath();
+        c.rect(-50,-50,100*(1-open),100);
+        c.clip();
+        c.transform(.5,-.5,1,1,0,0);
+      }
+      c.drawImage(floorGrille ??= makeFloorGrille(false),-100,-50);
+    }
+    c.restore();
+  }
+  if (g.watch) bayEquipment(g);
+  const box = g.parcel;
+  const effect = g.inReceiving ? g.effect : undefined;
+  const age = effect ? g.time - effect.t : Infinity;
+  function parcel(p: Point, z: number) {
+    props.get('case')!.draw(p, z, 0.69, true);
+    handleCase(p, z, .69, motion.cue('case'));
+  }
+  if (g.caseInReceiving && box.kind === 'floor') {
+    const foot = screen(box.p);
+    const light = fixtures.case.light(g, motion.cue('case'), aim === 'magnet' && g.magnetic('case') ? 'case' : g.focus);
+    if (light) {
+      c.save();
+      c.globalAlpha *= light.alpha;
+      glow(foot, 112 * s, light.tint + '95');
+      ring(foot, 61 * s, light.tint);
+      c.restore();
+    }
+    parcel(box.p, effect?.kind === 'drop' ? 0.49 * (1 - ease(age / 0.4)) : 0);
+  } else if (g.caseInReceiving && box.kind === 'flight') {
+    const f = ease((g.time - box.start - 0.18) / (box.lands - box.start - 0.18));
+    const p = between(box.from, box.to, f);
+    ring(screen(p), 38 * s, '#0007', 3);
+    parcel(p, 0.82 * (1 - f) + 1.55 * Math.sin(f * Math.PI));
+  } else if (g.cargo && effect?.item === 'case') {
+    const magnet = effect.kind === 'magnet';
+    const f = magnet ? ease(age / 0.46) : ease((age - 0.08) / 0.41);
+    if (f < 1) parcel(between(effect.q, g.pos, f), 0.52 * f);
+  }
+  if (!g.inReceiving) return;
+  if (aim === 'blink') {
+    for (const q of receivingLayout.tiles) if (g.canBlink(q)) ring(screen(q), 43 * s, mint);
+  }
+  strips.length = 0;
+  fixture(g, 'rail', g.focus, undefined, aim);
+  if (g.optic || g.focus === 'rail') {
+    for (const q of receivingLandings) ring(screen(q), 40 * s, mint);
+  }
+}
+
+function drawSky(clock: number, dxRoom: number, dyRoom: number) {
+  const { w, h, x, y } = camera;
   c.save();
   c.clearRect(0, 0, w, h);
   c.globalAlpha = 0.8;
   // Distant towers move more slowly than the warehouse.
   const bleed = (camera.zoom - 1) * 0.045;
-  const dx = x - (camera.frame.x + camera.frame.width / 2 - w / 2);
-  const dy = y - (camera.frame.y + camera.frame.height / 2 - h / 2);
+  const dx = x - dxRoom - (camera.frame.x + camera.frame.width / 2 - w / 2);
+  const dy = y - dyRoom - (camera.frame.y + camera.frame.height / 2 - h / 2);
   c.translate(-w * bleed + dx * 0.06, -h * bleed + dy * 0.06);
   c.scale(1 + 2 * bleed, 1 + 2 * bleed);
   c.drawImage(city, 0, 0, w, h);
@@ -1315,15 +1738,223 @@ export function draw(
     c.lineTo(a - 1.7, b + 9);
   }
   c.stroke();
-  if (g.relayReveal > 0) bayLayer(art.relay, ease(g.relayReveal));
+}
+
+// Fade whole floors in the same order at a doorway or a vertical connection.
+const frontOpacity = (blend: number) => ease((1 - blend) * 2);
+const rearOpacity = (blend: number) => ease(blend * 3);
+
+function drawBay(g: Game, clock: number, aim: string, travel: number, bayWeight: number, dxRoom: number, dyRoom: number) {
+  const {w,h,s,x,y} = camera;
+  c.globalAlpha = rearOpacity(bayWeight);
+  c.imageSmoothingQuality = travel ? 'low' : 'high';
+  c.drawImage(
+    standby ? dimmed.receivingWatch : roomArt.receivingWatch,
+    w / 2 + x - centerU * s - dxRoom,
+    h / 2 + y - camera.pivotV * s - dyRoom,
+    roomWidth * s,
+    roomHeight * s,
+  );
   c.save();
-  c.resetTransform();
-  c.drawImage(backdrop, 0, 0);
+  c.translate(-dxRoom, -dyRoom);
+  if (g.delivery || g.watch) drawReceivingItems(g, aim);
+  if (g.inReceiving && !travel) drawRoute(g);
+  const queue = depthQueue();
+  // Keep the stack in front throughout the climb and the first step
+  // out of the recess. Low props elsewhere should also occlude the feet.
+  const reveal = g.watch && g.inReceiving && !g.changingFloor
+    ? .87 * roomReveal(g, bayDepth) * ease(dist(g.pos, duct.bay)) : 0;
+  queueActors(queue, g, true, clock, reveal);
+  queue.paint();
   c.restore();
-  dispatch(g, emergencyLight);
-  const reveal = cutaway(c, g, screen(g.pos), s, standby ? art.behindDark : art.behind);
-  c.save();
+  // The lip belongs to the far floor, behind the doorway and Ren.
+  drawCurb('receiving', g, rearOpacity(bayWeight) * (standby ? .6 : 1));
+}
+
+const bayToHall = pt(-receivingOffset.x, -receivingOffset.y);
+
+// Align both levels at the active hatch in warehouse coordinates. Render
+// each storey as a single layer, with the enclosed riser between them.
+function drawLevels(g: Game, clock: number) {
+  const bay = g.transit?.id === 'duct';
+  const t = ease(g.descent);
+  const upper = bay ? roomFrames.bay : roomFrames.hall;
+  camera.focus(upper, ventBounds, t, bay ? bayToHall : undefined);
+  const { w, h, s } = camera;
+  const dx = bay ? bayToHall.x * s : 0, dy = bay ? bayToHall.y * s : 0;
+  camera.followDoor(dx,dy);
+  // The lower deck is already in warehouse coordinates. The sky tracks
+  // that same world camera, including the final frame at the bay hatch.
+  drawSky(clock,0,0);
+  const anchor = bay ? relay.duct : relay.exit;
+  const drawBelow = () => drawVentilation(c,camera,g,motion.rotor,roomArt.ventilation,() => {
+    // During the handoff the game changes local rooms halfway down.
+    // Keep the projection on the same rung on either side of that tick.
+    const p = g.changingFloor ? anchor : ductPosition(g.pos);
+    // The upper plate still hides the ladder here. Bring in the lower
+    // figure before fading that plate so the torso stays attached.
+    if (g.changingFloor) c.globalAlpha *= ease((t-.26)/.13);
+    const floor = world(p);
+    c.translate(-floor.u,-floor.v);
+    actors(c,g,undefined,full(p,relayDepth+g.ladderHeight),
+      g.facing,standby,clock/1000,0,1,true);
+  });
+  if (!g.changingFloor) return drawBelow();
+
+  backgroundKey = '';
+  const display = c;
+  const layer = (alpha: number, paint: () => void) => {
+    if (alpha <= 0) return;
+    c = backdrop.getContext('2d')!;
+    c.save();
+    try {
+      c.clearRect(0,0,w,h);
+      paint();
+    } finally {
+      c.restore();
+      c = display;
+      camera.followDoor(dx,dy);
+    }
+    c.save();
+    c.resetTransform();
+    c.globalAlpha = alpha;
+    c.drawImage(backdrop,0,0);
+    c.restore();
+  };
+  if (rearOpacity(t) < 1) layer(rearOpacity(t), drawBelow);
+  else drawBelow();
+
+  // Fade the upper floor into shadow before revealing the duct below.
+  layer(1-ease((t-.345)/.25), () => {
+    camera.followDoor(0,0);
+    if (bay) {
+      drawBay(g,clock,'',0,1,0,0);
+      drawReceivingDoor(g);
+    } else drawWarehouse(g,clock);
+    c.save();
+    c.globalCompositeOperation = 'source-atop';
+    c.globalAlpha = .93*ease((t-.25)/.21);
+    c.fillStyle = '#03101e';
+    c.fillRect(0,0,w,h);
+    c.restore();
+    if (g.ladderHeight < -2.95) return;
+    const top = bay ? duct.bay : anchor;
+    const foot = screen(top,g.ladderHeight);
+    const p = full(top,g.ladderHeight), a = project(p);
+    c.save();
+    // Only the part of the upper figure above the near rim is visible.
+    const lip = screen(top,.047);
+    const halfWidth = .92 * 96 * s;
+    c.beginPath();
+    c.moveTo(lip.x-halfWidth,lip.y-330*s);
+    c.lineTo(lip.x+halfWidth,lip.y-330*s);
+    c.lineTo(lip.x+halfWidth,lip.y);
+    c.lineTo(lip.x,lip.y+halfWidth/2);
+    c.lineTo(lip.x-halfWidth,lip.y);
+    c.clip();
+    c.translate(foot.x,foot.y);
+    c.scale(s,s);
+    c.translate(-a.u,-a.v);
+    // At 10 the depth pass also contains the stack in front of the hatch.
+    // At 09 the lip alone replaces the solid floor over the open shaft.
+    actors(c,g,undefined,p,g.facing,standby,clock/1000,0,bay ? 1 : 0,false);
+    c.restore();
+  });
+}
+
+export function draw(
+  g: Game,
+  clock: number,
+  selected?: Item,
+  aim = '',
+  trail?: Point[],
+  throwAt?: Point,
+  hint?: Hint,
+) {
+  standby = !g.power;
   motion.update(g, selected, hint);
+  // Project the same world seam in both local cameras. Slide along that displacement
+  // while Ren takes the single step between the two adjacent floor cells.
+  const travel = 1 - g.doorBlend;
+  if (g.inRelay || g.changingFloor) return drawLevels(g,clock);
+  const bayWeight = g.inReceiving ? 1 - travel : travel;
+  const lower = Math.max(0, -g.platformHeight / liftDrop);
+  if (bayWeight) camera.focus(roomFrames.hall, roomFrames.bay, bayWeight, receivingOffset);
+  else camera.focus(roomFrames.hall, shaftFrame, lower);
+  const sign = g.inReceiving ? 1 : -1;
+  const dxRoom = sign * receivingOffset.x * camera.s;
+  const dyRoom = sign * receivingOffset.y * camera.s;
+  const hallOpacity = frontOpacity(bayWeight);
+  const cut = ease((bayWeight - .15) / .32);
+  // The static background cache is invalid while the camera moves. Render
+  // the live warehouse straight into that buffer and composite it once.
+  camera.followDoor(0, 0);
+  if (travel) {
+    const display = c;
+    c = backdrop.getContext('2d')!;
+    c.save();
+    try {
+      drawWarehouse(g, clock, selected, aim, trail, throwAt, hint);
+      cutDoorWall(cut);
+    } finally {
+      c.restore();
+      c = display;
+    }
+  }
+  if (g.inReceiving) camera.followDoor(dxRoom, dyRoom);
+  drawSky(clock, g.inReceiving ? dxRoom : 0, g.inReceiving ? dyRoom : 0);
+  if (g.inReceiving || travel) {
+    c.save();
+    drawBay(g, clock, aim, travel, bayWeight, g.inReceiving ? 0 : dxRoom, g.inReceiving ? 0 : dyRoom);
+    if (travel) {
+      c.resetTransform();
+      c.globalAlpha = hallOpacity;
+      c.drawImage(backdrop, 0, 0);
+    }
+    c.restore();
+    if (g.inReceiving && travel) drawRoute(g);
+    const behindDoor = g.doorwayPosition.y < doorSill(g).y;
+    if (!behindDoor) drawReceivingDoor(g);
+    if (travel) actor(g, undefined, clock, 0, hallOpacity * (1 - cut));
+    if (behindDoor) drawReceivingDoor(g);
+    if (g.watch && !travel && g.localChase) dialogue(g);
+    return;
+  }
+  drawWarehouse(g, clock, selected, aim, trail, throwAt, hint);
+  if (g.started && g.watch && !g.inRelay) dialogue(g);
+}
+
+function drawWarehouse(
+  g: Game,
+  clock: number,
+  selected?: Item,
+  aim = '',
+  trail?: Point[],
+  throwAt?: Point,
+  hint?: Hint,
+) {
+  const { s } = camera;
+  const effect = g.effect,
+    age = effect ? g.time - effect.t : 10;
+  const lever = effect?.item === 'light' ? ease((age - 0.1) / 0.32) : 1;
+  const blackOut = g.power ? 1 - lever : lever;
+  const emergencyLight = blackOut > 0.5;
+  if (standby !== emergencyLight) {
+    standby = emergencyLight;
+  }
+  const moving = c.canvas === backdrop;
+  paintBackdrop(g, blackOut, moving);
+  if (!moving) {
+    c.save();
+    c.resetTransform();
+    c.drawImage(backdrop, 0, 0);
+    c.restore();
+  }
+  dispatch(g, emergencyLight);
+  const reveal = g.inReceiving
+    ? 0
+    : cutaway(c, g, screen(g.pos), s, standby ? art.behindDark : art.behind);
+  c.save();
   airAndPower(g);
   c.globalAlpha = g.power ? Math.min(1, 0.67 + 0.3 * Math.sin(g.time * 3.5) + motion.rattle) : 0.16;
   glow(screen(pt(7, 0.11), 2.13), 64 * s, blackOut ? '#ff2215c0' : '#ff421c65');
@@ -1333,10 +1964,12 @@ export function draw(
   strips.length = 0;
   const handlePosition = blackOut + motion.rattle * (1 - 2 * blackOut);
   mechanisms(g, handlePosition);
+  if (g.watch) drawPassage();
+  if (g.receiving && g.doorProgress === 1) drawReceivingDoor(g);
   cartTracks(g);
   overlay(g, aim, trail);
-  sensorLoop(g, clock);
-  for (const id of ['locker', 'radio', 'light', 'rail', 'tunnel', 'lift'] as const) {
+  if (!g.delivery) sensorLoop(g, clock);
+  for (const id of ['locker', 'radio', 'light', 'computer', 'rail', 'tunnel', 'lift'] as const) {
     fixture(g, id, selected, hint, aim, g.at(id), handlePosition);
   }
   if (
@@ -1355,8 +1988,8 @@ export function draw(
       c.restore();
     }
   }
-  const objs: { depth: number; render: () => void }[] = [];
-  const add = (p: Point, render: () => void) => objs.push({ depth: p.x + p.y, render });
+  const queue = depthQueue();
+  const { add } = queue;
   const opacity = (p: Point, height: number, width: number) =>
     g.warehouseControls && revealRen(g) ? propOpacity(g.pos, p, height, width, g.quiet) : 1;
   const box = g.parcel;
@@ -1424,10 +2057,9 @@ export function draw(
     c.drawImage(image, -144 * s, -144 * s, 288 * s, 288 * s);
     c.restore();
   });
-  add(g.guard, () => actor(g, true, clock));
-  if (!g.warehouseControls) add(fixed.service, () => hatch(g));
-  if (g.warehouseControls) add(g.pos, () => actor(g, false, clock, reveal));
-  if (box.kind === 'floor') {
+  if (g.inRelay || g.changingFloor) add(fixed.service, () => hatch(g));
+  queueActors(queue, g, false, clock, reveal);
+  if (box.kind === 'floor' && !g.caseInReceiving) {
     const drop = effect?.kind === 'drop' ? 1 - ease(age / 0.4) : 0;
     add(box.p, () => {
       c.save();
@@ -1436,13 +2068,13 @@ export function draw(
       c.restore();
       if (!drop) fixture(g, 'case', selected, hint, aim);
     });
-  } else if (box.kind === 'flight') {
+  } else if (box.kind === 'flight' && !g.caseInReceiving) {
     const f = ease((g.time - box.start - 0.18) / (box.lands - box.start - 0.18));
     const p = between(box.from, box.to, f);
     add(p, () => ring(screen(p), 38 * s, '#0007', 3));
     add(box.to, () => sprite('case', p, 0.82 * (1 - f) + 1.55 * Math.sin(f * Math.PI), 0.69));
   }
-  if (g.cargo && effect?.item === 'case' && effect.kind === 'use' && age < 0.49) {
+  if (!g.inReceiving && g.cargo && effect?.item === 'case' && effect.kind === 'use' && age < 0.49) {
     const f = ease((age - 0.08) / 0.41);
     const carried = between(effect.q, g.pos, 0.82 * f);
     add(carried, () =>
@@ -1451,7 +2083,7 @@ export function draw(
         : sprite('case', carried, 0.52 * f, 0.69),
     );
   }
-  if (g.cargo && effect?.kind === 'magnet' && effect.item === 'case' && t < 1) {
+  if (!g.inReceiving && g.cargo && effect?.kind === 'magnet' && effect.item === 'case' && t < 1) {
     const carried = between(effect.q, effect.p, t);
     add(carried, () =>
       sprite(
@@ -1462,22 +2094,23 @@ export function draw(
       ),
     );
   }
-  objs.sort((a, b) => a.depth - b.depth).forEach((o) => o.render());
+  queue.paint();
   if (effect && age < 0.6 && (effect.kind === 'steal' || effect.kind === 'scan')) {
     const steal = effect.kind === 'steal';
     const hand = screen(g.pos, g.quiet ? 0.92 : 1.32);
-    const a = steal ? badgePoint(effect.q, g.heading) : hand;
+    const ten = effect.badge === '10';
+    const a = steal ? badgePoint(effect.q, ten && g.watch ? g.watch.heading : g.heading) : hand;
     const b = steal ? hand : reader();
     const f = ease((age - 0.06) / 0.39);
     const p = between(a, b, f);
     p.y -= 56 * s * Math.sin(Math.PI * f);
-    pass(p, -0.08 - 0.5 * Math.sin(Math.PI * f));
+    pass(p, -0.08 - 0.5 * Math.sin(Math.PI * f), ten);
   }
+  if (g.receiving) drawCurb('hall', g, standby ? 0.6 : 1);
   liftLayer(g, 'railing');
   if (!g.warehouseControls) {
     tags.clear();
     strips.length = 0;
-    drawRelay(g, clock);
     return;
   }
   if (g.departing) return;
@@ -1501,7 +2134,7 @@ export function draw(
   if (box.kind === 'guard') label(screen(g.guard, 2.77), 'К-17', amber);
   for (const id of items) {
     if (id === 'service' || id === 'barrel') continue;
-    if (id === 'case' && (!g.canPickUp || g.beforeVault)) continue;
+    if (id === 'case' && (g.inReceiving || !g.canPickUp || g.beforeVault)) continue;
     if ((id === 'rail' || id === 'tunnel') && !aim) {
       if (!g.transit && (g.optic || selected === id)) passageHint(g, id, selected === id);
       continue;
@@ -1540,4 +2173,40 @@ export function draw(
   if (hint === 'step') firstStep(clock);
   boltArc(g, throwAt);
   targeting(g, clock);
+}
+
+function dialogue(g: Game) {
+  const chase = g.localChase;
+  const line = chase?.reaction && !chase.lost && !chase.backup
+    ? { second: chase !== g.pursuit, text: g.linked && g.radioSender === undefined && g.time < g.reportUntil ? 'Стоять! На помощь!' : 'Стоять!' }
+    : g.reportingMissingPass && !g.inReceiving ? { second: false, text: 'Где мой пропуск?! Тревога!' }
+    : g.watch!.speech(g.time);
+  if (!line || g.locked || g.ascending) return;
+  const a = screen(line.second ? g.watch!.pos : g.guard, 2.85);
+  const x = Math.max(12, Math.min(camera.w - 12, a.x));
+  const theft = g.watch!.canSteal(g) || g.canPrepareTheft;
+  const top = camera.frame.y + 42;
+  const y = Math.max(top, Math.min(camera.frame.y + camera.frame.height - 8, a.y - (theft ? 56 : 0)));
+  c.save();
+  c.font = '600 13px system-ui';
+  const w = c.measureText(line.text).width + 22;
+  const left = Math.max(7, Math.min(camera.w - w - 7, x - w / 2));
+  c.fillStyle = '#081827f5';
+  c.strokeStyle = line.second ? '#60deea' : '#f69a72';
+  c.lineWidth = 1.25;
+  c.beginPath();
+  c.roundRect(left, y - 36, w, 29, 9);
+  c.fill();
+  c.stroke();
+  c.fillStyle = c.strokeStyle;
+  c.beginPath();
+  c.moveTo(x - 5, y - 7);
+  c.lineTo(x + 5, y - 7);
+  c.lineTo(x, y);
+  c.fill();
+  c.fillStyle = '#fff';
+  c.textAlign = 'left';
+  c.textBaseline = 'middle';
+  c.fillText(line.text, left + 11, y - 21);
+  c.restore();
 }

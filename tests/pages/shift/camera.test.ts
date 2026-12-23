@@ -1,6 +1,10 @@
 import { expect, it } from 'vitest';
-import { RoomCamera } from '../../../src/pages/shift/camera';
-import { Game, fixed, liftDrop, relay, relayDepth, relaySwitch } from '../../../src/pages/shift/game';
+import platform from '../../../art/shift/platform.bounds.json';
+import { roomFrames, shaftFrame } from '../../../src/pages/shift/framing';
+import { rooms } from '../../../src/pages/shift/architecture.json';
+import { RoomCamera, type Bounds } from '../../../src/pages/shift/camera';
+import { ventFrame, ventHit, ventBounds } from '../../../src/pages/shift/ventilation';
+import { Game, fixed, liftDrop, relay, relayDepth, ductPosition, ventilation } from '../../../src/pages/shift/game';
 import { propOpacity, revealRen, roomReveal } from '../../../src/pages/shift/occlusion';
 import {
   project,
@@ -15,6 +19,59 @@ import {
 
 const portrait = { x: 0, y: 138, width: 390, height: 462 };
 const landscape = { x: 44, y: 5, width: 455, height: 364 };
+
+// Projected silhouettes of the current scenes. A blank margin around an
+// asset must not contribute to the fit.
+const { roof, rim, ...shaft } = shaftFrame;
+const warehouse = { ...shaft, bottom: roomFrames.hall.bottom };
+const receiving = roomFrames.bay;
+it('keeps the common doorway on a straight path between differently scaled room fits', () => {
+  const camera = new RoomCamera(warehouse);
+  camera.fit(1437, 778, { x: 29, y: 83, width: 1039, height: 681 });
+  const offset = { x: 1056, y: -144 };
+  const a = { x: camera.x, y: camera.y, s: camera.s };
+  camera.focus(receiving);
+  const b = { x: camera.x - offset.x * camera.s, y: camera.y - offset.y * camera.s, s: camera.s };
+  expect(a.s).not.toBeCloseTo(b.s);
+  for (const t of [0, .25, .5, .75, 1, .75, .5, .25, 0]) {
+    camera.focus(warehouse, receiving, t, offset);
+    expect(camera.x).toBeCloseTo(a.x + (b.x - a.x) * t);
+    expect(camera.y).toBeCloseTo(a.y + (b.y - a.y) * t);
+    expect(camera.s).toBeCloseTo(a.s + (b.s - a.s) * t);
+  }
+});
+
+function edges(camera: RoomCamera, bounds: Bounds) {
+  const x = camera.w / 2 + camera.x, y = camera.h / 2 + camera.y;
+  return {
+    left: x + (bounds.left - centerU) * camera.s,
+    right: x + (bounds.right - centerU) * camera.s,
+    top: y + (bounds.top - centerV) * camera.s,
+    bottom: y + (bounds.bottom - centerV) * camera.s,
+  };
+}
+
+it('uses a new room’s own projected bounds, including an off-centre origin', () => {
+  const camera = new RoomCamera(shaftFrame);
+  camera.fit(412, 840, { x: 0, y: 120, width: 412, height: 600 });
+  const scene = { left: 620, top: 40, right: 1320, bottom: 740 };
+  camera.focus(scene);
+  const a = edges(camera, scene);
+  expect(a.left).toBeCloseTo(2);
+  expect(a.right).toBeCloseTo(410);
+  expect((a.top + a.bottom) / 2).toBeCloseTo(420);
+  const moved = { left: 0, top: 500, right: 700, bottom: 1200 };
+  camera.focus(moved);
+  const b = edges(camera, moved);
+  expect(b.left).toBeCloseTo(a.left);
+  expect(b.top).toBeCloseTo(a.top);
+});
+
+it('uses the rendered deck edge only for the raised warehouse floor', () => {
+  expect(roomFrames.hall.bottom).toBeCloseTo(project({ ...fixed.lift, z: 0 }).v + platform.bottom);
+  expect(shaftFrame.bottom).toBeGreaterThan(roomFrames.hall.bottom);
+  expect(roomFrames.hall.top).toBe(shaftFrame.top);
+});
 
 it.each([0.18, 0.238, 0.58])(
   'distinguishes both monitors and keyboards from the aisle at scale %f',
@@ -46,8 +103,9 @@ it.each([0.18, 0.238, 0.58])(
 it.each([portrait, landscape, { x: 26, y: 83, width: 889, height: 703 }])(
   'keeps the theft button near the actors and out of the HUD in a $width px play area',
   (frame) => {
-    const camera = new RoomCamera();
+    const camera = new RoomCamera(shaftFrame);
     camera.fit(1280, 844, frame);
+    camera.focus(roomFrames.hall);
     const { x, y, width, height } = frame;
     const ren = { x: x + width / 2, y: y + height * 0.6 };
     const guard = { x: ren.x + 35, y: ren.y - 20 };
@@ -139,22 +197,24 @@ it.each([
   [320, 568, { x: 0, y: 105, width: 320, height: 257 }],
   [1366, 800, { x: 28, y: 83, width: 970, height: 698 }],
 ] as const)('frames the room between the controls on a %i by %i canvas', (w, h, r) => {
-  const camera = new RoomCamera();
+  const camera = new RoomCamera(shaftFrame);
   camera.fit(w, h, r);
-  camera.pan(-500, 800);
-  const x = w / 2 + camera.x,
-    y = h / 2 + camera.y;
-  expect(x).toBeCloseTo(r.x + r.width / 2);
-  expect(y).toBeCloseTo(r.y + r.height / 2);
-  expect(camera.s * 1640).toBeLessThanOrEqual(r.width + 1e-6);
-  for (const height of [-liftDrop, -1.5, 0]) {
-    camera.followLift(height);
-    const top = project({ ...fixed.case, z: 2.4 }).v;
-    const bottom = project({ x: 8.5, y: 8.5, z: height - 0.5 }).v;
-    expect((centerV - top) * camera.s).toBeLessThan(r.height / 2);
-    expect((bottom - centerV) * camera.s).toBeLessThan(r.height / 2);
+  const x = r.x + r.width / 2, y = r.y + r.height / 2;
+  for (const bounds of [shaft, warehouse, receiving]) {
+    camera.focus(bounds);
+    camera.pan(-500, 800);
+    const box = edges(camera, bounds);
+    expect((box.left + box.right) / 2).toBeCloseTo(x);
+    expect(box.left).toBeGreaterThanOrEqual(r.x);
+    expect(box.right).toBeLessThanOrEqual(r.x + r.width);
+    expect(box.top).toBeGreaterThanOrEqual(r.y + 9.99);
+    expect(box.bottom).toBeLessThanOrEqual(r.y + r.height - 9.99);
+    // Either the room nearly fills the width or the vertical inset limits it.
+    expect(Math.min(box.left - r.x, box.top - r.y, r.y + r.height - box.bottom)).toBeLessThan(19);
+    if (box.left - r.x > 3) expect((box.top + box.bottom) / 2).toBeCloseTo(y);
   }
-
+  camera.focus(warehouse);
+  const initial = edges(camera, warehouse);
   camera.scale(3);
   expect(camera.zoom).toBe(2.45);
   for (const point of Object.values(fixed)) {
@@ -168,13 +228,60 @@ it.each([
     }
   }
   camera.scale(1);
-  expect(w / 2 + camera.x).toBeCloseTo(x);
-  expect(h / 2 + camera.y).toBeCloseTo(y);
+  expect(edges(camera, warehouse)).toEqual(initial);
+});
+
+it.each([
+  { width: 397, height: 699, stage: { x: 0, y: 110, width: 397, height: 415 }, space: { top: 86, bottom: 572 } },
+  { width: 394, height: 694, stage: { x: 0, y: 109, width: 394, height: 411 }, space: { top: 85, bottom: 567 } },
+  { width: 399, height: 690, stage: { x: 0, y: 109, width: 399, height: 407 }, space: { top: 85, bottom: 563 } },
+  { width: 1437, height: 778, stage: { x: 29, y: 83, width: 1039, height: 681 }, space: { top: 0, bottom: 778 } },
+  { width: 1024, height: 768, stage: { x: 20, y: 83, width: 643, height: 671 }, space: { top: 0, bottom: 768 } },
+  { width: 320, height: 568, stage: { x: 0, y: 107, width: 320, height: 287 }, space: { top: 83, bottom: 441 } },
+])('fits the actual room exports at $width × $height without moving the HUD', ({ width, height, stage, space }) => {
+  const camera = new RoomCamera(shaftFrame);
+  camera.fit(width, height, stage, space);
+  const hall = roomFrames.hall;
+  camera.focus(hall);
+  const deck = edges(camera, hall);
+  expect(deck.top).toBeGreaterThanOrEqual(space.top + 9.99);
+  expect(deck.bottom).toBeLessThanOrEqual(space.bottom - 9.99);
+  expect(deck.left + hall.rim * camera.s).toBeGreaterThanOrEqual(stage.x);
+  expect(deck.right - hall.rim * camera.s).toBeLessThanOrEqual(stage.x + stage.width);
+  camera.pan(-100, 100);
+  expect(edges(camera, hall)).toEqual(deck);
+  camera.focus(hall, receiving, 1);
+  const bay = edges(camera, receiving);
+  expect(bay.top).toBeGreaterThanOrEqual(stage.y + 9.99);
+  expect(bay.bottom).toBeLessThanOrEqual(space.bottom - 9.99);
+  expect(bay.left).toBeGreaterThanOrEqual(stage.x);
+  expect(bay.right).toBeLessThanOrEqual(stage.x + stage.width + 1e-6);
+  expect((bay.left + bay.right) / 2).toBeCloseTo(stage.x + stage.width / 2);
+  if (width === stage.width) {
+    expect(bay.right - bay.left).toBeCloseTo(width - 4);
+    expect((bay.top + bay.bottom) / 2).toBeCloseTo(height / 2);
+  } else {
+    expect(Math.max((bay.right - bay.left) / stage.width, (bay.bottom - bay.top) / stage.height))
+      .toBeGreaterThan(.97);
+  }
+  const targets = Object.values(rooms.bay.panels).map(m => ({ ...m.panel, z: m.height }));
+  targets.push({ x: 2, y: 7.5, z: 1.2 }, { x: 0, y: 6, z: 0 }, { x: 4, y: -2, z: 0 });
+  for (const target of targets) {
+    const { u, v } = project(target);
+    const x = width / 2 + camera.x + (u - centerU) * camera.s;
+    const y = height / 2 + camera.y + (v - centerV) * camera.s;
+    expect(x).toBeGreaterThan(stage.x + 12);
+    expect(x).toBeLessThan(stage.x + stage.width - 12);
+    expect(y).toBeGreaterThan(stage.y);
+    expect(y).toBeLessThan(stage.y + stage.height);
+  }
+  expect(camera.frame).toEqual(stage);
 });
 
 it('keeps the pinched point between both fingers and recentres on rotation at overview', () => {
-  const camera = new RoomCamera();
+  const camera = new RoomCamera(shaftFrame);
   camera.fit(390, 844, portrait);
+  camera.focus(receiving);
   const u = (160 - 195 - camera.x) / camera.s,
     v = (380 - 422 - camera.y) / camera.s;
   camera.scale(2, { x: 160, y: 380 }, { x: 185, y: 395 });
@@ -184,39 +291,67 @@ it('keeps the pinched point between both fingers and recentres on rotation at ov
   expect(camera.zoom).toBe(2);
   camera.scale(0.75);
   expect(camera.zoom).toBe(1);
-  expect(422 + camera.x).toBeCloseTo(landscape.x + landscape.width / 2);
-  expect(195 + camera.y).toBeCloseTo(landscape.y + landscape.height / 2);
+  const box = edges(camera, receiving);
+  expect((box.left + box.right) / 2).toBeCloseTo(landscape.x + landscape.width / 2);
+  expect((box.top + box.bottom) / 2).toBeCloseTo(landscape.y + landscape.height / 2);
 });
 
-it('never steps backwards on takeoff or forwards during descent on a short phone', () => {
-  const camera = new RoomCamera();
-  camera.fit(320, 568, { x: 0, y: 110, width: 320, height: 296 });
-  for (const direction of [1, -1]) {
-    let previous = camera.s;
-    for (let i = 0; i <= 100; i++) {
-      camera.followLift(-liftDrop * (direction === 1 ? 1 - i / 100 : i / 100));
-      expect((camera.s - previous) * direction).toBeGreaterThanOrEqual(-1e-8);
-      previous = camera.s;
+it.each([[320, 296], [375, 396], [390, 530], [508, 379]])(
+  'uses a single smooth transform for the entire lift ride at %i by %i', (width, height) => {
+    const camera = new RoomCamera(shaftFrame);
+    camera.fit(width, height, { x: 0, y: 0, width, height });
+    camera.focus(shaft);
+    const start = edges(camera, warehouse);
+    const far = camera.s;
+    camera.focus(warehouse);
+    const end = edges(camera, warehouse);
+    const near = camera.s;
+    expect(near).toBeGreaterThanOrEqual(far);
+    const game = new Game();
+    game.boardLift();
+    for (let i = 0; i < 120; i++) {
+      game.advanceFrame(.012);
+      const lower = Math.max(0, -game.platformHeight / liftDrop);
+      camera.focus(warehouse, shaft, lower);
+      const box = edges(camera, warehouse);
+      expect(camera.s).toBeCloseTo(near + (far - near) * lower, 9);
+      expect(box.top).toBeCloseTo(end.top + (start.top - end.top) * lower, 8);
+      expect(box.bottom).toBeCloseTo(end.bottom + (start.bottom - end.bottom) * lower, 8);
+      expect(box.top).toBeGreaterThanOrEqual(9.99);
+      const deck = project({ ...fixed.lift, z: game.platformHeight });
+      expect(height / 2 + camera.y + (deck.v + platform.bottom - centerV) * camera.s).toBeLessThan(height - 9.9);
     }
+    expect(game.ascending).toBe(false);
+  },
+);
+
+it('centres both rooms on the phone when there is space between controls', () => {
+  const camera = new RoomCamera(shaftFrame);
+  camera.fit(390, 844, { x: 0, y: 138, width: 390, height: 530 });
+  for (const bounds of [warehouse, receiving]) {
+    camera.focus(bounds);
+    const box = edges(camera, bounds);
+    expect((box.top + box.bottom) / 2).toBeCloseTo(422);
+    expect(box.right - box.left).toBeGreaterThan(384);
   }
 });
 
 it.each([portrait, { ...portrait, height: 530 }, landscape, { x: 0, y: 110, width: 320, height: 256 }])(
-  'fits the lower sill and both relay interactions between panels',
+  'fits the lower sill and keeps B1 floor and wall controls reachable between panels',
   (frame) => {
-    const camera = new RoomCamera();
+    const camera = new RoomCamera(shaftFrame);
     camera.fit(frame.width, frame.height, frame);
+    camera.focus(shaft);
     const sill = project({ x: 8.61, y: 8.61, z: -4 });
     expect(sill.v).toBeLessThan(2440);
     expect((sill.v - camera.pivotV) * camera.s).toBeLessThan(frame.height / 2);
-    camera.followLift(0);
+    camera.focus(warehouse);
     const before = camera.s;
-    camera.followLift(0, 1);
+    camera.focus(shaft);
     expect(camera.pivotV).toBe(centerV);
-    if (frame.height >= 2080 * before) expect(camera.s).toBe(before);
+    expect(camera.s).toBeLessThanOrEqual(before);
     expect(camera.zoom).toBe(1);
     for (const p of [
-      relaySwitch,
       { ...relay.exit, z: 0.12 - relayDepth },
       { ...relay.exit, z: 3.62 - relayDepth },
       { ...fixed.door, z: 1.5 },
@@ -225,7 +360,31 @@ it.each([portrait, { ...portrait, height: 530 }, landscape, { x: 0, y: 110, widt
       expect(Math.abs(v - camera.pivotV) * camera.s + 23).toBeLessThan(frame.height / 2);
       expect(Math.abs(u - centerU) * camera.s + 23).toBeLessThan(frame.width / 2);
     }
-    camera.followLift(0);
+    const g = new Game();
+    g.inRelay = true;
+    camera.focus(ventBounds);
+    const f = ventFrame(camera);
+    const limits = edges(camera, ventBounds);
+    expect(limits.left).toBeGreaterThanOrEqual(frame.x);
+    expect(limits.right).toBeLessThanOrEqual(frame.x+frame.width);
+    expect(limits.top).toBeGreaterThanOrEqual(frame.y);
+    expect(limits.bottom).toBeLessThanOrEqual(frame.y+frame.height);
+    const pixel = (p: typeof fixed.service) => {
+      const {u,v} = project({...p,z:-relayDepth});
+      return {x: camera.w/2+camera.x+(u-centerU)*f.s, y: camera.h/2+camera.y+(v-centerV)*f.s};
+    };
+    for(const pos of ventilation.tiles) {
+      expect(ventHit(camera, g, pixel(ductPosition(pos)))).toEqual(pos);
+    }
+    for (const [action, pos] of Object.entries(relay)) {
+      const {x,y} = pixel(pos);
+      const control = action === 'wires'
+        ? {x:x+115*f.s, y:y-90*f.s} // K-17 faces +Y, unlike the +X equipment.
+        : {x:x-48*f.s, y:y-96*f.s};
+      expect(camera.contains(control)).toBe(true);
+      expect(ventHit(camera, g, control)).toBe(action);
+    }
+    camera.focus(warehouse);
     expect(camera.pivotV).toBe(centerV);
   },
 );
@@ -236,9 +395,9 @@ it.each([
 ])(
   'keeps the visible rack and floor distinct on a %i by %i phone after camera gestures',
   (w, h, top, height) => {
-    const camera = new RoomCamera();
+    const camera = new RoomCamera(shaftFrame);
     camera.fit(w, h, { x: 0, y: top, width: w, height });
-    camera.followLift(0);
+    camera.focus(warehouse);
     const pixel = (x: number, y: number, z = 0) => {
       const p = project({ x, y, z });
       return {

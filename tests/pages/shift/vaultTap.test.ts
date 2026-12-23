@@ -88,6 +88,8 @@ it('keeps the posts and opening free of door actions except for card authorizati
   expect(vaultProp(g, reader, screen, 0.2)).toBeUndefined();
   expect(vaultProp(g, screen(fixed.door, 1.78), screen, 0.2)).toBeUndefined();
   g.hasCard = true;
+  expect(vaultProp(g, reader, screen, 0.2)).toBeUndefined();
+  g.open = false;
   expect(vaultProp(g, reader, screen, 0.2)).toBe('door');
   expect(vaultProp(g, screen(pt(1, 1)), screen, 0.2)).toBeUndefined();
 });

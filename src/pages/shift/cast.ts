@@ -1,6 +1,7 @@
+import type { Guard } from './guard';
 import ren from '../../../art/shift/ren.json';
 import guard from '../../../art/shift/guard.json';
-import { fixed, type Game } from './game';
+import { dist, fixed, type Game } from './game';
 import { project, type DepthPass } from './projection';
 
 type Strip = { views: number; frames: number[][] };
@@ -16,6 +17,7 @@ export function choosePose(g: Game, watch: boolean): Pose {
   const e = g.effect;
   const age = e ? g.time - e.t : 10;
   if (watch) {
+    if (g.pursuit) return g.pursuit.next ? loop(guard.walk, g.time * 2) : still(guard.idle);
     if (g.mode === 'aim') return still(g.parcel.kind === 'guard' ? guard.loadedaim : guard.aim);
     if (g.onRadio) return still(g.parcel.kind === 'guard' ? guard.loadedradio : guard.radio);
     if (!g.departing && g.next && !g.wait) {
@@ -35,6 +37,8 @@ export function choosePose(g: Game, watch: boolean): Pose {
     if (g.transit.id === 'rail') return [ren.vault, g.crossingProgress];
     return loop(g.cargo ? ren.slide : ren.crawl, 2 * g.crossingProgress);
   }
+  // One stride per cell, including horizontal runs and the return trip.
+  if (g.inRelay) return g.route.length ? loop(ren.sneak, -dist(g.pos, g.route[0])) : still(ren.quiet);
   // While the loose case moves to the hand, the pose must have empty hands.
   if (e?.item === 'case' && age < (e.kind === 'magnet' ? 0.46 : e.kind === 'drop' ? 0.61 : 0.49))
     return [e.q === fixed.case ? ren.grab : ren.floor, age / 0.61];
@@ -44,6 +48,11 @@ export function choosePose(g: Game, watch: boolean): Pose {
     const t = age / 0.61;
     if (e.item === 'cart' || e.item === 'barrel') return [g.cargo ? ren.loadedpush : ren.push, t];
     return [g.cargo ? ren.loadedpanel : ren.panel, t];
+  }
+  if (g.doorProgress < 1) {
+    const distance = Math.hypot(g.pos.x - g.doorwayPosition.x, g.pos.y - g.doorwayPosition.y);
+    return loop(g.cargo ? (g.quiet ? ren.low : ren.haul) : g.quiet ? ren.sneak : ren.walk,
+      -distance / (g.quiet ? 0.92 : 1.28));
   }
   if (!g.route.length || g.beforeVault)
     return still(g.cargo ? (g.quiet ? ren.lowhold : ren.hold) : g.quiet ? ren.quiet : ren.idle);
@@ -67,7 +76,7 @@ export function frameFor([strip, t]: Pose, direction: number) {
 
 // Composite in the original render coordinates before applying the camera zoom.
 // Each scanline compares the upright sprite's depth with the Cycles depth pass.
-export function makeCast(art: ImageBank, room: DepthPass, ladder: DepthPass) {
+export function makeCast(art: ImageBank, room: DepthPass, vent: DepthPass, receivingDepth?: DepthPass) {
   const sheet = document.createElement('canvas');
   sheet.width = 352;
   sheet.height = 384;
@@ -80,18 +89,27 @@ export function makeCast(art: ImageBank, room: DepthPass, ladder: DepthPass) {
   return (
     ctx: CanvasRenderingContext2D,
     g: Game,
-    watch: boolean,
+    npc: Guard | undefined,
     p: { x: number; y: number; z: number },
     dir: number,
     standby: boolean,
     _previewTime = 0,
     reveal = 0,
+    obstruction = 1,
+    below: boolean = !npc && g.inRelay,
   ) => {
     const anchor = project(p);
-    const [x, y, w, h, dx, dy, index] = frameFor(choosePose(g, watch), dir);
+    const watch = !!npc;
+    const pose = !npc || npc === g.patrolGuard ? choosePose(g, watch)
+      : npc.pursuit ? npc.pursuit.next ? loop(guard.walk, g.time * 2) : still(guard.idle)
+      : (npc === g.watch && g.watch.talking) || npc.scanning ||
+        (npc.wait && (npc.stop.activity === 'inspect' || npc.stop.activity === 'tablet')) ? loop(guard.inspect, g.time)
+      : npc.wait ? still(guard.idle) : loop(guard.walk, g.time);
+    const [x, y, w, h, dx, dy, index] = frameFor(pose, dir);
     const u = anchor.u + dx,
       v = anchor.v + dy;
-    const pass = p.z < 0 ? ladder : room;
+    const bay = (npc?.inside ?? (!below && (g.inReceiving || g.transit?.id === 'duct') && g.doorProgress === 1)) && receivingDepth;
+    const pass = bay || (below ? vent : room);
     const start = Math.round(u - pass.u),
       top = Math.round(v - pass.v);
     const left = Math.max(0, -start),
@@ -108,7 +126,7 @@ export function makeCast(art: ImageBank, room: DepthPass, ladder: DepthPass) {
       for (let i = 0; i < w; i++, a += 4) {
         const hidden = i >= left && i < right && pass.pixels[row + i] < front;
         if (hidden) covered = true;
-        data[a] = hidden ? opacity : 0;
+        data[a] = hidden ? opacity * obstruction : 0;
       }
     }
     if (standby) {

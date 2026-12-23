@@ -1,5 +1,5 @@
 import type { Game, Point } from './game';
-import { project, roomWidth } from './projection';
+import { project, roomWidth, type DepthPass } from './projection';
 import origin from '../../../art/shift/behind.json';
 
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
@@ -17,6 +17,30 @@ export function propOpacity(ren: Point, prop: Point, height: number, width: numb
   const across = width - Math.abs(x - y) * 96;
   const aboveWaist = height - depth * 48 - (quiet ? 90 : 116);
   return 1 - 0.65 * clamp((across + 8) / 36) * clamp(aboveWaist / 40);
+}
+
+// Only fade the door when its plane is in front of Ren and covers his silhouette.
+export function doorOpacity(ren: Point, sill: Point, quiet = false) {
+  if (ren.y >= sill.y) return 1;
+  const overlap = 1 - propOpacity(ren, sill, 280, 82, quiet);
+  return 1 - 0.62 * overlap;
+}
+
+// The warehouse render has a solid desk and wall here. Clear exactly the
+// area replaced by the passage art, keeping the foreground boxes and jambs.
+export const opening = { left: -54, top: -130, width: 97, height: 272 };
+export function openPassage(room: DepthPass, sill: Point): DepthPass {
+  const { u, v } = project({ ...sill, z: 1.2 });
+  const pixels = room.pixels.slice();
+  const x = u - room.u, y = v - room.v;
+  const first = Math.max(0, Math.ceil(x + opening.left));
+  const end = Math.min(room.width, Math.ceil(x + opening.left + opening.width));
+  for (let i = first; i < end; i++) {
+    const top = Math.ceil(y + (i - x) / 2 + opening.top);
+    for (let j = Math.max(0, top); j < Math.min(room.height, top + opening.height); j++)
+      pixels[j * room.width + i] = 255;
+  }
+  return { ...room, pixels };
 }
 
 // Sample the upper body, not the feet. A low pedestal must still hide the
@@ -95,5 +119,18 @@ export function makeCutaway(depth: Uint8ClampedArray) {
         patch.height * scale,
       );
     return strength;
+  };
+}
+
+// Order by the feet in floor coordinates, independent of sprite height or role.
+export function depthQueue() {
+  const objects: { depth: number; render: () => void }[] = [];
+  return {
+    add(p: Point, render: () => void) {
+      objects.push({ depth: p.x + p.y, render });
+    },
+    paint() {
+      objects.sort((a, b) => a.depth - b.depth).forEach(o => o.render());
+    },
   };
 }

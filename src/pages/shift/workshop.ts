@@ -1,8 +1,9 @@
+import { extractor as fan } from './warehouseKit.json';
 import { fixed, pt, type Game, type Point } from './game';
 import { PropMotion } from './props';
 
 export function makeWorkshop(
-  c: CanvasRenderingContext2D,
+  context: () => CanvasRenderingContext2D,
   camera: { s: number },
   screen: (p: Point, z?: number) => Point,
   line: (a: Point, b: Point, color: string, w?: number) => void,
@@ -19,61 +20,12 @@ export function makeWorkshop(
   const at = (x: number, y: number, z: number) => screen(pt(x, y), z);
 
   // Both fans rotate in the YZ plane under stationary protection rings.
-  function extractor(y: number, z: number, radius: number, angle: number) {
-    const center = at(0.209, y, z),
-      s = camera.s * radius;
-    c.save();
-    c.translate(center.x, center.y);
-    c.transform(96 * s, -48 * s, 0, 117.5755 * s, 0, 0);
-    c.beginPath();
-    c.arc(0, 0, 0.922, 0, Math.PI * 2);
-    c.clip();
-    // The cavity hides the baked grille behind the rotating impeller.
-    const cavity = c.createRadialGradient(0, 0, 0.1, 0, 0, 0.92);
-    cavity.addColorStop(0, '#1b2431');
-    cavity.addColorStop(1, '#080e18');
-    c.fillStyle = cavity;
-    c.fillRect(-1, -1, 2, 2);
-    const face = c.createLinearGradient(0, -0.26, 0, 0.22);
-    face.addColorStop(0, standby ? '#162133' : '#282e3a');
-    face.addColorStop(0.45, standby ? '#36445c' : '#677182');
-    face.addColorStop(0.58, standby ? '#273243' : '#3e485f');
-    face.addColorStop(1, standby ? '#142738' : '#1f3848');
-    c.save();
-    c.rotate(angle);
-    for (let i = 0; i < 7; i++) {
-      c.rotate((2 * Math.PI) / 7);
-      c.beginPath();
-      c.moveTo(0.12, -0.07);
-      c.bezierCurveTo(0.48, -0.41, 0.84, -0.23, 0.86, -0.11);
-      c.lineTo(0.83, 0.19);
-      c.quadraticCurveTo(0.48, 0.05, 0.12, 0.08);
-      c.globalAlpha = 0.77 + 0.19 * Math.sin(angle + (i * 2 * Math.PI) / 7);
-      c.fillStyle = face;
-      c.fill();
-      c.strokeStyle = standby ? '#445065' : '#91a0b27a';
-      c.lineWidth = 0.016;
-      c.stroke();
-    }
-    c.restore();
-    for (const r of [0.43, 0.68]) {
-      c.beginPath();
-      c.arc(0, 0, r, 0, 2 * Math.PI);
-      c.strokeStyle = '#101926';
-      c.lineWidth = 0.051;
-      c.stroke();
-      c.strokeStyle = '#64778c';
-      c.lineWidth = 0.012;
-      c.stroke();
-    }
-    for (let i = 0; i < 4; i++) {
-      c.rotate(Math.PI / 4);
-      line(pt(-1, 0), pt(1, 0), '#0c1826', 0.042);
-    }
-    dot(pt(0, 0), 0.21, '#101524');
-    dot(pt(0, -0.02), 0.153, standby ? '#303b54' : '#8192a1');
-    dot(pt(0, 0), 0.09, '#29394b');
-    c.restore();
+  function extractor(room: keyof typeof fan.mounts, time: number, standby = false) {
+    const c = context();
+    const { x, y, height } = fan.mounts[room];
+    const center = at(x + fan.faceOffset, y, height);
+    const s = camera.s * fan.radius;
+    drawExtractor(c, center, s, time, standby);
   }
 
   function lockerPoint(u: number, z: number, angle = motion.angle, out = 0.0) {
@@ -84,6 +36,7 @@ export function makeWorkshop(
     );
   }
   function lockerDoor() {
+    const c = context();
     const a = motion.angle;
     if (a < 0.003) return;
     const panel = (start: number, end: number, low: number, high: number, color: string, angle = a) => {
@@ -135,6 +88,7 @@ export function makeWorkshop(
   }
 
   function tuning(g: Game) {
+    const c = context();
     const age = g.time - g.rangAt;
     const volume = age < 2.1 ? 1 : g.radioAt ? 0.52 : motion.cue('radio') * 0.72;
     if (volume < 0.01) return;
@@ -173,6 +127,7 @@ export function makeWorkshop(
   }
 
   function handleCase(p: Point, z: number, size: number, lift: number) {
+    const c = context();
     const swivel = 0.12 + lift * 1.43;
     const s = camera.s * size;
     const grip = (side: number, height: number) =>
@@ -195,6 +150,7 @@ export function makeWorkshop(
   // The left display shares the protected supply with the sensors.
   // Paint onto the two glass faces before the cutaway and actors.
   function dispatch(g: Game, backup: boolean) {
+    const c = context();
     const s = camera.s;
     const age = g.effect?.item === 'computer' ? g.time - g.effect.t : Infinity;
     const countdown = g.diagnosticSeconds;
@@ -241,10 +197,11 @@ export function makeWorkshop(
   }
 
   function airAndPower(g: Game) {
+    const c = context();
     standby = !g.power;
     const t = motion.rotor + g.rideTime + (g.departing ? 2 * g.rideRemaining : 0),
       s = camera.s;
-    extractor(6.68, 2.39, 0.63, t * 2.48);
+    extractor('hall', t, standby);
     for (const mirror of [false, true]) {
       const roof = (x: number, y: number, z: number) => (mirror ? at(y, x, z) : at(x, y, z));
       for (const x of [-2.55, -0.84]) {
@@ -296,6 +253,7 @@ export function makeWorkshop(
   }
 
   function latch(g: Game) {
+    const c = context();
     if (g.open) return;
     const slide = motion.cue('door');
     const s = camera.s;
@@ -309,6 +267,7 @@ export function makeWorkshop(
   }
 
   function cartTracks(g: Game) {
+    const c = context();
     const nudge = motion.cue('cart');
     if (!nudge) return;
     const s = camera.s;
@@ -327,18 +286,26 @@ export function makeWorkshop(
   }
   // Mechanical parts are projected in room coordinates so camera zoom and pan
   // keep the handles, hinges and indicators attached to the baked scenery.
+  function breakerGrip(lever: number) {
+    const s = camera.s;
+    const handle = at(7.11, .53 + .06 * Math.sin(Math.PI * lever), 1.42 - .54 * lever);
+    return {
+      handle,
+      tip: pt(handle.x + 17 * s, handle.y + 8.5 * s),
+      base: pt(handle.x - 17 * s, handle.y - 8.5 * s),
+    };
+  }
   function mechanisms(g: Game, lever: number) {
+    const c = context();
     const s = camera.s,
       e = g.effect,
       age = e ? g.time - e.t : 10;
     c.save();
     c.lineCap = 'round';
-    const pivot = screen(pt(7, 0.5), 1.15);
-    const handle = screen(pt(7, 0.65 + 0.12 * Math.sin(Math.PI * lever)), 1.42 - 0.54 * lever);
+    const pivot = at(7.11, .46, 1.15);
+    const { handle, tip, base } = breakerGrip(lever);
     line(pivot, handle, '#0c1826', 17 * s);
     line(pivot, handle, '#a8b5bd', 8 * s);
-    const tip = pt(handle.x + 20 * s, handle.y + 10 * s),
-      base = pt(handle.x - 20 * s, handle.y - 10 * s);
     line(tip, base, '#3b2112', 19 * s);
     line(tip, base, '#ffb239', 12 * s);
     const led = screen(pt(7.23, 0.47), 1.73);
@@ -414,5 +381,73 @@ export function makeWorkshop(
     c.restore();
   }
 
-  return { motion, mechanisms, airAndPower, lockerPoint, latch, cartTracks, handleCase, dispatch };
+  return { motion, extractor, breakerGrip, mechanisms, airAndPower, lockerPoint, latch, cartTracks, handleCase, dispatch };
+}
+
+
+export function drawExtractor(c: CanvasRenderingContext2D, center: Point, s: number, time: number, standby: boolean, diagonal = false) {
+  function dot(p: Point, r: number, color: string) {
+    c.beginPath();
+    c.arc(p.x, p.y, r, 0, Math.PI * 2);
+    c.fillStyle = color;
+    c.fill();
+  }
+  const angle = time * fan.speed;
+  c.save();
+  c.translate(center.x, center.y);
+  c.transform(96 * s * (diagonal ? Math.SQRT2 : 1), diagonal ? 0 : -48 * s, 0, 117.5755 * s, 0, 0);
+  c.beginPath();
+  c.arc(0, 0, 0.922, 0, Math.PI * 2);
+  c.clip();
+  // The cavity hides the baked grille behind the rotating impeller.
+  const cavity = c.createRadialGradient(0, 0, 0.1, 0, 0, 0.92);
+  cavity.addColorStop(0, '#1b2431');
+  cavity.addColorStop(1, '#080e18');
+  c.fillStyle = cavity;
+  c.fillRect(-1, -1, 2, 2);
+  const face = c.createLinearGradient(0, -0.26, 0, 0.22);
+  face.addColorStop(0, standby ? '#162133' : '#282e3a');
+  face.addColorStop(0.45, standby ? '#36445c' : '#677182');
+  face.addColorStop(0.58, standby ? '#273243' : '#3e485f');
+  face.addColorStop(1, standby ? '#142738' : '#1f3848');
+  c.save();
+  c.rotate(angle);
+  for (let i = 0; i < fan.blades; i++) {
+    c.rotate((2 * Math.PI) / fan.blades);
+    c.beginPath();
+    c.moveTo(0.12, -0.07);
+    c.bezierCurveTo(0.48, -0.41, 0.84, -0.23, 0.86, -0.11);
+    c.lineTo(0.83, 0.19);
+    c.quadraticCurveTo(0.48, 0.05, 0.12, 0.08);
+    c.globalAlpha = 0.77 + 0.19 * Math.sin(angle + (i * 2 * Math.PI) / fan.blades);
+    c.fillStyle = face;
+    c.fill();
+    c.strokeStyle = standby ? '#445065' : '#91a0b27a';
+    c.lineWidth = 0.016;
+    c.stroke();
+  }
+  c.restore();
+  for (const r of [0.43, 0.68]) {
+    c.beginPath();
+    c.arc(0, 0, r, 0, 2 * Math.PI);
+    c.strokeStyle = '#101926';
+    c.lineWidth = 0.051;
+    c.stroke();
+    c.strokeStyle = '#64778c';
+    c.lineWidth = 0.012;
+    c.stroke();
+  }
+  for (let i = 0; i < 4; i++) {
+    c.rotate(Math.PI / 4);
+    c.beginPath();
+    c.moveTo(-1, 0);
+    c.lineTo(1, 0);
+    c.strokeStyle = '#0c1826';
+    c.lineWidth = .042;
+    c.stroke();
+  }
+  dot(pt(0, 0), 0.21, '#101524');
+  dot(pt(0, -0.02), 0.153, standby ? '#303b54' : '#8192a1');
+  dot(pt(0, 0), 0.09, '#29394b');
+  c.restore();
 }

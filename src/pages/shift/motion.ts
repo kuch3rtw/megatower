@@ -1,4 +1,5 @@
-import { angle, dist, fixed, tunnelCover, type Game, type Point } from './game';
+import type { Guard } from './guard';
+import { angle, dist, fixed, ductPosition, tunnelCover, type Game, type Point } from './game';
 import { add, cross, mul, unit, type Vec } from './vectors';
 
 const { sin, cos, PI } = Math;
@@ -78,10 +79,14 @@ export class Motion {
     const stretch = Math.hypot(...delta) / len;
     for (let i = 8; i < 11; i++) this.bones[id * 16 + i] *= stretch;
   }
-  update(g: Game, previewTime = 0) {
+  update(g: Game, previewTime = 0, npc: Guard | undefined = this.watch ? g.patrolGuard : undefined) {
+    const attendant = !!npc && npc === g.watch;
+    const isPatrol = npc === g.patrolGuard;
+    const pursuit = npc?.pursuit;
+    const card = npc?.badgeLift(g) ?? 0;
     const guard = this.watch,
       t = g.started ? g.animationTime : previewTime,
-      p = guard ? g.guard : g.pos;
+      p = npc?.pos ?? (g.inRelay ? ductPosition(g.pos) : g.doorwayPosition);
     const init = this.owner !== g || t < this.last || t - this.last > 0.45;
     const dt = init ? 0 : t - this.last;
     const damping = (speed: number) => (init ? 1 : 1 - Math.exp(-dt * speed));
@@ -89,16 +94,16 @@ export class Motion {
     this.owner = g;
     this.last = t;
     this.lastPoint = p;
-    const mode = guard ? g.mode : '';
-    const wait = guard && g.wait > 0;
+    const mode = isPatrol ? g.mode : npc?.sound ? 'investigate' : npc ? 'duty' : '';
+    const wait = !!npc && (npc.wait > 0 || (attendant && g.watch!.talking));
     const aim = mode === 'aim',
       report = mode === 'report';
     const walking = guard
-      ? !g.departing && !wait && !aim && !report && (!!g.next || d > 0)
-      : !g.ascending && !!g.route.length && !g.transit;
-    const state = guard ? mode + g.index + (wait ? 'stop' : 'walk') : '';
+      ? !g.departing && !wait && !aim && !report && ((isPatrol && !!g.next) || d > 0)
+      : !g.ascending && (!!g.route.length || g.doorProgress < 1) && !g.transit;
+    const state = guard ? mode + npc!.step + (wait ? 'stop' : 'walk') : '';
     if (init) this.lap = 0;
-    else if (guard && mode === 'patrol' && g.index === 0 && wait && this.state !== state) this.lap++;
+    else if (npc && npc.step === 0 && wait && this.state !== state) this.lap++;
     if (init || this.state !== state) {
       this.state = state;
       this.changed = init ? 0 : t;
@@ -114,9 +119,10 @@ export class Motion {
     const startled = beat(t - this.flash, 0, 0.91, 0.14);
     const e = g.effect,
       age = e ? t - e.t : 100;
-    const using = !guard && e && e.kind !== 'blink' ? beat(age, 0, 0.61, 0.22) : 0;
+    const repair = e?.item === 'service' && g.inRelay;
+    const using = !guard && e && e.kind !== 'blink' ? beat(age, 0, repair ? .88 : .61, .22) : 0;
     const lifting = e?.item === 'case' && age < (e.kind === 'magnet' ? 0.46 : 0.49);
-    const carried = guard ? g.parcel.kind === 'guard' : g.cargo && !lifting;
+    const carried = guard ? isPatrol && g.parcel.kind === 'guard' : g.cargo && !lifting;
     const crossing = !guard && g.transit && !g.beforeVault;
     const f = g.crossingProgress;
     const vault = crossing && g.transit?.id === 'rail' ? sin(PI * f) : 0;
@@ -132,8 +138,10 @@ export class Motion {
     const toss = !guard && g.parcel.kind === 'flight' ? beat(t - g.parcel.start, 0, 0.58, 0.16) : 0;
     const bolt = !guard && g.bolt ? beat(t - g.bolt.launched, 0, 0.46, 0.15) : 0;
     const fired = g.fired ? beat(t - g.fired.t, 0, 0.34, 0.06) : 0;
-    const quiet = !guard && g.quiet && !g.changingFloor;
-    const turn = guard ? g.heading : g.facing;
+    const quiet = !guard && (g.changingFloor
+      ? g.descent > .8 || (g.quiet && g.descent < .12)
+      : g.quiet || g.inRelay);
+    const turn = npc?.heading ?? g.facing;
     const delta = diff(turn, this.yaw);
     this.yaw = init ? turn : this.yaw + delta * damping(guard && !aim ? 11 : 21);
     const yawLag = diff(turn, this.yaw);
@@ -143,7 +151,8 @@ export class Motion {
       low = this.crouch;
     // A stride includes a left and a right contact. During the support phase
     // the foot moves back linearly at the speed of the ground.
-    const stride = guard ? (mode === 'respond' ? 1.84 : 1.38) : lerp(1.7, 1.26, low);
+    const running = mode === 'respond' || !!pursuit;
+    const stride = guard ? (running ? 1.84 : 1.38) : lerp(1.7, 1.26, low);
     if (walking && d < 0.65) this.phase = (this.phase + d / stride) % 1;
     const cycle = tau * this.phase,
       weight = sin(cycle),
@@ -152,26 +161,26 @@ export class Motion {
     const idle = (t - this.idleSince) % 14.7;
     const second = Math.floor((t - this.idleSince) / 14.7) % 2 === 1;
     const rest = (1 - move) * (1 - crawl) * (1 - vault) * (1 - using);
-    const wary = guard ? ease(g.detected * 2) : Number(g.inSight);
+    const wary = npc ? ease(npc.suspicion * 2) : Number(g.inSight);
     // Guard duties follow patrol stops. Gesture envelopes release before departure.
-    const duty = wait ? ease(elapsed / 0.34) * ease(g.wait / 0.38) : 0;
-    const patrol = mode === 'patrol';
-    const tablet = patrol && g.index === 3 ? duty : 0;
+    const duty = wait ? ease(elapsed / 0.34) * ease((npc?.wait ?? 0) / 0.38) : 0;
+    const activity = npc && (mode === 'patrol' || mode === 'duty') && !npc.pursuit ? npc.stop.activity : undefined;
+    const tablet = activity === 'tablet' ? duty : 0;
     this.scanner = lerp(this.scanner, tablet, damping(17));
-    const check = (patrol && g.index === 4) || mode === 'inspect' || mode === 'checkDoor' ? duty : 0;
+    const check = activity === 'inspect' || mode === 'inspect' || mode === 'checkDoor' ? duty : 0;
     const panel = mode === 'repair' || mode === 'seal' ? duty : 0;
     const scan = (mode === 'search' && !g.checkingHatch) || mode === 'investigate';
     const guarding = mode === 'watchLift' ? duty : 0;
-    const heard = mode === 'investigate' ? beat(t - g.heardAt, 0, 0.58, 0.12) : 0;
+    const heard = mode === 'investigate' ? beat(t - npc!.heardAt, 0, 0.58, 0.12) : 0;
     // A short dispatch still needs a distinct contact and release at the headset.
-    const radio = guard && g.onRadio ? ease(elapsed / 0.13) * ease(g.wait / 0.14) : 0;
+    const radio = isPatrol && g.onRadio ? ease(elapsed / 0.13) * ease(g.wait / 0.14) : 0;
     const alternate = this.lap % 2 === 1;
     const visor =
-      patrol && g.index === (alternate ? 2 : 0)
+      activity === (alternate ? 'strap' : 'visor')
         ? beat(g.started ? elapsed : t % 8.5, 0.5, 2.7, 0.58) * duty
         : 0;
-    const strap = patrol && g.index === (alternate ? 0 : 2) ? beat(elapsed, 0.1, 2.3, 0.46) * duty : 0;
-    const stretch = patrol && g.index === 5 ? beat(elapsed, 0.14, 2.96, 0.6) * duty : 0;
+    const strap = activity === (alternate ? 'visor' : 'strap') ? beat(elapsed, 0.1, 2.3, 0.46) * duty : 0;
+    const stretch = activity === 'stretch' ? beat(elapsed, 0.14, 2.96, 0.6) * duty : 0;
     const sweep = mode === 'sweep' ? duty : aim && g.searchingBelow ? 1 : 0;
     const stoop = mode === 'recover' ? duty : sweep * 0.92;
     const place = mode === 'returnCase' ? duty : 0;
@@ -194,7 +203,7 @@ export class Motion {
     const leanTarget =
       (guard ? 0.025 : 0.04) +
       low * 0.62 +
-      move * (guard ? (mode === 'respond' ? 0.25 : 0.04) : 0.12 - 0.05 * low) +
+      move * (guard ? (running ? 0.25 : 0.04) : 0.12 - 0.05 * low) +
       0.07 * wary +
       0.5 * check +
       0.24 * tablet +
@@ -266,8 +275,8 @@ export class Motion {
     this.bones.fill(0);
     // Let the coat follow the pelvis as Ren goes prone or clears the rail.
     this.bind(0, hip, tilt(1.33 * crawl + 0.52 * vault), facing(-move * swing * 0.16));
-    if (guard && !g.hasCard && g.caseProtected && !g.doorLocked) {
-      const lift = g.cardCheck;
+    if (npc?.badge(g)) {
+      const lift = card;
       this.bind(25, badgeOffset(lift, hip), tilt(0.13 + move * swing * 0.12), facing(0.55 * (1 - lift)));
     }
     this.bind(1, hip, spine, facing(torsion));
@@ -344,7 +353,7 @@ export class Motion {
         if (w > 0) hand = mix(hand, target, w);
       };
       if (guard) {
-        if (!i) reachTo(g.cardCheck, [-46, 37, 130]);
+        if (!i) reachTo(card, [-46, 37, 130]);
         reachTo(check, [side * 17, 54, 94 + side * 6 * sin(t * 3)]);
         reachTo(stoop, [side * 15, 43, 36]);
         if (i) reachTo(sweep, [12 + 15 * sin(elapsed * 1.6), 69, 63]);
@@ -359,11 +368,20 @@ export class Motion {
         reachTo(startled, [side * 36, 30, 123]);
         reachTo(scan ? 0.45 : 0, [side * 22, 29, 116]);
         reachTo(guarding, i ? [13, 35, 122] : [-24, 37, 111]);
+        if (i && g.watch?.talking && g.watch.speech(g.time)?.second === attendant)
+          reachTo(.82, [35, 44 + 10 * sin(t * 7), 120 + 12 * cos(t * 6)]);
         // Brace on hearing a sound. Only a radio call brings the hand to the ear.
         reachTo(heard, i ? [27, 38, 124] : [-15, 42, 105]);
         reachTo(wary * 0.65, [side * 20, 24, 121]);
         if (i) reachTo(radio, add(ear, [24, 14, 2]));
         else reachTo(radio, [-24, 33, 99]);
+        if (pursuit) {
+          if (i && g.time < g.reportUntil && g.radioSender === attendant)
+            reachTo(1, add(ear, [24, 14, 2]));
+          else if (pursuit.reaction && i) reachTo(1, [24, 58, 145]);
+          else if (pursuit.grip) reachTo(1, [side * 19, 68, g.quiet ? 96 : 122]);
+          else reachTo(move, [side * 28, 29 + drive * 31, 102 + drive * 19]);
+        }
         if (aim && !g.searchingBelow) hand = [i ? 3 : -4, 63 - 13 * fired, 133 + fired * 13];
       } else {
         reachTo(startled, [side * 31, 27, 115]);
@@ -375,6 +393,10 @@ export class Motion {
             if (!i) reachTo(using, [-16, 61, e.kind === 'steal' ? 100 : 126]);
           } else if (e.item === 'case')
             reachTo(using, [side * 15, 56 - age * 23, pickup ? 31 : 105 + 36 * age]);
+          else if (e.item === 'service' && g.inRelay)
+            reachTo(using, repair
+              ? [side * (18 - using * 12), 62 + 4 * sin(age * 21), 80 + side * 7]
+              : [side * (19 - using * 10), 62, 91 + side * 6]);
           else if (e.item === 'barrel') reachTo(using, [side * 18, 53 + age * 18, 86]);
           else if (e.item === 'cart') reachTo(using, [side * 21, 53 + age * 32, 110]);
           else if (e.item === 'computer' && (!carried || i))

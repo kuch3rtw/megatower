@@ -1,24 +1,23 @@
-import { boundaryDistance, obstacles, wallAt, type Game } from './game';
+import type { Guard } from './guard';
+import { obstacles, steam, wallAt, type Game } from './game';
+import { bay, hall } from './rooms';
 
-// First intersection along a unit ray with the same circles and wall as game.ray.
-// This is visual only. Recognition still tests Ren's exact position.
-export function visibilityDistance(g: Game, dx: number, dy: number, cover = obstacles(g, true)) {
-  const { x, y } = g.guard;
-  let end = Math.min(g.range, boundaryDistance(g.guard, dx, dy));
-  if (dy) {
+// The same static geometry clips the floor overlay and the actual line of sight.
+// Dynamic barriers depend on the current room and game state.
+export function visibilityDistance(g: Game, dx: number, dy: number, cover?: ReturnType<typeof obstacles>,
+  guard: Guard = g.patrolGuard) {
+  const { x, y } = guard.pos;
+  const room = guard.inside ? bay : hall;
+  const props = cover ?? (guard.inside ? (g.quiet ? bay.blocks : bay.high) : obstacles(g, true));
+  let end = Math.min(guard.rangeFor(g), room.distance(guard.pos, dx, dy, props));
+  if (guard.inside) {
+    if (g.steamLeft && dx) {
+      const t = (steam.x - x) / dx, at = y + t*dy;
+      if (t >= 0 && at >= steam.from && at <= steam.to) end = Math.min(end, Math.max(.75, t));
+    }
+  } else if (dy) {
     const t = (2.5 - y) / dy;
-    const at = x + t * dx;
-    if (t >= 0 && wallAt(g, at)) end = Math.min(end, t);
+    if (t >= 0 && wallAt(g, x + t * dx)) end = Math.min(end, t);
   }
-  for (const obstacle of cover) {
-    const a = obstacle.x - x,
-      b = obstacle.y - y;
-    const along = a * dx + b * dy;
-    const side = a * dy - b * dx;
-    const chord = 0.69 ** 2 - side * side;
-    if (chord <= 0) continue;
-    const half = Math.sqrt(chord);
-    if (along + half > 0) end = Math.min(end, along - half);
-  }
-  return Math.max(0, end);
+  return end;
 }

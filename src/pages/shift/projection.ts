@@ -14,8 +14,7 @@ export function project({ x, y, z }: Point) {
   };
 }
 
-// Both depth passes store (camera distance - 32) * 16. The shaft pass
-// is a crop of the 896px B1 render, registered to the warehouse camera.
+// All three rooms store (camera distance - 32) * 16 in their own local frame.
 export type DepthPass = {
   u: number;
   v: number;
@@ -23,11 +22,6 @@ export type DepthPass = {
   height: number;
   pixels: Uint8ClampedArray;
 };
-export function ladderOrigin(center: Point) {
-  const { u, v } = project(center);
-  return { u: u - 448 + 408, v: v - 448 + 224 };
-}
-
 // Two visible faces of the open frame meet at the outside corner. In the 2:1
 // projection their bottom edges rise by half a pixel per horizontal pixel.
 // Stop short of the far upright so the floor immediately behind it stays tappable.

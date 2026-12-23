@@ -228,7 +228,7 @@ it('anchors the scarf to the back of the jacket through both crossings', () => {
 });
 
 it('braces for an audible distraction without replaying it on a distant pulse', () => {
-  const g = new Game(),
+  const g = new Game([], false, { staffed: false }),
     guard = new Motion(true);
   g.started = true;
   g.guard = pt(5, 4);
@@ -256,7 +256,7 @@ it('braces for an audible distraction without replaying it on a distant pulse', 
 });
 
 it('touches the headset during the short dispatch, then releases it on the move', () => {
-  const g = new Game(),
+  const g = new Game([], false, { staffed: false }),
     guard = new Motion(true);
   g.started = true;
   g.pos = pt(1, 1);
