@@ -93,3 +93,21 @@ it('previews each selected prop without moving the cart, unlocking the door or s
   expect(g.power).toBe(true);
   expect(g.used.size).toBe(0);
 });
+
+it('runs the screen pulses before boarding, then follows the ride and pauses with the game', () => {
+  const g = new Game(), props = new PropMotion();
+  props.update(g, undefined, undefined, 2300);
+  expect(props.displayTime).toBeCloseTo(2.3);
+  g.boardLift();
+  props.update(g);
+  expect(props.displayTime).toBe(0);
+  g.advanceFrame(.3);
+  props.update(g);
+  const midRide = props.displayTime;
+  expect(midRide).toBeGreaterThan(0);
+  props.update(g, undefined, undefined, 6700);
+  expect(props.displayTime).toBe(midRide);
+  g.advanceFrame(2);
+  props.update(g);
+  expect(props.displayTime).toBeGreaterThan(midRide);
+});

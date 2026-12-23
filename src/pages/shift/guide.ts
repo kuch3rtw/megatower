@@ -43,7 +43,7 @@ export class Guide {
       let distance = 2.25;
       for (const id of ['locker', 'light', 'door', 'cart'] as const) {
         const d = dist(g.pos, g.at(id));
-        if (id === 'cart' && (g.pos.y < 6 || g.available.length > 0)) continue;
+        if (id === 'cart' && (g.cartMoved || g.pos.y < 6 || g.available.length > 0)) continue;
         if (
           d > distance ||
           (id === 'light' && !g.power) ||

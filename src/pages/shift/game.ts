@@ -1,3 +1,5 @@
+import type { ObjectResponse } from './signals';
+import type { MessageKind } from './hints';
 import { warehouseRoute, receivingRoute } from './patrol';
 import { bay as receivingLayout, hall, crossing, dirs, RoomLayout, findPath } from './rooms';
 import { Guard, PatrolGuard, type Pursuit } from './guard';
@@ -236,7 +238,7 @@ function advance(p: Point, q: Point, amount: number) {
 // Every pursuer owns a separate last sighting and finishes grid edges even
 // when the target disappears mid-step. All durations use the simulation clock.
 const reactionTime = .65 * pace;
-const gripTime = .2 * pace;
+export const gripTime = .2 * pace;
 const checkTime = 1.6 * pace;
 export class Game {
   readonly patrolGuard = new PatrolGuard(entrance.p, rackHeading, entrance.wait, warehouseRoute);
@@ -251,6 +253,7 @@ export class Game {
   readonly delivery: boolean;
   private call?: { at: number; sender: boolean; room: boolean; point: Point; radio: boolean };
   reportUntil = 0;
+  reportBy = false;
   report = '';
   radioSender?: boolean;
   get incoming() {
@@ -359,7 +362,7 @@ export class Game {
       return;
     }
     if (this.machineDelay(id)) {
-      this.note(machines[id].label + ' · Повтор через ' + Math.ceil(this.machineDelay(id)) + ' с');
+      this.respond(id, 'denied', 'Ещё ' + Math.ceil(this.machineDelay(id)) + ' с', machines[id].label + ' · Повтор через ' + Math.ceil(this.machineDelay(id)) + ' с');
       return;
     }
     if (this.go(machines[id].at, paused)) this.machineOrder = id;
@@ -367,7 +370,7 @@ export class Game {
   private purge() {
     this.purgeAt = this.time;
     this.audio.push('vent');
-    this.note('Пар прикрывает подход к коробу · 8 с');
+    this.respond('purge', 'accepted', 'Пар · 8 с', 'Пар прикрывает подход к коробу · 8 с');
   }
   private startMachine(id: Machine) {
     this.machineOrder = undefined;
@@ -382,17 +385,17 @@ export class Game {
       this.radioCut = true;
       if (this.call?.radio) this.call = undefined;
       this.audio.push('power');
-      this.note('Рация отключена. В одной комнате охрана слышит окрик');
+      this.respond('relay', 'accepted', 'Связь отключена', 'Рация отключена. В одной комнате охрана слышит окрик');
     } else if (id === 'cache') {
       this.cacheEmpty = this.extraChance = true;
       this.audio.push('coin');
-      this.note('«Последний шанс» · Дополнительный заряд до конца вылазки');
+      this.respond('cache', 'accepted', '+1 шанс', '«Последний шанс» · Дополнительный заряд до конца вылазки');
     } else {
       this.beltAt = this.time;
       this.shipmentAt = this.time + 3 * pace;
       this.audio.push('terminal', 'cart');
       this.watch!.inspectBelt();
-      this.note('Ложная отгрузка · Вызов к лифту через 3 с');
+      this.respond('belt', 'accepted', 'Отгрузка', 'Ложная отгрузка · Вызов к лифту через 3 с');
     }
   }
   private requestPickup() {
@@ -430,7 +433,7 @@ export class Game {
         this.hasCard = this.cabinet.empty = true;
         this.facing = angle(this.pos, cardMount.p);
         this.effect = { kind: 'use', p: this.pos, q: cardMount.p, t: this.time };
-        this.note('Запасной пропуск №09 · Приложи к двери хранилища');
+        this.respond('cabinet', 'accepted', '+ №09', 'Запасной пропуск №09 · Приложи к двери хранилища');
         this.audio.push('coin');
         this.record('Запасной пропуск №09');
       }
@@ -533,7 +536,7 @@ export class Game {
       // The guard can turn between touch-down and release.
       if (this.warehouseControls && !this.transit && this.route[0] && dist(this.route[0], this.guard) < 0.8)
         this.stopForTheft();
-      this.note(this.quiet ? 'Подойди ближе со спины' : 'Подкрадись со спины в режиме «Тихо»');
+      this.note(this.quiet ? 'Подойди ближе со спины' : 'Подкрадись со спины в режиме «Тихо»', 'advice');
       return;
     }
     this.stopForTheft();
@@ -559,7 +562,7 @@ export class Game {
     if (!this.route.length) this.facing = angle(this.pos, this.guard);
     this.record('Кража карты');
     this.audio.push('coin');
-    this.note(
+    this.respond('ren', 'accepted', '+ №09',
       same(this.guard, threshold)
         ? 'Карта у тебя. Дождись, пока он отойдёт'
         : 'Карта у тебя. Приложи её к двери 09',
@@ -651,6 +654,18 @@ export class Game {
     return (!this.guardInside && (dist(this.guard, receivingDoor.hall) < 1.25 || this.sees(receivingDoor.hall))) ||
       !!(this.watch && !this.watch.inside && this.watch.sees(this, receivingDoor.hall));
   }
+  // Use exactly the same obstruction check for the reader and the crossing.
+  get receivingBlocker() {
+    if (this.watch?.blocksDoor()) return 'duty';
+    if (this.linked) {
+      const landing = this.guardInside ? receivingDoor.room : receivingDoor.hall;
+      if (this.pursuit?.crossing || dist(this.guard, landing) < .75) return 'patrol';
+    } else if (this.inReceiving && this.thresholdWatched) return 'watched';
+  }
+  get vaultOccupied() {
+    return (!this.guardInside && Math.abs(this.guard.y - 2.5) < .48 && Math.abs(this.guard.x - 2) < .55) ||
+      !!(this.next && crossing(this.guard, this.next, 'y', 2.5) === 2);
+  }
   approachReceiving(paused = false) {
     if (
       !this.receiving ||
@@ -662,7 +677,7 @@ export class Game {
       this.doorProgress < 1
     ) return;
     if (this.cargo && !this.delivery) {
-      this.note('Оставь кейс на складе');
+      this.respond('10', 'denied', 'С кейсом нельзя', 'Оставь кейс на складе');
       return;
     }
     const door = this.inReceiving ? receivingDoor.room : receivingDoor.hall;
@@ -672,24 +687,20 @@ export class Game {
     this.crossingRequested = false;
     const door = this.inReceiving ? receivingDoor.room : receivingDoor.hall;
     if (!same(this.pos, door) || (this.cargo && !this.delivery) || this.hidden || this.transit) return;
-    if (this.watch) {
-      if (!this.inReceiving && !this.canEnterReceiving) {
-        this.facing = pi;
-        this.effect = { kind: 'use', p: this.pos, q: pt(6, .5), t: this.time };
-        this.note('Укради пропуск №10 у дежурного в голубом');
-        return;
-      }
-      if (this.watch.blocksDoor()) {
-        this.note('Дай дежурному пройти');
-        return;
-      }
+    if (this.watch && !this.inReceiving && !this.canEnterReceiving) {
+      this.facing = pi;
+      this.effect = { kind: 'use', p: this.pos, q: pt(6, .5), t: this.time };
+      this.respond('10', 'denied', 'Нужен №10', 'Укради пропуск №10 у дежурного в голубом');
+      return;
+    }
+    const blocker = this.receivingBlocker;
+    if (blocker) {
+      this.respond('10', 'blocked', 'Проход занят',
+        blocker === 'duty' ? 'Дай дежурному пройти' : blocker === 'patrol' ? 'Патрульный перекрыл проход' :
+        'Охранник у двери. Подожди и коснись снова');
+      return;
     }
     if (this.linked) {
-      const patrolDoor = this.guardInside ? receivingDoor.room : receivingDoor.hall;
-      if (this.pursuit?.crossing || dist(this.guard, patrolDoor) < .75) {
-        this.note('Патрульный перекрыл проход');
-        return;
-      }
       // Only a pursuer who saw the actual crossing knows which way Ren went.
       if (this.guardInside === this.inReceiving && this.pursuit && this.inSight)
         this.pursuit.through = true;
@@ -698,9 +709,6 @@ export class Game {
       this.detected = 0;
       this.watch!.suspicion = 0;
       this.watch!.visible = false;
-    } else if (this.inReceiving && this.thresholdWatched) {
-      this.note('Охранник у двери. Подожди и коснись снова');
-      return;
     }
     this.doorDuration = stride / Math.min(doorWalkSpeed, this.walkSpeed);
     this.watch?.open(this.time, this.doorDuration);
@@ -709,6 +717,7 @@ export class Game {
     if (!this.inReceiving) this.returnedFromReceiving = true;
     this.facing = this.inReceiving ? Math.PI : 0;
     this.crossedAt = this.time;
+    this.signal('10', 'accepted', this.inReceiving ? '№10 принят' : 'Выход');
     this.inSight = false;
     this.effect = undefined;
     this.msg = '';
@@ -771,13 +780,13 @@ export class Game {
       (this.next && same(this.next, barrelStop)) ||
       (this.parcel.kind === 'floor' && same(this.parcel.p, barrelStop))
     ) {
-      this.note('Бочку некуда сдвинуть');
+      this.respond('barrel', 'blocked', 'Нет места', 'Бочку некуда сдвинуть');
       return false;
     }
     this.barrelMovedAt = this.time;
     const masked = this.muffled(fixed.service);
     const heard = !masked && this.noise(fixed.service, 4.65);
-    this.note(
+    this.respond('barrel', 'accepted', masked ? 'Шум заглушён' : heard ? 'Скрежет услышан' : 'Скрежет',
       masked
         ? 'Грохот платформы заглушил скрежет'
         : heard
@@ -811,7 +820,7 @@ export class Game {
   }
   entryHintUntil = 0;
   private explainEntry() {
-    this.note(
+    this.respond('09', 'denied', this.doorLocked ? '№09 заблокирована' : !this.hasCard ? 'Нужен №09' : 'Закрыто',
       this.doorLocked ? 'Дверь 09 заблокирована. Путь через перила' :
       !this.hasCard ? 'Нужен пропуск №09. Без него — через перила' : 'Проход закрыт. Приложи карту №09',
     );
@@ -870,7 +879,11 @@ export class Game {
   }
   missingReported = false;
   private dispatchAlert = false;
-  cart = pt(3, 5);
+  private readonly cartStartX = 3;
+  cart = pt(this.cartStartX, 5);
+  get cartMoved() {
+    return this.cart.x !== this.cartStartX;
+  }
   open = false;
   power = true;
   radioAt = 0;
@@ -990,7 +1003,19 @@ export class Game {
     this.wait = 0;
     this.watch!.startInside();
   }
-  note(text: string) {
+  response?: ObjectResponse;
+  private signal(target: ObjectResponse['target'], state: ObjectResponse['state'], caption: string) {
+    this.response = { target, state, caption, time: this.time, inside: this.inReceiving };
+  }
+  respond(target: ObjectResponse['target'], state: ObjectResponse['state'], caption: string, text = caption) {
+    this.signal(target, state, caption);
+    this.note(text, 'scene');
+  }
+  messageKind: MessageKind = 'feedback';
+  briefMessage = '';
+  note(text: string, kind: MessageKind = 'feedback', brief = text) {
+    this.messageKind = kind;
+    this.briefMessage = brief;
     this.msg = text;
     this.until = this.time + 2.35;
   }
@@ -1019,7 +1044,7 @@ export class Game {
     this.focus = undefined;
     this.record('Оставил кейс');
     this.audio.push('step');
-    this.note('Кейс на полу. Коснись К-17, чтобы забрать');
+    this.note('Кейс на полу. Коснись К-17, чтобы забрать', 'feedback', 'Кейс на полу');
     return true;
   }
   passageNoise(id: Passage) {
@@ -1082,12 +1107,13 @@ export class Game {
       same(this.guard, entrance.p)
     );
   }
-  get status() {
+  get status() { return this.guardStatus(true); }
+  guardStatus(advice: boolean) {
     if (this.pursuit) return this.pursuit.lost ? 'Проверяет след' : 'Преследует Рэна';
     if (this.watch?.talking) return 'Разговаривают';
     if (this.alarm && this.mode !== 'aim') return this.alarmTitle + ' · Лифт заблокирован';
-    if (this.checkingHatch) return this.doorLocked ? 'Снова проверяет люк' : 'Нашёл люк. Уйди от лестницы';
-    if (this.mode === 'sweep') return this.inBeam ? 'Уйди от лестницы к кабелю' : 'Проверяет лаз фонарём';
+    if (this.checkingHatch) return this.doorLocked ? 'Снова проверяет люк' : advice ? 'Нашёл люк. Уйди от лестницы' : 'Нашёл люк';
+    if (this.mode === 'sweep') return this.inBeam ? advice ? 'Уйди от лестницы к кабелю' : 'Рэн в луче фонаря' : 'Проверяет лаз фонарём';
     if (this.approachingHatch && !this.warehouseControls) return 'Идёт к люку';
     if (this.checkingRack) return 'Проверяет стеллаж';
     if (this.mode === 'recover') return this.wait ? 'Поднимает К-17' : 'Заметил К-17';
@@ -1236,7 +1262,7 @@ export class Game {
     if (!same(this.pos, this.relayStop(order))) return;
     if (order === 'duct') {
       if (this.inReceiving && (this.inSight || this.watch?.visible || this.localChase)) {
-        this.note('Сначала скройся от охраны');
+        this.note('Сначала скройся от охраны', 'feedback', 'Рэн на виду');
         return;
       }
       this.changeFloor(true);
@@ -1345,16 +1371,13 @@ export class Game {
   canRoll(dir: number) {
     const x = this.cart.x + dir;
     return (
-      Math.abs(dir) === 1 &&
-      x >= 2 &&
+      dir === 1 &&
       x <= 5 &&
       !(this.parcel.kind === 'floor' && !this.caseInReceiving && same(this.parcel.p, pt(x, 5)))
     );
   }
   private pushDirection(from: Point, requested = 0) {
-    // At either end of the rail, approach from a side that leaves room for the cart.
-    const dx = this.cart.x - from.x;
-    const dir = requested || Math.sign(dx) || (this.cart.x <= 3 ? 1 : -1);
+    const dir = requested || 1;
     const x = this.cart.x + dir;
     return this.canRoll(dir) && !same(from, pt(x, 5)) ? dir : 0;
   }
@@ -1382,9 +1405,9 @@ export class Game {
     }
     if (!best) {
       if (!this.route.length && !this.queued) this.focus = id;
-      if (id === 'cart') this.note('Конец рельса. Сдвинь платформу в другую сторону');
+      if (id === 'cart') this.respond('cart', 'blocked', 'Путь занят');
       else if (id === 'case' && this.queued?.id === 'rail' && this.parcel.kind === 'home')
-        this.note('Коснись кейса после прыжка');
+        this.note('Коснись кейса после прыжка', 'advice');
       else this.explainEntry();
       return false;
     }
@@ -1414,6 +1437,13 @@ export class Game {
       (id === 'case' && !this.canPickUp)
     )
       return;
+    if (id === 'cart') {
+      if (requested < 0) return;
+      if (!this.canRoll(1)) {
+        this.respond('cart', 'blocked', this.cart.x >= 5 ? 'Конец рельса' : 'Путь занят');
+        return;
+      }
+    }
     this.machineOrder = undefined;
     this.relayOrder = undefined;
     this.crossingRequested = false;
@@ -1449,10 +1479,8 @@ export class Game {
       id,
       state: this.switched(id),
       dir,
-      label: this.action(id) + (dir ? (dir > 0 ? ' ↘' : ' ↖') : ''),
+      label: this.action(id) + (dir ? ' ↘' : ''),
     };
-    if (id === 'cart' && !requested && this.route.length && !paused && this.mode !== 'aim')
-      this.note('Свайп по платформе меняет направление толчка');
     if (!paused && !this.ascending && !this.route.length) this.onArrival();
   }
   private onArrival() {
@@ -1461,7 +1489,7 @@ export class Game {
     if (!order) return;
     // A timer may have fired or a guard may have restored power en route.
     if (this.switched(order.id) !== order.state) {
-      this.note('Состояние изменилось. Выбери действие заново');
+      this.note('Состояние изменилось. Выбери действие заново', 'feedback', 'Состояние изменилось');
       return;
     }
     this.use(order.id, false, order.dir);
@@ -1522,7 +1550,7 @@ export class Game {
   }
   throwBolt(p: Point) {
     if (!this.canThrowTo(p)) {
-      this.note('Бросай на свободный пол в прямой видимости');
+      this.note('Бросай на свободный пол в прямой видимости', 'feedback', 'Сюда нельзя бросить');
       return false;
     }
     this.theftTarget = undefined;
@@ -1554,7 +1582,7 @@ export class Game {
   }
   blink(p: Point) {
     if (!this.activate('blink') || !this.canBlink(p)) {
-      this.note('Выбери подсвеченное место в прямой видимости');
+      this.note('Выбери подсвеченное место в прямой видимости', 'feedback', 'Точка недоступна');
       return false;
     }
     this.theftTarget = undefined;
@@ -1576,6 +1604,7 @@ export class Game {
       return this.delivery && id === 'case' && this.canPickUp &&
         dist(this.pos, target) <= 3.3 && receivingRay(this.pos, target);
     }
+    if (id === 'cart' && !this.canRoll(Math.sign(this.pos.x - this.cart.x))) return false;
     if (id === 'door' && (!this.canOperateVault || !this.open)) return false;
     const p = this.at(id);
     // The powered cradle is just within reach from the far rail. A loose
@@ -1602,8 +1631,12 @@ export class Game {
       return false;
     }
     const p = this.at(id);
+    if (magnet && id === 'cart' && this.pos.x <= p.x) {
+      this.respond('cart', 'blocked', 'Только вправо');
+      return false;
+    }
     if (magnet ? !this.activate('magnet') || !this.magnetic(id) : !this.near(id)) {
-      this.note(magnet ? 'Магнит не достаёт или мешает стена' : 'Подойди ближе');
+      this.note(magnet ? 'Магнит не достаёт или мешает стена' : 'Подойди ближе', 'feedback', magnet ? 'Магнит не достаёт или мешает стена' : 'Слишком далеко');
       return false;
     }
     this.msg = '';
@@ -1655,7 +1688,7 @@ export class Game {
         (!this.guardInside && dist(this.guard, dest) < 1) ||
         (this.next && same(this.next, dest))
       ) {
-        this.note('Платформа упирается. Освободи рельс или смени сторону');
+        this.respond('cart', 'blocked', 'Путь занят', 'Платформа упирается. Освободи рельс');
         return false;
       }
       this.cart = dest;
@@ -1669,6 +1702,7 @@ export class Game {
             : heard
             ? 'Охранник услышал удар'
             : 'Присядь за платформой',
+          !magnet ? 'scene' : !heard ? 'advice' : 'feedback',
         );
       sound = 'cart';
     } else if (id === 'case') {
@@ -1678,42 +1712,41 @@ export class Game {
       if (!this.alarm)
         this.note(
           this.diagnosticLeft ? 'Кейс у тебя. Скоро охрана узнает о пропаже' : 'Кейс у тебя. Вернись в лифт',
+          'feedback', this.diagnosticLeft ? 'Кейс у тебя. Скоро охрана узнает о пропаже' : 'Кейс у тебя',
         );
     } else if (id === 'door') {
-      if (
-        (!this.guardInside && Math.abs(this.guard.y - 2.5) < 0.48 && Math.abs(this.guard.x - 2) < 0.55) ||
-        (this.next && crossing(this.guard, this.next, 'y', 2.5) === 2)
-      ) {
-        this.note('В проёме охранник');
+      if (this.vaultOccupied) {
+        this.respond('09', 'blocked', 'Проход занят', 'В проёме охранник');
         return false;
       }
       if (scan) {
         this.diagnosticLeft = 0;
         this.record('Пропуск №09');
-        if (!this.alarm) this.note(this.circuit === 'off' ? 'Дверь открыта' : 'Лазеры погашены до закрытия двери');
+        if (!this.alarm) this.note(this.circuit === 'off' ? 'Дверь открыта' : 'Лазеры погашены до закрытия двери', 'scene');
       }
+      this.signal('09', 'accepted', scan ? '№09 принят' : 'Закрыто');
       this.setVaultDoor(scan);
       if (!scan) this.noise(threshold, magnet ? 1.5 : 2.4);
     } else if (id === 'locker') {
       if (!this.hidden && (this.mode === 'aim' || (this.capture && this.watch?.visible) || (!this.cloakLeft && this.sees(this.pos)))) {
-        this.note('Охранник видит тебя');
+        this.respond('locker', 'denied', 'Рэн на виду', 'Охранник видит тебя');
         return false;
       }
       this.hidden = !this.hidden;
       this.detected = 0;
     } else if (id === 'radio') {
       this.radioAt = this.radioAt ? 0 : this.time + 3;
-      this.note(this.radioAt ? 'Музыка через 4 с. Уходи от радио' : 'Таймер отменён');
+      this.respond('radio', 'accepted', this.radioAt ? '' : 'Отменено', this.radioAt ? 'Музыка через 4 с. Уходи от радио' : 'Таймер отменён');
     } else if (id === 'computer') {
       if (this.diagnosticLeft) return false;
       if (this.canDiagnose) {
         this.diagnosticLeft = diagnosticDuration;
-        this.note('Лазеры отключены на 8 с');
+        this.note('Лазеры отключены на 8 с', 'terminal');
       }
       sound = 'terminal';
     } else if (id === 'light') {
       this.power = !this.power;
-      this.note(
+      this.respond('light', 'accepted', this.power ? 'Свет включён' : 'Свет погашен',
         this.power
           ? 'Свет включён'
           : this.mode === 'aim' || this.mode === 'report' || this.mode === 'returnCase'
@@ -1725,7 +1758,7 @@ export class Game {
       if (this.power && this.mode === 'repair') this.resume();
     } else if (this.cargo) {
       if (this.mode === 'aim' || this.detected > 0 || (this.capture && (this.watch?.visible || this.localChase))) {
-        this.note('Сначала уйди из поля зрения');
+        this.note('Сначала уйди из поля зрения', 'feedback', 'Рэн на виду');
         return false;
       }
       if (this.alarm) {
@@ -1799,6 +1832,7 @@ export class Game {
       this.next = undefined;
       this.assign('pursue', last);
     }
+    this.reportBy = call.sender;
     this.radioSender = call.radio ? call.sender : undefined;
     this.reportUntil = this.time + 1.8 * pace;
     this.report = call.radio ? (call.room ? 'Рация · В приёмке! К десятой!' : 'Рация · На складе! К десятой!') :
@@ -1935,7 +1969,7 @@ export class Game {
         } else owner.pursuit = undefined;
         if (!duty && !bay) this.resume();
         if (!this.localChase && !this.incoming && this.inReceiving === bay && !this.inRelay)
-          this.note('Ты оторвался. Можно продолжать');
+          this.note('Ты оторвался. Можно продолжать', 'feedback', 'Ты оторвался');
       }
     }
   }
@@ -1999,7 +2033,7 @@ export class Game {
       if (lead && !this.alarm && !this.cloakLeft) this.assign('checkExit', lead);
       else if (lostAim) {
         this.assign('report', this.guard, 2.8);
-        this.note('Контакт потерян. Есть время уйти');
+        this.note('Контакт потерян. Есть время уйти', 'feedback', 'Контакт потерян');
       }
       return;
     }
@@ -2016,7 +2050,7 @@ export class Game {
       this.armor = false;
       this.aimDuration = this.shot = 1.3;
       this.shieldUntil = this.time + this.shot;
-      this.note('Броня разбита! Уходи за укрытие');
+      this.note('Броня разбита! Уходи за укрытие', 'feedback', 'Броня разбита!');
     } else {
       this.outcome = 'lost';
       this.reason = this.searchingBelow
@@ -2303,7 +2337,7 @@ export class Game {
     const tr = this.transit;
     if (!tr || tr.heldAt === undefined) return false;
     if (this.blocked(back ? tr.from : tr.to)) {
-      this.note('У выхода охранник. Можно выждать или развернуться');
+      this.note('У выхода охранник. Можно выждать или развернуться', 'feedback', 'У выхода охранник');
       return false;
     }
     const progress = this.crossingProgress;
@@ -2468,12 +2502,12 @@ export class Game {
         (doorOrder || deskOrder || (!this.queued && this.route.length === 1 && this.behindGuard))
       ) {
         this.stop();
-        if (doorOrder) this.note('Охранник у двери. Дай ему отойти');
+        if (doorOrder) this.note('Охранник у двери. Дай ему отойти', 'feedback', 'Охранник у двери');
         if (deskOrder) this.note('Охранник за компьютером');
       } else if (this.warehouseControls && !passable(this, this.pos, q)) {
         this.route = [];
         this.stop();
-        this.note('Проход закрылся. Выбери другой путь');
+        this.note('Проход закрылся. Выбери другой путь', 'feedback', 'Проход закрылся');
       } else {
         const next = advance(this.pos, q, dt * this.walkSpeed);
         // Follow the rendered displacement on either bend, in either direction.
@@ -2628,7 +2662,7 @@ export class ReceivingWatch extends Guard {
     g.hasTen = true;
     g.facing = angle(g.pos, this.pos);
     g.effect = { kind: 'steal', badge: '10', p: g.pos, q: this.pos, t: g.time };
-    g.note('Пропуск №10 · Приёмка');
+    g.respond('ren', 'accepted', '+ №10', 'Пропуск №10 · Приёмка');
     g.audio.push('coin');
   }
   private checkPlayer(g: Game, dt: number) {

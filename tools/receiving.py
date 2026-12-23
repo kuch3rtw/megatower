@@ -85,9 +85,7 @@ def portal():
     box(0,.141,2.365,.93,.028,.045,light)
     box(0,0,.02,1.1,.22,.04,steel)
     box(0,.084,.048,.96,.027,.02,yellow)
-    box(.58,.14,1.06,.22,.12,.43,rubber)
-    box(.58,.206,1.06,.18,.018,.39,steel)
-    box(.58,.22,1.06,.14,.012,.34,rubber)
+    # The game draws the access indicator directly on the jamb.
     export('Frame')
 
     box(0,-.045,1.17,1.08,.085,2.34,rubber)

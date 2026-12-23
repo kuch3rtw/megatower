@@ -1,4 +1,4 @@
-import type { Game, Item } from './game';
+import { seconds, type Game, type Item } from './game';
 import { nearby, ordered, previewAllowed, type InteractionId } from './interactions';
 import type { Hint } from './guide';
 
@@ -15,6 +15,7 @@ export class PropMotion {
   private speed = 1;
   private started = 0;
   private active?: InteractionId;
+  displayTime = 0;
   rotor = 0;
   angle = 0;
   private amount = 0;
@@ -25,7 +26,8 @@ export class PropMotion {
   private action?: Game['effect'];
   private beat = 0;
 
-  update(g: Game, selected?: Item, hint?: Hint) {
+  update(g: Game, selected?: Item, hint?: Hint, clock = 0) {
+    this.displayTime = g.started ? seconds(g.time + g.rideTime) : clock / 1000;
     if (g !== this.game || g.time < this.previous) {
       this.game = g;
       this.previous = 0;

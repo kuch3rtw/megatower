@@ -225,23 +225,6 @@ p {
   font-size: clamp(21px, 3.4vh, 30px);
   letter-spacing: -1px;
 }
-#timer.diagnostic {
-  position: relative;
-  color: var(--a);
-}
-#timer.ending {
-  color: var(--amber);
-}
-#timer.diagnostic::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 -2px;
-  height: 3px;
-  border-radius: 2px;
-  background: currentColor;
-  transform-origin: left;
-  transform: scaleX(var(--left));
-}
 #health {
   justify-content: flex-end;
   gap: 6px;
@@ -296,7 +279,7 @@ footer .feedback {
   border-radius: 9px;
   text-align: center;
 }
-#toast:empty {
+#toast:has(> span:empty) {
   display: none;
 }
 #steal {
@@ -995,3 +978,62 @@ a.brand {
   .map .places { gap: 4px; }
   .map .places button { padding-block: 0; }
 }
+
+.hint-picker {
+  position: relative;
+  display: grid;
+  place-content: center;
+  width: 46px;
+  height: 40px;
+  text-align: center;
+  font-size: 10px;
+  color: var(--muted);
+  background: #102231c9;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.hint-picker strong {
+  font-size: 13px;
+  color: var(--a);
+}
+.hint-picker select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  pointer-events: auto;
+  font-size: 16px;
+}
+.hint-picker:focus-within { outline: 2px solid white; }
+@media (max-width: 460px) {
+  .brand svg, .brand span { display: none; }
+  .tools { gap: 1px; }
+}
+@media (max-width: 350px) {
+  .tools button, #zoom { width: 32px; }
+  #map { width: 42px; }
+  .brand { letter-spacing: 0; white-space: nowrap; }
+  header { margin-inline: 10px; }
+}
+
+/* HINT-01 keeps the control row, warning meter and camera frame in place. */
+.hide-advice :is(#context .advice, #detail.advice, #pace),
+.hide-feedback :is(#context .feedback, #warning .row, #intel),
+.concealed {
+  visibility: hidden;
+  pointer-events: none;
+}
+[data-original] {
+  display: grid;
+  align-items: center;
+}
+[data-original] > span { grid-area: 1/1; }
+[data-original]::before {
+  content: attr(data-original);
+  visibility: hidden;
+  grid-area: 1/1;
+}
+
+#context.urgent :is(.advice, .feedback) { visibility: hidden; }

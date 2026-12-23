@@ -9,7 +9,7 @@ import {
   type Point,
 } from '../../../src/pages/shift/game';
 import { project } from '../../../src/pages/shift/projection';
-import { doorwayStep, hitsCase, readerPost, vaultFloor, vaultProp } from '../../../src/pages/shift/vaultTap';
+import { bayReader, doorwayStep, hitsCase, hitsReader, vaultReader, vaultFloor, vaultProp } from '../../../src/pages/shift/vaultTap';
 
 function projection(scale: number) {
   return (p: Point, z = 0) => {
@@ -34,7 +34,9 @@ it.each(scales)('keeps all 21 vault cells reachable around K-17 at scale %f', (s
     for (const cell of cells) {
       expect(vaultFloor(g, cell)).toBe(true);
       // The centre of (-1,-2) is behind the lower clasp. Tap beside it.
-      const p = screen(cell.x === -1 && cell.y === -2 ? pt(-1.2, -1.59) : cell);
+      // The reader covers the centre of (1, 1) at overview scale.
+      const p = screen(cell.x === -1 && cell.y === -2 ? pt(-1.2, -1.59) :
+        cell.x === 1 && cell.y === 1 ? pt(1.38, 1.38) : cell);
       const tap = pt(Math.round(p.x), Math.round(p.y));
       expect(hitsCase(g, tap, screen, scale)).toBe(false);
       expect(vaultProp(g, tap, screen, scale)).toBeUndefined();
@@ -76,22 +78,26 @@ it.each(scales)('picks the lid, handle and lower corners of K-17 over the floor 
   expect(hitsCase(g, screen(pt(1, 0)), screen, scale)).toBe(false);
 });
 
-it('keeps the posts and opening free of door actions except for card authorization', () => {
-  const screen = projection(0.2);
+it.each([.159, ...scales])('uses the same fixed reader to open and close, never the moving leaf at %f', scale => {
+  const screen = projection(scale);
   const g = new Game();
   g.started = true;
   g.pos = pt(2, 3);
-  const reader = screen(readerPost, 1.55);
+  const reader = vaultReader(screen, scale);
   expect(vaultFloor(g, pt(2, 2))).toBe(false);
-  expect(vaultProp(g, reader, screen, 0.2)).toBeUndefined();
-  g.open = true;
-  expect(vaultProp(g, reader, screen, 0.2)).toBeUndefined();
-  expect(vaultProp(g, screen(fixed.door, 1.78), screen, 0.2)).toBeUndefined();
-  g.hasCard = true;
-  expect(vaultProp(g, reader, screen, 0.2)).toBeUndefined();
+  for (const open of [false, true]) {
+    g.open = open;
+    g.hasCard = open;
+    expect(vaultProp(g, reader, screen, scale)).toBe('door');
+    expect(vaultProp(g, screen(open ? pt(.82, 2.78) : fixed.door, 1.45), screen, scale)).toBeUndefined();
+    expect(vaultProp(g, screen(fixed.door), screen, scale)).toBeUndefined();
+  }
   g.open = false;
-  expect(vaultProp(g, reader, screen, 0.2)).toBe('door');
-  expect(vaultProp(g, screen(pt(1, 1)), screen, 0.2)).toBeUndefined();
+  expect(vaultProp(g, reader, screen, scale)).toBe('door');
+  const ten = screen(pt(6, .5), 1.2);
+  const panel = bayReader(ten, scale);
+  expect(hitsReader(panel, panel, scale)).toBe(true);
+  expect(hitsReader(ten, panel, scale)).toBe(false);
 });
 
 it('aligns the navigable rear recess with its walls and leaves the sensors armed', () => {

@@ -5,13 +5,13 @@ import { rooms } from '../../../src/pages/shift/architecture.json';
 import { RoomCamera, type Bounds } from '../../../src/pages/shift/camera';
 import { ventFrame, ventHit, ventBounds } from '../../../src/pages/shift/ventilation';
 import { Game, fixed, liftDrop, relay, relayDepth, ductPosition, ventilation } from '../../../src/pages/shift/game';
-import { propOpacity, revealRen, roomReveal } from '../../../src/pages/shift/occlusion';
+import { propOpacity, revealRen, riderOnLift, roomReveal } from '../../../src/pages/shift/occlusion';
 import {
   project,
   centerU,
   centerV,
-  hitsRack,
-  hitsCart,
+  hitsRack, hitsGrille,
+  hitsCart, cartGrip, hitsCartGrip,
   hitsComputer,
   roomWidth,
   roomHeight,
@@ -425,3 +425,52 @@ it.each([
     }
   },
 );
+
+
+it('bypasses the static floor only while Ren rides the lift below the warehouse', () => {
+  const g = new Game();
+  expect(riderOnLift(g)).toBe(true);
+  g.boardLift();
+  g.advanceFrame(.4);
+  expect(riderOnLift(g)).toBe(true);
+  g.advanceFrame(3);
+  expect(riderOnLift(g)).toBe(false);
+  g.departing = true;
+  g.advanceFrame(.4);
+  expect(riderOnLift(g)).toBe(true);
+  g.pos = fixed.service;
+  expect(riderOnLift(g)).toBe(false);
+});
+
+it.each([.159, .187, .258, .52])('keeps the marked cart grip usable without stealing floor taps at %f', s => {
+  const base = { x: 120, y: 300 };
+  expect(cartGrip(base, s, () => false)).toBeUndefined();
+  for (const index of [0, 1]) {
+    let candidate = 0;
+    const grip = cartGrip(base, s, () => candidate++ === index)!;
+    for (const [dx, dy] of [[0, 0], [-6, 0], [6, 0], [0, -6], [0, 6]]) {
+      expect(hitsCartGrip({ x: grip.x + dx, y: grip.y + dy }, grip)).toBe(true);
+    }
+    for (const y of [-96, -192]) {
+      for (const dx of [-5, 0, 5]) {
+        const p = { x: base.x + dx, y: base.y + s * y };
+        expect(hitsCartGrip(p, grip)).toBe(false);
+        expect(hitsCart(p, base, s, true)).toBe(true);
+      }
+    }
+    for (const x of [-96, 96]) for (const y of [-48, 48]) {
+      expect(hitsCartGrip({x: base.x + x * s, y: base.y + y * s}, grip)).toBe(false);
+    }
+  }
+});
+
+it.each([.19, .26, .63])('accepts taps along the whole grille without taking the next tile at %f', s => {
+  const center = { x: 120, y: 210 };
+  const hit = (x: number, y: number) => hitsGrille({ x: center.x + x*s, y: center.y + y*s }, center, s);
+  for (const sign of [-1, 1]) {
+    expect(hit(88*sign, 0)).toBe(true);
+    expect(hit(0, 44*sign)).toBe(true);
+    expect(hit(44*sign, 22)).toBe(true);
+    expect(hit(96*sign, 48)).toBe(false);
+  }
+});

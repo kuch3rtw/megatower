@@ -1,6 +1,47 @@
 import { extractor as fan } from './warehouseKit.json';
-import { fixed, pt, type Game, type Point } from './game';
+import { fixed, pt, seconds, type Game, type Point } from './game';
 import { PropMotion } from './props';
+
+export function edgePhase(time: number, cue = 0) {
+  const phase = time % 3.75;
+  return Math.max(cue, Math.sin(Math.PI * Math.min(1, phase / .9)) ** 2);
+}
+
+// Coordinates are local to the screen, handle or switch that accepts the tap.
+export function edgePulse(c: CanvasRenderingContext2D, time: number, w: number, h: number, tint: string, cue = 0,
+  shape: 'sides' | 'corners' = 'sides') {
+  const pulse = edgePhase(time, cue);
+  c.save();
+  c.globalAlpha *= .64 + .36 * pulse;
+  c.lineWidth = 3.5 + 1.5 * pulse;
+  c.strokeStyle = pulse > .75 ? '#e5fff9' : tint;
+  const gap = 6 * (1 - pulse);
+  c.beginPath();
+  for (const side of [-1, 1]) {
+    if (shape === 'corners') {
+      const x = side * (w - gap * .5);
+      for (const end of [-1, 1]) {
+        const y = end * (h - gap * .5);
+        c.moveTo(x - side * 22, y);
+        c.lineTo(x, y);
+        c.lineTo(x, y - end * 22);
+      }
+      continue;
+    }
+    const x = side * (w + gap);
+    c.moveTo(x - side * 8, -h);
+    c.lineTo(x, -h);
+    c.lineTo(x, h);
+    c.lineTo(x - side * 8, h);
+  }
+  c.save();
+  c.lineWidth += 3;
+  c.strokeStyle = '#041422b8';
+  c.stroke();
+  c.restore();
+  c.stroke();
+  c.restore();
+}
 
 export function makeWorkshop(
   context: () => CanvasRenderingContext2D,
@@ -35,10 +76,52 @@ export function makeWorkshop(
       z,
     );
   }
-  function lockerDoor() {
+  // Stagger the invitation to interact across each room.
+  const offsets = {
+    locker: 0, radio: 1, light: 2, cart: 3, barrel: 4, computer: 3.5,
+    door: 1.5, case: 2.5, rail: .5, lift: 1.25, tunnel: 3.75,
+    cabinet: 0, purge: 1, relay: 2, belt: 3, cache: 4, duct: 2.5,
+  };
+  function activeEdges(id: keyof typeof offsets, w: number, h: number, tint = mint) {
+    edgePulse(context(), motion.displayTime + offsets[id] * .75, w, h, tint, motion.cue(id));
+  }
+
+  // Local coordinates on the projected glass. The emitter can be offset
+  // from the centre when the display stands proud of the door.
+  function hologram(tint: string, emitterX = 0, emitterY = 47) {
+    const c = context();
+    const beam = c.createLinearGradient(0, 20, 0, emitterY);
+    beam.addColorStop(0, tint + '12');
+    beam.addColorStop(1, tint + '70');
+    c.beginPath();
+    for (const [x, y] of [[-52, 20], [52, 20], [emitterX + 20, emitterY], [emitterX - 20, emitterY]])
+      c.lineTo(x, y);
+    c.fillStyle = beam;
+    c.fill();
+    c.fillStyle = tint;
+    c.fillRect(emitterX - 21, emitterY - 1, 42, 3);
+    glow(pt(0, 15), 66, tint + '42');
+    c.fillStyle = '#04252cd9';
+    c.fillRect(-54, -20, 108, 40);
+    c.strokeStyle = tint + 'bd';
+    c.lineWidth = 2;
+    c.strokeRect(-54, -20, 108, 40);
+    c.fillStyle = tint + '22';
+    for (let y = -16; y < 20; y += 6) c.fillRect(-53, y, 106, 1.5);
+  }
+
+  // Three columns per letter keep the diodes distinct at warehouse scale.
+  const lockerGlyphs = {
+    П: [7, 5, 5, 5, 5], У: [5, 5, 7, 1, 7], С: [7, 4, 4, 4, 7],
+    Т: [7, 2, 2, 2, 2], О: [7, 5, 5, 5, 7], З: [7, 1, 3, 1, 7],
+    А: [7, 5, 7, 5, 5], Н: [5, 5, 7, 5, 5], Я: [7, 5, 7, 3, 5],
+  };
+  const lockerSource = () => lockerPoint(.44, 1.465);
+  const lockerOffset = pt(13, -45);
+  function lockerDoor(g: Game) {
     const c = context();
     const a = motion.angle;
-    if (a < 0.003) return;
+
     const panel = (start: number, end: number, low: number, high: number, color: string, angle = a) => {
       c.beginPath();
       for (const q of [
@@ -63,27 +146,117 @@ export function makeWorkshop(
     panel(0.02, 0.857, 0.137, 2.34, standby ? '#114354' : '#237f87');
     panel(0.854, 0.884, 0.09, 2.38, '#0e293a');
     panel(0.014, 0.874, 2.34, 2.38, '#89bfc1');
-    for (let i = 0; i < 5; i++) {
-      const z = 1.89 + i * 0.065;
-      panel(0.18, 0.7, z, z + 0.036, '#0b2132');
-      panel(0.18, 0.7, z - 0.012, z, standby ? '#40747c' : '#58a7ae');
+    // Rolled edges, vent banks and a recessed kick plate.
+    panel(.055, .824, .22, 2.26, standby ? '#103648' : '#135663');
+    panel(.077, .80, .246, 2.24, standby ? '#134356' : '#217581');
+    panel(.02, .86, .085, .18, '#102232');
+    for (const base of [.36, 1.94]) {
+      for (let i = 0; i < 4; i++) {
+        const z = base + i * .074;
+        panel(.16, .72, z, z + .047, '#081d2b');
+        panel(.16, .72, z - .018, z, standby ? '#40747c' : '#69bdc0');
+      }
     }
-    panel(0.204, 0.68, 1.445, 1.6, standby ? '#778994' : '#d4d7b6');
+    for (const z of [.29, 1.98]) {
+      panel(-.02, .056, z, z + .21, '#0f2534');
+      panel(-.012, .032, z + .03, z + .19, '#859ca3');
+    }
     panel(0.145, 0.316, 0.93, 1.378, '#0b1927');
     const handle = (z: number) => lockerPoint(0.23, z, a, 0.063);
     line(handle(0.99), handle(1.33), '#060f1b', 12 * s);
     line(handle(0.99), handle(1.33), '#adbdba', 7 * s);
-    const x = lockerPoint(0.44, 1.747);
+    panel(.18, .70, 1.42, 1.51, '#0b1927');
+    panel(.22, .66, 1.45, 1.48, g.hidden ? amber : mint);
+    if (a >= .7) return;
+    const source = lockerSource();
     c.save();
-    c.translate(x.x, x.y);
-    c.transform(s * (Math.cos(a) - Math.sin(a)), -s * 0.5 * (Math.cos(a) + Math.sin(a)), 0, s, 0, 0);
-    c.fillStyle = '#d9e7dc';
-    c.font = 'bold 15px sans-serif';
-    c.textAlign = 'center';
-    c.fillText('L - 2', 0, 0);
-    c.fillStyle = '#144255';
-    c.font = 'bold 10px sans-serif';
-    c.fillText('STAFF', 0, 30);
+    c.globalAlpha *= 1 - ease((a - .34) / .36);
+    c.translate(source.x, source.y);
+    c.transform(s, -.5 * s, 0, s, 0, 0);
+    c.translate(lockerOffset.x, lockerOffset.y);
+    hologram(g.hidden ? amber : mint, -lockerOffset.x, -lockerOffset.y);
+    if (!g.hidden) activeEdges('locker', 54, 18);
+    c.scale(1.18, 1);
+    c.fillStyle = g.hidden ? amber : '#b7ffea';
+    const word = g.hidden ? 'ЗАНЯТ' : 'ПУСТО';
+    for (let i = 0; i < word.length; i++) {
+      const glyph = lockerGlyphs[word[i] as keyof typeof lockerGlyphs];
+      glyph.forEach((bits, row) => {
+        for (let col = 0; col < 3; col++)
+          if (bits & (4 >> col)) c.fillRect((4 * i + col - 9.5) * 4, (row - 2.5) * 5.6, 3.9, 5.5);
+      });
+    }
+    c.restore();
+  }
+
+  const digits = [
+    [7, 5, 5, 5, 7], [2, 6, 2, 2, 7], [7, 1, 7, 4, 7], [7, 1, 7, 1, 7], [5, 5, 7, 1, 1],
+  ];
+
+  const dialCenter = () => at(.43, 6, 1.86);
+  const breakerCenter = () => at(7.205, .5, 2.13);
+  function hitsHologram(id: 'locker' | 'radio' | 'light', p: Point) {
+    const locker = id === 'locker';
+    if (locker && motion.angle >= .7) return false;
+    const center = locker ? lockerSource() : id === 'light' ? breakerCenter() : dialCenter();
+    const dx = (p.x - center.x) / camera.s;
+    const x = dx - (locker ? lockerOffset.x : 0);
+    const y = (p.y - center.y) / camera.s + dx * .5 - (locker ? lockerOffset.y : 0);
+    return Math.abs(x) <= 55 + 2 / camera.s && Math.abs(y) <= 21 + 3 / camera.s;
+  }
+
+  function radioDial(g: Game) {
+    const c = context();
+    const s = camera.s;
+    const center = dialCenter();
+    const remaining = Math.min(4, Math.max(0, Math.ceil(seconds(g.radioAt - g.time))));
+    const playing = g.time - g.rangAt < 2.1;
+    c.save();
+    c.translate(center.x, center.y);
+    c.transform(s, -.5 * s, 0, s, 0, 0);
+    const tint = remaining || playing ? amber : mint;
+    hologram(tint);
+    if (!playing) activeEdges('radio', 54, 18, tint);
+    c.scale(1.5, 1.55);
+    c.fillStyle = remaining || playing ? '#ffdb91' : '#acffed';
+    if (remaining) {
+      // Ren stands in front of the right speaker while winding the timer.
+      digits[remaining].forEach((bits, row) => {
+        for (let col = 0; col < 3; col++)
+          if (bits & (4 >> col)) c.fillRect(-29 + col * 6, -10 + row * 4, 6, 4);
+      });
+      for (let i = 0; i < remaining; i++) c.fillRect(-4 + i * 9, -6, 6, 12);
+    } else {
+      c.fillRect(-22, -8, 4, 15);
+      c.fillRect(-22, -8, 10, 4);
+      c.fillRect(-29, 2, 10, 7);
+      for (let i = 0; i < 6; i++) {
+        const height = playing ? 11 + 7 * Math.sin(g.time * 23 + i * 2) : [5, 9, 15, 11, 6, 9][i];
+        c.fillRect(-6 + i * 6, 8 - height, 4, height);
+      }
+    }
+    c.restore();
+  }
+
+  function breakerDisplay(power: boolean) {
+    const c = context();
+    const s = camera.s;
+    const center = breakerCenter();
+    const tint = power ? mint : amber;
+    c.save();
+    c.translate(center.x, center.y);
+    c.transform(s, .5 * s, 0, s, 0, 0);
+    hologram(tint, -12);
+    activeEdges('light', 54, 18, tint);
+    c.scale(1.5, 1.4);
+    c.fillStyle = power ? '#acffed' : '#ffdb91';
+    c.beginPath();
+    for (const [x, y] of [[-16,-11],[-7,-11],[-14,-2],[-7,-2],[-22,12],[-17,2],[-24,2]])
+      c.lineTo(x, y);
+    c.fill();
+    if (power) {
+      for (let i = 0; i < 3; i++) c.fillRect(1 + i * 8, 2 - i * 5, 5, 6 + i * 5);
+    } else c.fillRect(1, -2, 21, 5);
     c.restore();
   }
 
@@ -102,8 +275,6 @@ export function makeWorkshop(
     line(at(0.105, 6.3, 1.48), spring, '#bdcfdb', 2 * s);
     glow(spring, (15 + beat * 34) * s, '#ffb942a0');
     dot(spring, (3 + beat * 3) * s, '#ffce87');
-    const needle = 6 + 0.25 * Math.sin(t * 7) * volume;
-    line(at(0.43, needle, 1.345), at(0.43, needle, 1.452), '#ef4021', Math.max(1.6, s * 5));
     for (const y of [5.77, 6.23]) {
       const q = at(0.446 + beat * 0.052, y, 1.2);
       c.save();
@@ -156,6 +327,13 @@ export function makeWorkshop(
     const countdown = g.diagnosticSeconds;
     const reading = !!countdown || (age > 0.13 && (age < 1.2 || g.readingDispatch));
     const armed = g.sensorsArmed || g.alarm;
+    if (!countdown) {
+      const key = at(4.52, .23, 1.19);
+      c.save();
+      c.transform(s, .5 * s, 0, s, key.x, key.y);
+      activeEdges('computer', 30, 10);
+      c.restore();
+    }
     for (const x of [4.52, 5.39]) {
       const left = x < 5;
       if (!backup && !(reading && left)) {
@@ -269,7 +447,7 @@ export function makeWorkshop(
   function cartTracks(g: Game) {
     const c = context();
     const nudge = motion.cue('cart');
-    if (!nudge) return;
+    if (!nudge || g.cartMoved) return;
     const s = camera.s;
     c.save();
     for (const side of [-1, 1]) {
@@ -308,9 +486,6 @@ export function makeWorkshop(
     line(pivot, handle, '#a8b5bd', 8 * s);
     line(tip, base, '#3b2112', 19 * s);
     line(tip, base, '#ffb239', 12 * s);
-    const led = screen(pt(7.23, 0.47), 1.73);
-    glow(led, 29 * s, g.power ? mint : red);
-    dot(led, 5 * s, g.power ? mint : red);
     if (g.power && motion.rattle > 0.16) {
       const charge = (motion.rattle - 0.16) / 0.14;
       const fuse = at(6.83, 0.56, 1.46);
@@ -334,14 +509,13 @@ export function makeWorkshop(
         line(spark(t), spark(t * 0.81), i % 2 ? '#aaf4ff' : '#ffce87', 2 * s);
       }
     }
-    lockerDoor();
+    lockerDoor(g);
     tuning(g);
-    if (g.hidden) glow(screen(pt(0.53, 4), 2.02), 34 * s, '#58ffd9b8');
     const music = g.time - g.rangAt;
     if (g.radioAt || music < 2.1) {
       const k = music < 2.1 ? music * 3 : g.time * 1.6;
       const lamp = screen(pt(0.4, 6), 1.39);
-      glow(lamp, (36 + 23 * Math.sin(k * 6)) * s, amber);
+      glow(lamp, (36 + 23 * Math.sin(k * 6)) * s, '#ffca7640');
       for (const y of [5.77, 6.23]) {
         const q = screen(pt(0.41, y), 1.2);
         c.save();
@@ -359,6 +533,7 @@ export function makeWorkshop(
         c.restore();
       }
     }
+    radioDial(g);
     if (g.cargo || (e?.item === 'lift' && age < 1.6)) {
       for (const [x, y] of [
         [5.61, 8.44],
@@ -381,7 +556,7 @@ export function makeWorkshop(
     c.restore();
   }
 
-  return { motion, extractor, breakerGrip, mechanisms, airAndPower, lockerPoint, latch, cartTracks, handleCase, dispatch };
+  return { motion, extractor, breakerGrip, breakerDisplay, hitsHologram, activeEdges, mechanisms, airAndPower, lockerPoint, latch, cartTracks, handleCase, dispatch };
 }
 
 

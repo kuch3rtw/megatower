@@ -1,3 +1,4 @@
+import { contextItem, objective, message, resultText, shows, type HintMode, type MessageKind } from './hints';
 import { fixtures, hitPanel, nearby } from './interactions';
 import { missionMap, type Room } from './missionMap';
 import { svg } from './icons';
@@ -7,7 +8,6 @@ import { hitsCart } from './projection';
 import { doorwayStep, hitsCase, vaultFloor } from './vaultTap';
 import {
   Game,
-  diagnosticDuration,
   tunnelCover,
   fixed,
   machines,
@@ -24,7 +24,7 @@ import {
   type Mod,
   type Point,
 } from './game';
-import { camera, draw, floor, hit, hitsCard, hitsReceiving, preload, resize, screen } from './view';
+import { camera, draw, floor, hit, hitsCard, hitsReceiving, hitsVaultReader, preload, resize, screen } from './view';
 import { ventHit } from './ventilation';
 import { toggleSound, step, cue, motor } from './sound';
 
@@ -38,7 +38,7 @@ const describe: Record<Item, string> = {
   tunnel: 'Внутри можно затаиться и развернуться',
   door: 'Нужен пропуск №09. Без карты — через перила',
   case: 'Коснись кейса, чтобы забрать его',
-  cart: 'Свайп по грузу или тап по основанию. Грохот скроет шум на 5 с',
+  cart: 'Свайп вправо по грузу или тап по основанию. Грохот скроет шум на 5 с',
   light: 'Гасит свет на складе и в приёмке. Охрана видит хуже',
   computer: 'Диагностика отключит лазеры на 8 с',
   locker: 'Спрячься, пока охранник не видит. Тап по сцене — выйти',
@@ -69,6 +69,16 @@ type Run = {
 };
 let runs: Run[] = [];
 let guide = true;
+let hintMode: HintMode = 'full';
+const picker = document.querySelector<HTMLSelectElement>('#hint-mode')!;
+picker.value = hintMode;
+picker.onchange = () => {
+  hintMode = picker.value as HintMode;
+  $('hint-label').textContent = { full: 'Все', minimal: 'Мин.', off: 'Нет' }[hintMode];
+  document.body.classList.toggle('hide-advice', !shows(hintMode, 'advice'));
+  document.body.classList.toggle('hide-feedback', !shows(hintMode, 'feedback'));
+  dirty = true;
+};
 let lesson = new Guide();
 function setGuide(on: boolean) {
   guide = on;
@@ -81,7 +91,7 @@ function save() {
   try {
     localStorage.setItem(key, JSON.stringify(runs));
   } catch {
-    g.note('История доступна до закрытия страницы');
+    g.note('История доступна до закрытия страницы', 'system');
   }
 }
 try {
@@ -129,7 +139,7 @@ $('sound').onclick = async () => {
     $('sound').innerHTML = svg(on ? 'sound' : 'muted');
     press($('sound'), on);
   } catch {
-    g.note('Звук недоступен');
+    g.note('Звук недоступен', 'system');
   }
 };
 for (const [action, label] of [['exit', 'К складу'], ['wires', 'К кабелю'], ['duct', 'К приёмке']] as const) {
@@ -169,6 +179,7 @@ function reset(start: boolean, room?: Practice) {
   visible('playing', start);
   visible('pause', start);
   if (!start) {
+    $('detail').className = 'advice';
     $('detail').textContent = 'Коснись предмета на складе, чтобы узнать, как он работает.';
   } else {
     $('controls').replaceChildren();
@@ -181,7 +192,7 @@ function reset(start: boolean, room?: Practice) {
         else if (g.activate(id)) {
           g.focus = undefined;
           aim = id;
-        } else g.note('Для активации остановись на открытом месте');
+        } else g.note('Для активации остановись на открытом месте', 'advice');
       });
       b.id = id;
       b.innerHTML = svg(id) + '<span>' + labels[id] + '</span>';
@@ -287,7 +298,7 @@ function optionRun(r: Run, compare = false) {
     b.onclick = () => {
       previous = previous === r.trail ? undefined : r.trail;
       dismiss();
-      if (previous) g.note('Прошлый путь отмечен сиреневым');
+      if (previous) g.note('Прошлый путь отмечен сиреневым', 'system');
     };
     el.firstChild!.appendChild(b);
   }
@@ -304,7 +315,7 @@ function history() {
 $('history').onclick = history;
 $('help').onclick = () => {
   modal('Тихий груз');
-  $('body').innerHTML = `<p><b>Дежурный в голубом.</b> Чтобы войти в приёмку, укради у него голубой пропуск №10. Считыватель проверяет каждого, даже когда дверь открыта. Янтарная карта №09 открывает хранилище и гасит лазеры до закрытия двери. Её можно снять с пояса патрульного или забрать из настенного короба в приёмке. Подкрадись со спины в режиме «Тихо» и коснись руки. Из приёмки можно выйти без карты.</p>
+  $('body').innerHTML = `<p><b>Дежурный в голубом.</b> Чтобы войти в приёмку, укради у него голубой пропуск №10. Для входа и выхода коснись табло справа от двери №10. Считыватель проверяет каждого, даже когда дверь открыта. Янтарная карта №09 открывает хранилище и гасит лазеры до закрытия двери. Её можно снять с пояса патрульного или забрать из настенного короба в приёмке. Подкрадись со спины в режиме «Тихо» и коснись руки. Из приёмки можно выйти без карты.</p>
  <p><b>Приёмка.</b> Пульт на контейнерах слева от перил выпускает пар между конвейером и стеллажом. На 8 секунд он закрывает подход к коробу от охраны справа. Подойдя вплотную, охранник всё ещё может задержать тебя. Справа можно отправить ложную партию. Дежурный проверит шум у шторы, а патрульный на складе получит вызов к лифту. Охранники не бросят погоню ради груза. Осмотри сервисный отсек и дальний проход за посылками.</p>
  <p><b>Коснись пола, чтобы идти.</b> Выбирай момент сам. Рэн огибает препятствия, но не избегает взгляда охранника.</p>
  <p><b>Коснись предмета один раз.</b> Рэн подойдёт и воспользуется им. Дверь 09 ведёт в хранилище. Остерегайся красных лучей. Вернись с кейсом в лифт. Присмотрись к движению ручек, защёлок и рычагов. Янтарный свет отмечает цель.</p>
@@ -313,7 +324,7 @@ $('help').onclick = () => {
  <p><b>Охрана К-17.</b> Красные лучи блокируют эвакуацию, если их пересечь. У датчиков отдельное питание. Отключение света их не остановит.</p>
  <p><b>Компьютер.</b> Диагностика отключит лазеры на 8 секунд. Когда отсчёт закончится, система проверит подставку. Если К-17 пропал, охранник пойдёт к лифту. Его можно отвлечь. Уйди из периметра до включения лучей, даже если уже взял кейс.</p>
  <p><b>Кейс.</b> Остановись и нажми «Положить». Тап по К-17 вернёт его в руки, если успеешь раньше охранника. Заметив кейс на полу, он отнесёт его обратно в хранилище.</p>
- <p><b>Дверь 09.</b> Чтобы открыть дверь с любой стороны, нужен пропуск №09. Пока дверь открыта, лазеры погашены. Коснись сдвинутой влево створки, чтобы закрыть её и снова включить лучи. Тап по порогу или полу за ним ведёт через открытый проём. У закрытой двери патрульный потянется за картой. Если ты её украл, он поднимет тревогу. В открытое хранилище он войдёт на проверку и оставит дверь открытой. Запасная карта из приёмки оставляет оригинал у патрульного.</p>
+ <p><b>Дверь 09.</b> Чтобы открыть дверь с любой стороны, нужен пропуск №09. Пока дверь открыта, лазеры погашены. Коснись табло справа от проёма, чтобы открыть дверь. Повторное касание того же табло закрывает дверь и снова включает лучи. Тап по порогу или полу за ним ведёт через открытый проём. У закрытой двери патрульный потянется за картой. Если ты её украл, он поднимет тревогу. В открытое хранилище он войдёт на проверку и оставит дверь открытой. Запасная карта из приёмки оставляет оригинал у патрульного.</p>
  <p><b>Перила.</b> Без карты возвращайся тем же путём. Прыжок через перила оставляет лазеры активными. Рэн перебросит кейс и прыгнет следом. Нажми «Остаться», чтобы пропустить прыжок. Тихий шаг приглушает приземление Рэна, но удар кейса всё равно слышен. Задержи палец на перилах, чтобы увидеть радиус шума. Сдвинь палец в сторону для отмены.</p>
  <p><b>Лаз.</b> В пути нажми «Затаиться», чтобы переждать патруль под стеллажом. Можно выползти вперёд или вернуться. С кейсом Рэн ползёт дольше, а металл скребёт по полу.</p>
  <p>«Только подойти» оставит маршрут без действия. «Стоп» отменяет подход и действие. Низкие жёлтые перила пропускают магнит и скачок.</p>
@@ -321,10 +332,10 @@ $('help').onclick = () => {
  <p><b>Рация.</b> В одной комнате напарник слышит окрик. В другой он получает вызов и идёт прикрыть дверь №10. Если преследователь видит переход, он бежит следом. За дверью сразу уходи с линии обзора.</p>
  <p><b>Потеря контакта.</b> Пока охранник проверяет последнее место встречи, оставайся вне его сектора. Успеешь оторваться — сможешь продолжить вылазку. Вплотную охранник попробует схватить Рэна. Можно бросить кейс, чтобы бежать быстрее.</p>
  <p><b>Снаряжение.</b> «Последний шанс» скроет Рэна на 1,2 секунды при первом обнаружении. Охрана не стреляет, поэтому броня остаётся в мастерской.</p>
- <p><b>Карта доступа.</b> Включи «Тихо» и подкрадись со спины. Когда над охранником появится рука, коснись её, самого охранника или пропуска. Крестик отменяет кражу. Рэн может сделать последний шаг сам и дождаться, пока охранник вернёт карту на пояс. Если охранник уйдёт или обернётся, кража отменится. Дай ему отойти и коснись двери 09. Пока створка открыта, датчики К-17 отключены. При блокировке охраной карта не поможет.</p>
- <p><b>Грузовая платформа.</b> Тап по основанию толкает тележку, по грузу выбирает пол за ним. Свайп по грузу задаёт направление толчка. На 5 с грохот заглушит шаги и скрежет поблизости. Охранник может пойти на звук. Чтобы скрыться за грузом на платформе, включи «Тихо». <b>Шкаф</b> спрячет Рэна, если охранник не видел, как он вошёл. Коснись сцены, чтобы выйти. Тап по полу сразу задаст маршрут.</p>
+ <p><b>Карта доступа.</b> Включи «Тихо» и подкрадись со спины. Когда над охранником появится рука, коснись её, самого охранника или пропуска. Крестик отменяет кражу. Рэн может сделать последний шаг сам и дождаться, пока охранник вернёт карту на пояс. Если охранник уйдёт или обернётся, кража отменится. Дай ему отойти и коснись табло №09. Пока створка открыта, датчики К-17 отключены. При блокировке охраной карта не поможет.</p>
+ <p><b>Грузовая платформа.</b> Тап по основанию толкает тележку, по грузу выбирает пол за ним. Тележка движется только вправо. Можно смахнуть вправо по грузу. На 5 с грохот заглушит шаги и скрежет поблизости. Охранник может пойти на звук. Чтобы скрыться за грузом на платформе, включи «Тихо». <b>Шкаф</b> спрячет Рэна, если охранник не видел, как он вошёл. Коснись сцены, чтобы выйти. Тап по полу сразу задаст маршрут.</p>
  <p><b>Магнит</b> притягивает кейс и платформу. Им можно закрыть дверь №09. <b>Скачок</b> переносит в подсвеченную точку. <b>Оптика</b> показывает, куда пойдёт охранник за 8 с, если его не отвлечь.</p>`;
-  const toggle = button('body', guide ? 'Скрыть подсказки на складе' : 'Показать подсказки на складе', () => {
+  const toggle = button('body', guide ? 'Отключить обучение в полном режиме' : 'Включить обучение в полном режиме', () => {
     setGuide(!guide);
     dismiss();
   });
@@ -360,15 +371,7 @@ function finish() {
     '★'.repeat(stars) +
     '☆'.repeat(3 - stars) +
     '</div><p>' +
-    (r.won
-      ? 'Кейс доставлен.'
-      : g.passAlarm
-      ? 'Патрульный обнаружил пропажу карты №09. В следующий раз открой дверь до его возвращения или возьми запасную карту в приёмке.'
-      : g.detained
-      ? g.reason + '. Попробуй свернуть за укрытие раньше.'
-      : g.alarm
-      ? 'Сработала сигнализация К-17. Поищи, откуда запитаны датчики.'
-      : g.reason + '. Попробуй изменить маршрут или отвлечь охранника.') +
+    resultText(g, hintMode) +
     '</p>';
   optionRun(r);
   const rating = document.createElement('section');
@@ -421,17 +424,15 @@ document.addEventListener('visibilitychange', () => {
 });
 function act(id: Item) {
   if (paused) {
-    g.note('Сними паузу для действия');
+    g.note('Сними паузу для действия', 'advice');
     return;
   }
   g.use(id);
   if (g.outcome) finish();
 }
 function context(hint?: Hint) {
-  const suggested = hint === 'step' ? undefined : hint;
   const reading = g.readingDispatch;
-  const id =
-    g.focus ?? (reading ? 'computer' : suggested) ?? g.available.find((id) => id !== 'lift' || g.cargo);
+  const id = contextItem(g, hint);
   let key = [
     id,
     reading,
@@ -482,7 +483,7 @@ function context(hint?: Hint) {
     g.machineOrder,
     Math.ceil(g.steamLeft),
     g.beltProgress < 1,
-    g.radioCut, g.cacheEmpty, g.divertingPatrol,
+    g.cacheEmpty, g.divertingPatrol,
     g.behindGuard,
     g.canPrepareTheft,
     g.preparingTheft,
@@ -493,7 +494,6 @@ function context(hint?: Hint) {
     g.approachingHatch,
     g.inReceiving,
     g.crossingRequested,
-    g.inReceiving && g.thresholdWatched,
     g.inRelay,
     g.relayOrder, g.ductKnown, g.transit?.up, g.cutting, g.barrelMovedAt, g.circuit,
     g.inRelay && g.sees(fixed.service),
@@ -501,9 +501,11 @@ function context(hint?: Hint) {
   if (key === signature) return;
   signature = key;
   $('context').replaceChildren();
-  const text = (name: string, sub: string) => {
+  const text = (name: string, sub: string, title: MessageKind = 'advice', detail: MessageKind = 'advice') => {
     const el = document.createElement('div');
     el.innerHTML = '<b>' + name + '</b><p>' + sub + '</p>';
+    el.children[0].className = title;
+    el.children[1].className = detail;
     $('context').append(el);
   };
   const cancel = () => {
@@ -536,6 +538,7 @@ function context(hint?: Hint) {
         : g.hidden
         ? 'Тап по сцене запланирует выход'
         : 'Касания пола добавляют точки пути',
+      'system', g.relayOrder || g.queued || g.focus || g.leavingLocker ? 'action' : 'advice',
     );
     if (!g.changingFloor && (g.crossingRequested || g.route.length || g.queued || g.leavingLocker || g.preparingTheft))
       button('context', 'Сбросить', () => g.stop());
@@ -543,7 +546,7 @@ function context(hint?: Hint) {
     return;
   }
   if (g.alarm) {
-    text(g.alarmTitle, g.passAlarm ? 'Патрульный поднял тревогу' : 'Датчики выдали твою позицию');
+    text(g.alarmTitle, g.passAlarm ? 'Патрульный поднял тревогу' : 'Датчики выдали твою позицию', 'feedback', 'feedback');
     button('context', 'Заново', () => reset(true, practice));
     return;
   }
@@ -563,13 +566,14 @@ function context(hint?: Hint) {
       : station === 'valve' ? g.steamPrimed ? 'Пар готов к выходу в приёмку' : 'Продувка у короба №09'
       : '';
     const danger = (g.guardingHatch || g.approachingHatch) && dist(g.pos, relay.exit) <= 2;
-    text('B1 · Вентиляция', danger ? g.status
+    text('B1 · Вентиляция', danger ? g.guardStatus(shows(hintMode, 'advice'))
       : g.cutting ? 'Рэн режет провода'
       : g.route.length ? 'Коснись пола, чтобы сменить цель'
       : atWarehouse ? (blocked ? 'Сверху бочка · Будет шумно' : g.sees(fixed.service) ? 'На выход смотрит охрана' : 'Лестница на склад')
       : atBay ? 'Выход за ящиками'
       : nearCable ? (g.circuit === 'off' ? 'Провода перерезаны' : 'Питание лазеров К-17')
-      : status || 'Рэн идёт пригнувшись');
+      : status || 'Рэн идёт пригнувшись', 'system',
+      danger || g.cutting || (!g.route.length && (atWarehouse || atBay || nearCable || station)) ? 'feedback' : 'advice');
     if (g.route.length) button('context', 'Стоп', () => g.stop());
     else if (!g.cutting) {
       if (atWarehouse) button('context', blocked ? 'Сдвинуть' : 'На склад', () => g.operateRelay('exit'), 'primary');
@@ -583,33 +587,35 @@ function context(hint?: Hint) {
     return;
   }
   if (g.relayOrder === 'duct') {
-    text('К решётке', 'В вентиляцию');
+    text('К решётке', 'В вентиляцию', 'action');
     button('context', 'Стоп', () => g.stop());
     return;
   }
   if (g.watch?.canSteal(g) && !aim && !g.preparingTheft) {
-    text('Пропуск №10 · Приёмка', 'Коснись руки, чтобы забрать карту');
+    text('Пропуск №10 · Приёмка', 'Коснись руки, чтобы забрать карту', 'action');
     if (g.route.length) button('context', 'Стоп', () => g.stop());
     return;
   }
   if (g.receivingControls && aim) {
-    text(labels[aim], aim === 'blink' ? 'Выбери подсвеченную клетку' : 'Коснись кейса');
+    text(labels[aim], aim === 'blink' ? 'Выбери подсвеченную клетку' : 'Коснись кейса', 'action');
     cancel();
     return;
   }
   if (g.machineOrder) {
-    text(machines[g.machineOrder].label, machines[g.machineOrder].hint);
+    text(machines[g.machineOrder].label, machines[g.machineOrder].hint, 'action');
     button('context', 'Стоп', () => g.stop());
     return;
   }
   if (g.crossingRequested || (g.inReceiving && !g.transit)) {
     text(
       g.cabinet.collecting ? 'Открыть короб №09' : g.queued ? g.queued.label : g.inReceiving ? 'Приёмка · 10' : 'Дверь 10',
-      !g.inReceiving ? (g.canEnterReceiving ? 'В приёмку' : 'Пропуск №10 у дежурного в голубом')
+      !g.inReceiving ? ''
         : localPanel?.id === 'duct' ? 'Лаз за ящиками'
         : g.steamLeft ? 'Пар скрывает обзор · ' + Math.ceil(g.steamLeft) + ' с'
-        : g.beltProgress < 1 ? 'Идёт отгрузка' : g.thresholdWatched ? 'Охранник у порога'
-        : g.divertingPatrol ? g.status : g.radioCut ? 'Связь охраны отключена' : 'Порог свободен',
+        : g.beltProgress < 1 ? 'Идёт отгрузка'
+        : g.divertingPatrol ? g.status : '',
+      g.cabinet.collecting || g.queued ? 'action' : 'system',
+      g.inReceiving ? 'feedback' : 'advice',
     );
     if (g.route.length) button('context', 'Стоп', () => g.stop());
     else if (localPanel?.def.mount && !g.cabinet.collecting && !g.queued)
@@ -619,13 +625,14 @@ function context(hint?: Hint) {
     return;
   }
   if (g.departing) {
-    text('Спуск на лифте', 'К-17 у Рэна');
+    text('Спуск на лифте', 'К-17 у Рэна', 'feedback', 'feedback');
     return;
   }
   if (g.ascending) {
     text(
       'Подъём на склад',
       g.route.length || g.queued ? 'Рэн двинется после стыковки' : 'Можно заранее выбрать путь',
+      'feedback', g.route.length || g.queued ? 'feedback' : 'advice',
     );
     if (g.route.length || g.queued) button('context', 'Сбросить', () => g.stop());
     return;
@@ -635,12 +642,12 @@ function context(hint?: Hint) {
     return;
   }
   if (g.beforeVault) {
-    text('Бросок К-17', 'Рэн прыгнет за кейсом');
+    text('Бросок К-17', 'Рэн прыгнет за кейсом', 'action', 'action');
     button('context', 'Остаться', () => g.stop(), 'primary');
     return;
   }
   if (g.waitingInside) {
-    text('Под стеллажом', g.transit!.to.y > fixed.tunnel.y ? 'Вперёд к лифту' : 'Вперёд к щитку');
+    text('Под стеллажом', g.transit!.to.y > fixed.tunnel.y ? 'Вперёд к лифту' : 'Вперёд к щитку', 'action', 'action');
     button('context', 'Назад', () => g.leaveTunnel(true));
     button('context', 'Вперёд', () => g.leaveTunnel(), 'primary');
     return;
@@ -663,8 +670,9 @@ function context(hint?: Hint) {
   if (g.route.length) {
     if (g.queued) {
       text(
-        g.queued.id === 'cart' ? 'Платформа ' + (g.queued.dir === 1 ? '↘' : '↖') : names[g.queued.id],
+        g.queued.id === 'cart' ? 'Платформа ↘' : names[g.queued.id],
         g.queued.id === 'cart' ? '5 с под прикрытием шума' : g.queued.label,
+        'action', g.queued.id === 'cart' ? 'advice' : 'action',
       );
       button('context', 'Только подойти', () => {
         g.queued = undefined;
@@ -675,7 +683,7 @@ function context(hint?: Hint) {
     return;
   }
   if (aim) {
-    text(gear[aim], aim === 'blink' ? 'Коснись подсвеченного места' : 'Выбери кейс, платформу или открытую дверь');
+    text(gear[aim], aim === 'blink' ? 'Коснись подсвеченного места' : 'Выбери кейс, платформу или табло открытой двери №09', 'action');
     cancel();
     return;
   }
@@ -695,16 +703,18 @@ function context(hint?: Hint) {
         : g.quiet
         ? 'Сними с пояса, пока он не обернулся'
         : 'Подкрадись в режиме «Тихо»',
+      'action',
     );
     return;
   }
   if (id) {
-    if (id === 'computer' && (g.diagnosticLeft || (reading && !g.canDiagnose))) {
-      text(g.diagnosticLeft ? 'Диагностика К-17' : 'Накладная К-17', g.dispatchReport);
+    if (id === 'computer' && g.diagnosticLeft) return;
+    if (id === 'computer' && reading && !g.canDiagnose) {
+      text('Накладная К-17', g.dispatchReport, 'action', 'feedback');
       return;
     }
-    if (id === 'door' && !g.canOperateVault) {
-      text(names.door, g.doorLocked ? 'Заблокирована охраной' : describe.door);
+    if (id === 'door') {
+      text(names.door, g.open ? 'Коснись табло, чтобы закрыть' : g.canScanCard ? 'Коснись табло, чтобы открыть' : '', 'action', 'advice');
       if (g.focus) cancel();
       return;
     }
@@ -712,20 +722,16 @@ function context(hint?: Hint) {
       names[id],
       id === 'computer' && !g.canDiagnose
         ? 'Состояние груза К-17'
-        : id === 'door' && g.canScanCard
-        ? g.circuit === 'off' ? 'Открой дверь пропуском №09' : 'Лазеры погаснут до закрытия двери'
-        : id === 'door' && g.open
-        ? 'Открыто. Тап по полу — идти'
         : id === 'case' && g.caseBehindDoor
         ? g.doorLocked
           ? 'Дверь 09 заблокирована. Путь через перила'
-          : g.hasCard ? 'Хранилище закрыто' : describe.door
+          : g.hasCard ? 'Коснись табло №09' : describe.door
         : id === 'lift' && g.cargo
         ? 'Кейс у тебя'
         : id === 'light' && !g.power
         ? g.sensorsArmed
           ? 'Датчики К-17 на резервном питании'
-          : 'Свет выключен'
+          : ''
         : id === 'rail' && g.caseAcrossRail
         ? 'К-17 лежит за перилами'
         : id === 'rail' && g.cargo
@@ -733,6 +739,9 @@ function context(hint?: Hint) {
         : id === 'tunnel' && g.cargo
         ? '4,3 с · слышно скрежет'
         : describe[id],
+      'action',
+      id === 'light' && !g.power || id === 'lift' && g.cargo || id === 'rail' && (g.caseAcrossRail || g.cargo) ||
+        id === 'tunnel' && g.cargo ? 'feedback' : 'advice',
     );
     if (id === 'case' && g.caseBehindDoor) {
       if (g.loadout.includes('magnet') && g.magnetic(id) && g.ready.magnet <= g.time)
@@ -741,15 +750,6 @@ function context(hint?: Hint) {
           'Притянуть',
           () => {
             g.use('case', true);
-          },
-          'primary',
-        );
-      else if (g.canScanCard)
-        button(
-          'context',
-          'Приложить карту',
-          () => {
-            fixtures.door.activate(g);
           },
           'primary',
         );
@@ -763,19 +763,15 @@ function context(hint?: Hint) {
         'primary',
       );
     else if (id === 'cart') {
-      for (const d of [-1, 1] as const) {
-        const b = button('context', d < 0 ? '↖' : '↘', () => fixtures.cart.activate(g, false, d), 'primary');
-        b.disabled = !g.canRoll(d);
-        b.setAttribute('aria-label', d < 0 ? 'Сдвинуть влево' : 'Сдвинуть вправо');
-      }
+      if (g.canRoll(1))
+        button('context', 'Толкнуть ↘', () => fixtures.cart.activate(g, false, 1), 'primary');
     } else button('context', g.action(id), () => act(id), 'primary');
     if (g.focus) cancel();
   } else if (guide && g.parcel.kind === 'home') {
-    text(
-      g.trail.length === 1 ? 'Коснись пола, чтобы идти' : g.quiet ? 'Низкая стойка' : 'Обычный шаг',
-      g.trail.length === 1
-        ? 'Выбери любую свободную точку на полу.'
-        : g.used.size
+    if (g.trail.length === 1) text('', '');
+    else text(
+      g.quiet ? 'Низкая стойка' : 'Обычный шаг',
+      g.used.size
         ? 'Оранжевый сектор показывает, куда смотрит охранник.'
         : 'Коснись предмета, и Рэн сам подойдёт и воспользуется им.',
     );
@@ -793,51 +789,23 @@ function sync(hint?: Hint) {
   const put = (id: string, value: string) => {
     if ($(id).textContent !== value) $(id).textContent = value;
   };
-  const countdown = g.diagnosticSeconds;
-  const timer = $('timer');
+  // Keep the full text in the same grid cell to preserve wrapping and touch positions.
+  const paired = (id: string, child: string, full: string, current: string) => {
+    const el = $(id);
+    put(child, current || full);
+    el.classList.toggle('concealed', !current);
+    if (current && current !== full) {
+      if (el.dataset.original !== full) el.dataset.original = full;
+    } else if (el.hasAttribute('data-original')) delete el.dataset.original;
+  };
   visible('pass09', g.hasCard);
   visible('pass10', g.hasTen);
-  put('timer', fmt(countdown || seconds(g.time)));
-  timer.classList.toggle('diagnostic', !!countdown);
-  timer.classList.toggle('ending', countdown > 0 && countdown <= 3);
-  if (countdown) timer.style.setProperty('--left', String(g.diagnosticLeft / diagnosticDuration));
+  put('timer', fmt(seconds(g.time)));
   visible('controls', !g.inRelay);
   visible('duct-controls', g.inRelay);
   if (g.started && $('quiet').disabled !== g.departing) $('quiet').disabled = g.departing;
-  put(
-    'objective',
-    g.alarm
-      ? 'Лифт заблокирован'
-      : g.changingFloor
-      ? !g.transit?.up ? 'Спуск в вентиляцию' : g.transit.id === 'duct' ? 'Подъём в приёмку' : 'Подъём на склад'
-      : g.inReceiving
-      ? !g.hasCard ? 'Найди запасной пропуск №09' : 'Вернись на склад'
-      : g.inRelay
-      ? g.circuit === 'off'
-        ? 'Питание лазеров К-17 отключено'
-        : 'Найди кабель лазеров К-17'
-      : practice === 'descent' && g.near('service')
-      ? 'Проверка спуска в B1'
-      : g.departing
-      ? 'Покидаем склад'
-      : countdown && g.parcel.kind !== 'home'
-      ? 'К-17 · До проверки груза'
-      : countdown
-      ? 'К-17 · До включения лазеров'
-      : g.cargo
-      ? 'Доставь кейс в лифт'
-      : g.parcel.kind === 'guard'
-      ? 'К-17 у охранника'
-      : g.parcel.kind === 'flight'
-      ? 'Бросок через перила'
-      : g.parcel.kind === 'floor'
-      ? 'Забери К-17 с пола'
-      : g.doorLocked && g.caseBehindDoor
-      ? 'Забери кейс через перила'
-      : g.canScanCard
-      ? 'Приложи карту к двери 09'
-      : 'Забери кейс К-17 и вернись в лифт',
-  );
+  const fullGoal = objective(g, 'full', practice === 'descent');
+  paired('objective', 'goal', fullGoal, hintMode === 'full' ? fullGoal : objective(g, hintMode, practice === 'descent'));
   const health = 'heart' + (g.armor ? ' armor' : '') + (g.chanceReady ? ' chance' : '');
   if ($('health').dataset.gear !== health) {
     $('health').dataset.gear = health;
@@ -861,46 +829,20 @@ function sync(hint?: Hint) {
     const label = g.preparingTheft ? 'Отменить кражу' : stealTen ? 'Украсть карту 10' : 'Украсть карту';
     if (stealButton.getAttribute('aria-label') !== label) stealButton.setAttribute('aria-label', label);
   }
-  put(
-    'toast',
-    !ready
-      ? 'Прибытие на склад…'
-      : g.time < g.reportUntil ? g.report
-      : g.incoming ? 'Погоня · Охранник идёт через №10'
-      : g.time < g.until &&
-        !(g.focus === 'case' && g.caseBehindDoor && g.entryHintUntil > g.time && !g.danger)
-      ? g.msg
-      : previous && !g.started
-      ? 'Прошлый путь отмечен сиреневым'
-      : '',
-  );
+  const fullMessage = message(g, 'full', ready, !!previous);
+  const currentMessage = hintMode === 'full' ? fullMessage : message(g, hintMode, ready, !!previous);
+  paired('toast', 'toast-text', fullMessage, currentMessage);
   visible('drop', g.canDrop && !paused && !aim);
   visible('toast', !steal && (!g.danger || g.mode === 'aim' || g.time < g.reportUntil || !!g.incoming));
   const cloaked = g.cloakLeft > 0 && !g.locked;
   const spotted = g.watch?.visible && !g.danger && !cloaked;
   const chase = g.localChase;
-  visible('warning', !!chase || g.danger || cloaked || !!spotted);
-  if (chase) {
-    const lost = chase.lost > 0;
-    const intercept = lost && chase.tunnelExit;
-    const tunnelHint = g.transit?.id !== 'tunnel' ? 'Уйди от выхода' :
-      g.waitingInside || g.transit.hold ? 'Пережди или вернись' : 'У выхода охрана · Затаись';
-    const distance = g.chaseDistance;
-    $('warning').classList.toggle('locked', !lost);
-    $('warning').classList.remove('cloaked');
-    const risk = lost ? 0 : Math.min(1, .69 / Math.max(distance, .01));
-    $('warning').style.setProperty('--left', String(risk));
-    put('phase', intercept ? 'Перехват у лаза' : chase.backup ? 'Подмога' : lost ? 'Контакт потерян' : chase.grip ? 'Вырвись!' : chase.reaction ? 'Рэн замечен' : 'Погоня');
-    put('remaining', chase === g.pursuit ? 'Патруль' : 'Дежурный');
-    put('pace', paused ? 'Пауза' : intercept ? tunnelHint : lost ? 'Оставайся вне сектора' : chase.grip ? 'Коснись пола, чтобы отбежать' : g.quiet ? 'Выключи «Тихо» и беги' : 'Скройся за укрытием');
-  } else if (spotted) {
-    $('warning').classList.toggle('locked', g.watch!.suspicion === 1);
-    $('warning').classList.remove('cloaked');
-    $('warning').style.setProperty('--left', String(1 - g.watch!.suspicion));
-    put('phase', 'Дежурный');
-    put('remaining', Math.round(100 * g.watch!.suspicion) + '%');
-    put('pace', 'Уйди за укрытие');
-  } else if (g.danger || cloaked) {
+  // The guard carries the warning. Keep the HUD for threats on another
+  // floor, the implant timer and scenarios with a timed shot.
+  const warning = cloaked || g.mode === 'aim' || (g.danger && (g.inRelay || g.changingFloor));
+  visible('warning', warning);
+  $('context').classList.toggle('urgent', !!chase || g.danger || !!spotted);
+  if (warning) {
     const locked = g.mode === 'aim';
     const instruction = g.searchingBelow
       ? 'Уйди из луча'
@@ -926,7 +868,7 @@ function sync(hint?: Hint) {
       !g.danger &&
       !chase && !spotted &&
       !cloaked &&
-      (g.cartRattle > 0 || g.optic || g.cardCheck > 0 || g.detected > 0 || g.mode !== 'patrol'),
+      (g.optic || g.alarm || g.mode === 'watchLift'),
   );
   if (!g.started) return;
   if ($('pause').getAttribute('aria-pressed') !== String(paused)) {
@@ -941,15 +883,11 @@ function sync(hint?: Hint) {
       ? g.reason
       : g.alarm
       ? 'До оцепления · ' + Math.ceil(seconds(g.lockdownLeft)) + ' с'
-      : g.cartRattle > 0
-      ? 'Грохот платформы · ' + Math.ceil(seconds(g.cartRattle)) + ' с'
-      : g.cardCheck > 0
-      ? 'Охранник проверяет карту'
       : g.mode === 'watchLift'
       ? g.status + ' · ' + Math.ceil(seconds(g.wait)) + ' с'
       : g.detected > 0 && !g.danger && g.mode !== 'report' && g.mode !== 'checkExit' && g.mode !== 'intercept'
       ? 'Вне сектора'
-      : g.status +
+      : g.guardStatus(shows(hintMode, 'advice')) +
         ((g.optic || ['intercept', 'inspect', 'report', 'recover', 'checkDoor', 'seal'].includes(g.mode)) &&
         g.wait
           ? ' · ' + seconds(g.wait).toFixed(1).replace('.', ',') + ' с'
@@ -983,6 +921,21 @@ function tap(p: Point) {
     sync();
     return;
   }
+  // The fixed reader takes precedence even when a guard stands at the post.
+  if (!aim && g.started && hitsVaultReader(g, p)) {
+    fixtures.door.activate(g, paused);
+    sync();
+    return;
+  }
+  if (!aim && hitsReceiving(g, p)) {
+    if (g.started) g.approachReceiving(paused);
+    else {
+      $('detail').className = '';
+      $('detail').textContent = 'Дверь 10 · Нужен пропуск дежурного в голубом';
+    }
+    sync();
+    return;
+  }
   if (!paused && !aim && g.watch?.canSteal(g) &&
       dist(p, screen(g.watch.pos, 1.15)) < Math.max(15, 86 * camera.s)) {
     g.watch.steal(g);
@@ -995,12 +948,6 @@ function tap(p: Point) {
     sync();
     return;
   }
-  if (!aim && hitsReceiving(g, p)) {
-    if (g.started) g.approachReceiving(paused);
-    else $('detail').textContent = 'Дверь 10 · Нужен пропуск дежурного в голубом';
-    sync();
-    return;
-  }
   if (g.inReceiving && !g.receivingControls) {
     g.go(floor(p), paused);
     sync();
@@ -1009,6 +956,7 @@ function tap(p: Point) {
   if (!g.started) {
     const focus = hit(g, p);
     g.focus = focus;
+    $('detail').className = focus ? '' : 'advice';
     if (focus)
       $('detail').textContent =
         names[focus] + ' · ' + (focus === 'case' ? 'Забери кейс и вернись с ним в лифт' : describe[focus]);
@@ -1021,7 +969,7 @@ function tap(p: Point) {
     if (g.blink(floor(p))) aim = '';
   } else if (aim === 'magnet') {
     if (id && g.use(id, true)) aim = '';
-    else if (!id) g.note('Наведи магнит на металл');
+    else if (!id) g.note('Наведи магнит на металл', 'advice');
   } else if (g.inReceiving) {
     if (id) fixtures[id].activate(g, paused);
     else g.go(floor(p), paused);
@@ -1175,7 +1123,7 @@ function frame(now: number) {
   );
   sync(hint);
   const pressed = touches.size === 1 && !moved && !aim ? hit(g, origin) : undefined;
-  draw(g, now, pressed === 'rail' || pressed === 'tunnel' ? pressed : g.focus, aim, previous, throwAt, hint);
+  draw(g, now, pressed === 'rail' || pressed === 'tunnel' ? pressed : g.focus, aim, previous, throwAt, shows(hintMode, 'advice') ? hint : undefined, shows(hintMode, 'advice'), shows(hintMode, 'feedback'));
   dirty = false;
   requestAnimationFrame(frame);
 }
@@ -1205,5 +1153,5 @@ preload()
   })
   .catch((err) => {
     console.error(err);
-    $('toast').textContent = 'Не удалось загрузить сцену. Обнови страницу.';
+    $('toast-text').textContent = 'Не удалось загрузить сцену. Обнови страницу.';
   });

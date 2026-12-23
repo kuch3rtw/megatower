@@ -1,3 +1,4 @@
+import { diagnosticLabel, guardSignal, readerState, type ResponseTarget } from './signals';
 import { drawVentilation, ventBounds } from './ventilation';
 import { bay as receivingLayout } from './rooms';
 import { roomFrames, shaftFrame } from './framing';
@@ -7,26 +8,26 @@ import { extractor as fanAsset } from './warehouseKit.json';
 import { bridge, passingTrain } from './transit';
 import { paintSkyline } from '../../shared/lib/skyline';
 import { RoomCamera } from './camera';
-import { hitsCase, readerPost, vaultFloor, vaultProp } from './vaultTap';
-import { makeWorkshop } from './workshop';
+import { bayReader, hitsCase, hitsReader, readerPost, readerRadius, readerSlope, vaultFloor, vaultProp, vaultReader } from './vaultTap';
+import { edgePhase, edgePulse, makeWorkshop } from './workshop';
 import { floorExample, type Hint } from './guide';
 import { visibilityDistance } from './cone';
 import { PatrolPreview } from './preview';
 import { makeFigures } from './figures';
 import { badgeOffset } from './motion';
-import { depthQueue, doorOpacity, makeCutaway, opening, openPassage, propOpacity, revealRen, roomReveal } from './occlusion';
+import { depthQueue, doorOpacity, makeCutaway, opening, openPassage, propOpacity, revealRen, riderOnLift, roomReveal } from './occlusion';
 import {
   project,
   roomWidth,
   roomHeight,
   centerU,
-  hitsRack,
-  hitsCart,
+  hitsRack, hitsGrille,
+  hitsCart, cartGrip, hitsCartGrip,
   hitsComputer,
 } from './projection';
 import {
   clear,
-  diagnosticDuration,
+  diagnosticDuration, gripTime, receivingDoor,
   firstCell,
   sensorRadius,
   lastCell,
@@ -132,6 +133,50 @@ function equipmentMask(depth: Uint8ClampedArray, mount: typeof cardMount, radius
 let cutaway: ReturnType<typeof makeCutaway>;
 type Prop = 'gate' | 'case' | 'cart';
 const props = new Map<Prop, ReturnType<typeof prepareProp>>();
+// A low travelling backstop on the rails. Remove this attachment when
+// reverse travel returns. It has no collision or interaction of its own.
+function cartBackstop(c: CanvasRenderingContext2D) {
+  const steel = standby ? '#26354b' : '#435060';
+  const yellow = standby ? '#956135' : '#ffb338';
+  const edge = standby ? '#b88450' : '#ffe09c';
+  const black = '#101b29';
+  const origin = world(pt(0, 0));
+  const p = (x: number, y: number, z: number) => {
+    const { u, v } = world(pt(x - .98, y), z);
+    return pt(u - origin.u, v - origin.v);
+  };
+  const face = (color: string, ...points: Point[]) => {
+    c.beginPath();
+    for (const q of points) c.lineTo(q.x, q.y);
+    c.closePath();
+    c.fillStyle = color;
+    c.fill();
+  };
+  c.save();
+  face('#07101f77', p(-.2,-.55,0), p(.42,-.55,0), p(.42,.57,0), p(-.2,.57,0));
+  // Two shoes grip the steel rails, with a bumper against each wheel.
+  for (const y of [-.32, .32]) {
+    const a = y - .1, b = y + .1;
+    face(black, p(-.18,a,.04), p(.42,a,.04), p(.42,b,.04), p(-.18,b,.04));
+    face(steel, p(-.18,a,.05), p(.39,a,.05), p(.39,b,.05), p(-.18,b,.05));
+    face(black, p(.08,a,.2), p(.4,a,.12), p(.4,b,.12), p(.08,b,.2));
+    line(p(-.16,y,.06), p(-.12,y,.06), '#a3aeb4', 4, c);
+  }
+  const l = -.52, r = .52;
+  face(steel, p(.1,l,.24), p(.1,r,.24), p(.1,r,.045), p(.1,l,.045));
+  face('#965023', p(-.1,r,.24), p(.1,r,.24), p(.1,r,.045), p(-.1,r,.045));
+  face(yellow, p(-.1,l,.24), p(.1,l,.24), p(.1,r,.24), p(-.1,r,.24));
+  for (let i = 0; i < 4; i++) {
+    const y = -.49 + .24 * i;
+    face(black, p(-.1,y,.24), p(.1,y+.1,.24), p(.1,y+.21,.24), p(-.1,y+.11,.24));
+  }
+  line(p(-.1,l,.24), p(-.1,r,.24), edge, 2, c);
+  line(p(.1,l,.18), p(.1,r,.18), black, 6, c);
+  line(p(-.065,r,.15), p(.065,r,.15), black, 10, c);
+  line(p(-.045,r,.15), p(.045,r,.15), standby ? '#cc5032' : '#ff6242', 5, c);
+  c.restore();
+}
+
 function prepareProp(id: Prop) {
   const { width: w, height: h } = art[id];
   const canvas = document.createElement('canvas');
@@ -176,6 +221,7 @@ function prepareProp(id: Prop) {
       if (id === 'cart') {
         ctx.save();
         ctx.translate(w / 2, pivot);
+        cartBackstop(ctx);
         ctx.scale(1, 0.5);
         const shade = ctx.createRadialGradient(0, 0, 0, 0, 0, 124);
         shade.addColorStop(0, '#04080bcc');
@@ -367,12 +413,13 @@ function stripDistance(p: Point, a: Point, b: Point) {
   const t = Math.min(1, Math.max(0, ((p.x - a.x) * x + (p.y - a.y) * y) / (x * x + y * y || 1)));
   return Math.hypot(p.x - a.x - x * t, p.y - a.y - y * t);
 }
+let visibleGrip: ReturnType<typeof cartGrip>;
 const tags = new Map<Item, { x: number; y: number; half: number }>();
 function markerHeight(g: Game, id: Item) {
   if (id === 'lift') return height.lift + g.platformHeight;
   return id === 'case' && g.parcel.kind === 'floor' ? 0.39 : height[id];
 }
-const reader = () => screen(readerPost, 1.55);
+const reader = () => vaultReader(screen, camera.s);
 // Same scale and local axes as the character shader. Leave a generous
 // touch radius for the guard's sway and for the smaller sprite fallback.
 function badgePoint(p: Point, heading: number, check = 0) {
@@ -406,18 +453,100 @@ function doorSill(g: Game) {
 }
 export function hitsReceiving(g: Game, p: Point) {
   if (!g.receiving || g.inRelay || g.changingFloor) return false;
-  const center = screen(doorSill(g), 1.2);
-  const u = (p.x - center.x) / camera.s;
-  const v = (p.y - center.y) / camera.s - u / 2;
-  return Math.abs(u) <= 56 && Math.abs(v) <= 142;
+  // The breaker projects in front of the upper right corner of door 10.
+  if (g.warehouseControls && hitsHologram('light', p)) return false;
+  return hitsReader(p, receivingReader(g), camera.s);
 }
-// Keep the lens round and legible even when the metal post is only a few pixels wide.
-function accessLight(p: Point, color: string) {
-  const r = Math.max(3, 13 * camera.s);
-  dot(p, r * 1.8, '#06121c');
-  glow(p, r * 2.8, color + '64');
-  dot(p, r, color);
-  dot(pt(p.x - .22 * r, p.y - .28 * r), r * .34, '#ffffffb0');
+export function hitsVaultReader(g: Game, p: Point) {
+  return g.warehouseControls && hitsReader(p, reader(), camera.s);
+}
+function receivingReader(g: Game) {
+  return bayReader(screen(doorSill(g), 1.2), camera.s);
+}
+
+// The coloured strip identifies the card, the symbol describes access.
+// An open leaf at 10 never grants clearance by itself.
+function accessLight(g: Game, id: '09' | '10', p: Point) {
+  const state = readerState(g, id);
+  const key = id === '09' ? amber : '#65e2ff';
+  const color = state === 'blocked' ? red : state === 'locked' ? key :
+    state === 'watched' || state === 'scanning' ? amber : mint;
+  const r = readerRadius(camera.s);
+  c.save();
+  c.transform(1, readerSlope, 0, 1, p.x, p.y);
+  c.scale(r / 8, r / 8);
+  c.fillStyle = '#06141f';
+  c.strokeStyle = key + '99';
+  c.lineWidth = 1;
+  c.beginPath();
+  c.roundRect(-8, -9, 16, 18, 4);
+  c.fill();
+  c.stroke();
+  c.lineCap = c.lineJoin = 'round';
+
+  // Follow the face's own rounded corners. Keep the pass colour visible
+  // through the gaps between the two animated halves of the rim.
+  const pulse = edgePhase(motion.displayTime + (id === '09' ? 1.125 : 2.25),
+    id === '09' ? motion.cue('door') : 0);
+  const gap = 3.8 - pulse * 2.6;
+  c.beginPath();
+  for (const side of [-1, 1]) {
+    c.moveTo(side * gap, -9);
+    c.arcTo(side * 8, -9, side * 8, -5, 4);
+    c.arcTo(side * 8, 9, side * 4, 9, 4);
+    c.lineTo(side * gap, 9);
+  }
+  c.strokeStyle = color + '42';
+  c.lineWidth = 3 + pulse;
+  c.stroke();
+  c.strokeStyle = color;
+  c.lineWidth = 1.15 + .45 * pulse;
+  c.stroke();
+  c.lineWidth = .55;
+  c.strokeStyle = '#e5fff9';
+  c.save();
+  c.globalAlpha *= .28 + .65 * pulse;
+  c.stroke();
+  c.restore();
+
+  c.lineWidth = 1.7;
+  c.strokeStyle = c.fillStyle = color;
+  c.beginPath();
+  if (state === 'watched') {
+    c.moveTo(-6, 0);
+    c.quadraticCurveTo(0, -8, 6, 0);
+    c.quadraticCurveTo(0, 8, -6, 0);
+    c.stroke();
+    dot(pt(0, 0), 2, color);
+  } else if (state === 'blocked') {
+    c.arc(0, 0, 5.3, 0, 2 * Math.PI);
+    c.moveTo(-3, 0);
+    c.lineTo(3, 0);
+    c.stroke();
+  } else if (state === 'locked') {
+    c.arc(0, -1.5, 3, Math.PI, 2 * Math.PI);
+    c.stroke();
+    c.fillRect(-4.5, -1.5, 9, 6.5);
+    dot(pt(0, 1.5), 1.2, '#06141f');
+  } else if (state === 'open') {
+    c.moveTo(-2, -4);
+    c.lineTo(-6, 0);
+    c.lineTo(-2, 4);
+    c.moveTo(2, -4);
+    c.lineTo(6, 0);
+    c.lineTo(2, 4);
+    c.stroke();
+  } else if (state === 'scanning') {
+    c.strokeRect(-5, -4, 10, 8);
+    const y = 4 * Math.sin(g.time * 10);
+    line(pt(-6, y), pt(6, y), mint, 2);
+  } else {
+    c.moveTo(-4.5, 0);
+    c.lineTo(-1.5, 3);
+    c.lineTo(4.5, -3);
+    c.stroke();
+  }
+  c.restore();
 }
 
 // The back wall is baked into the warehouse. Clip the replacement passage
@@ -472,7 +601,10 @@ function drawReceivingDoor(g: Game) {
   const sill = doorSill(g);
   const a = screen(sill, 1.2);
   const opacity = g.doorProgress < 1 ? 1 : doorOpacity(g.doorwayPosition, sill, g.quiet);
-  if (!g.watch) return;
+  if (!g.watch) {
+    accessLight(g, '10', receivingReader(g));
+    return;
+  }
   const { receivingFrame: frame, receivingLeaf: leaf } = art;
   const s = camera.s;
   const slide = 110 * ease(g.watch.aperture(g.time));
@@ -483,9 +615,7 @@ function drawReceivingDoor(g: Game) {
   });
   c.drawImage(frame, a.x - frame.width * s / 2, a.y - frame.height * s / 2, frame.width * s, frame.height * s);
   c.restore();
-  const authorized = g.inReceiving || g.canEnterReceiving;
-  const color = g.watch.scanning ? amber : authorized ? mint : red;
-  accessLight(pt(a.x + 35 * s, a.y + 52 * s), color);
+  accessLight(g, '10', receivingReader(g));
 }
 
 // Both curb passes use the same local floor pivot. During the return pan
@@ -513,20 +643,15 @@ export function hit(g: Game, p: Point, magnet = false, drag = false) {
   if (!g.warehouseControls) return;
   const cell = floor(p);
   const walking = !magnet && vaultFloor(g, cell);
-  const gate = gatePose(g);
-  // The closed panel and the dispatch desk project over vault cells.
-  // Keep the centres walkable even when the camera is zoomed out.
-  const floorDistance = walking ? dist(p, screen(cell)) / camera.s : Infinity;
-  if (gate.settled && (g.open || floorDistance >= 18) && props.get('gate')?.contains(p, screen(gate.pos)))
-    return 'door';
+  const vaultTarget = vaultProp(g, p, screen, camera.s);
+  if (vaultTarget === 'door') return 'door';
   if (hitsCase(g, p, screen, camera.s)) return 'case';
-  if (g.watch && g.canScanCard && dist(p, reader()) < Math.max(6, 24 * camera.s)) return 'door';
-  if (!walking && g.canScanCard && dist(p, reader()) < Math.max(9, 42 * camera.s)) return 'door';
+  const floorDistance = walking ? dist(p, screen(cell)) / camera.s : Infinity;
   let winner: Item | undefined,
     best = Infinity;
   for (const id of items) {
-    if (id === 'door' && !magnet) continue;
-    if ((!g.canPickUp && id === 'case') || (magnet && !['case', 'door', 'cart'].includes(id))) continue;
+    if (id === 'door') continue;
+    if ((!g.canPickUp && id === 'case') || (magnet && !['case', 'cart'].includes(id))) continue;
     if ((id === 'service' && !g.canService) || (id === 'barrel' && !g.canShiftBarrel)) continue;
     const tag = tags.get(id);
     if (id === 'computer' && floorDistance < 13) continue;
@@ -535,9 +660,11 @@ export function hit(g: Game, p: Point, magnet = false, drag = false) {
       if (hitsComputer(p, screen(fixed.computer), camera.s)) return id;
       continue;
     }
-    if (walking || id === 'door') continue;
+    if (walking) continue;
+    if (id === 'service' && hitsGrille(p, screen(fixed.service), camera.s)) return id;
     if (id === 'cart') {
       const base = screen(g.cart);
+      if (visibleGrip && hitsCartGrip(p, visibleGrip)) return id;
       if (hitsCart(p, base, camera.s, magnet || drag)) {
         // The chassis occupies its own blocked cell even when the lift
         // stack overlaps it. Do not extend that exception to the load.
@@ -587,13 +714,14 @@ export function hit(g: Game, p: Point, magnet = false, drag = false) {
     const inner = Math.hypot(center.x - p.x, (center.y - p.y) * 0.72);
     const radius = id === 'lift' ? 17 : Math.max(14, 75 * camera.s);
     const score = Math.min(d, inner + 3);
+    if ((id === 'radio' || id === 'locker' || id === 'light') && hitsHologram(id, p)) return id;
     if (id === 'locker' && dist(p, screen(pt(0.59, 3.79), 1.16)) < Math.max(11, 26 * camera.s)) return id;
     if (score < radius && score < best) {
       winner = id;
       best = score;
     }
   }
-  return walking ? vaultProp(g, p, screen, camera.s) : winner;
+  return walking ? vaultTarget : winner;
 }
 function line(a: Point, b: Point, color: string, w = 1.5, ctx = c) {
   ctx.beginPath();
@@ -677,10 +805,127 @@ function shield(p: Point) {
   c.stroke();
   c.restore();
 }
-function cartHints(g: Game, cart: Point) {
+function propDisplay(time: number, item: 'cart' | 'barrel', enabled: boolean) {
+  const drum = item === 'barrel';
+  const half = drum ? 31 : 37;
+  const bend = (x: number) => drum ? -x * x / 175 : 0;
+  const band = (w: number, y: number, h: number, color: string) => {
+    c.fillStyle = color;
+    if (!drum) return c.fillRect(-w, y, 2 * w, h);
+    const edge = bend(w);
+    c.beginPath();
+    c.moveTo(-w, y + edge);
+    c.quadraticCurveTo(0, y - edge, w, y + edge);
+    c.lineTo(w, y + h + edge);
+    c.quadraticCurveTo(0, y + h - edge, -w, y + h + edge);
+    c.fill();
+  };
+  band(half + 2, -13, 27, standby ? '#26333c' : '#69737a');
+  band(half + 2, -14, 26, '#101820');
+  band(half, -11, 21, '#063039');
+  band(half, -11, 4, '#27525a');
+  if (!enabled) return;
+
+  const phase = (time * .85) % 1;
+  const pitch = 5.5;
+  const alpha = c.globalAlpha;
+  const pixel = (x: number, y: number, strength: number) => {
+    c.globalAlpha = alpha * strength;
+    c.fillStyle = '#b7ffea';
+    c.fillRect(x - 3, y - 3 + bend(x), 6, 6);
+  };
+  if (drum) {
+    c.save();
+    c.translate(0, bend(half));
+    activeEdges(item, half, 10);
+    c.restore();
+    const wave = (time / 1.8) % 1;
+    dot(pt(0, 0), 4.5, '#d0fff5');
+    c.beginPath();
+    c.arc(0, 0, 7 + 11 * wave, 0, Math.PI * 2);
+    c.lineWidth = 3;
+    c.strokeStyle = '#92ffe3';
+    c.globalAlpha *= 1 - wave;
+    c.stroke();
+    c.globalAlpha = alpha;
+    glow(pt(0, 0), 40, '#45ffd54d');
+    return;
+  }
+  activeEdges(item, half, 10);
+  const tip = 23;
+  for (let i = 0; i < 8; i++) {
+    const t = (i + 1) / 8;
+    pixel(tip - pitch * (8 - i), 0, .48 + .52 * Math.max(0, 1 - Math.abs(t - phase) * 2.5));
+  }
+  pixel(tip, 0, 1);
+  pixel(tip - pitch, -pitch, 1);
+  pixel(tip - pitch, pitch, 1);
+  glow(pt(0, 0), 46, '#45ffd539');
+}
+
+// Flecks of paint and broken rim scratches stay on the floor when the drum moves.
+function barrelScuffs() {
+  const { x, y } = fixed.service;
+  const floor = (dx: number, dy: number) => screen(pt(x + dx, y + dy), .012);
+  const s = camera.s;
+  for (const [from, to, offset] of [
+    [-.98, -.66, .34], [-.62, -.48, .33], [-.84, -.48, .39],
+    [-.87, -.69, -.24], [-.64, -.48, -.23],
+  ]) {
+    line(floor(from, offset), floor(to, offset), '#241c1bc2', 4 * s);
+    line(floor(from, offset + .023), floor(to, offset + .023), standby ? '#68819596' : '#ffe4beae', 2.5 * s);
+  }
+  for (const [dx, dy] of [[-.83, .37], [-.54, .42], [-.61, -.25]])
+    line(floor(dx, dy), floor(dx + .065, dy), standby ? '#693429' : '#b14b31', 4 * s);
+}
+
+// The front steel uprights occlude the roller deck and both light spills.
+function clipTunnel() {
+  const lip = (x: number, z: number) => screen(pt(fixed.tunnel.x + x, fixed.tunnel.y + .5), z);
+  c.beginPath();
+  for (const p of [lip(-.39, 1.14), lip(.32, 1.14), lip(.32, -.02), lip(-.39, -.02)])
+    c.lineTo(p.x, p.y);
+  c.closePath();
+  c.clip();
+}
+
+function tunnelLights(time: number) {
+  const lip = (x: number, z: number) => screen(pt(fixed.tunnel.x + x, fixed.tunnel.y + .5), z);
+  const s = camera.s;
+  c.save();
+  clipTunnel();
+  const lintel = lip(-.035, .96);
+  c.save();
+  c.transform(s, .5 * s, 0, s, lintel.x, lintel.y);
+  activeEdges('tunnel', 23, 8);
+  c.restore();
+  // Recessed lamps spill onto the rollers. Leave the existing red ribbon
+  // and the steel outline of the opening intact.
+  for (const side of [-1, 1]) {
+    const a = lip(side * .29 - .035, .81), b = lip(side * .29 - .035, .42);
+    line(a, b, '#081a22', 13 * s);
+    line(a, b, '#8ee7d6', Math.max(1, 6 * s));
+    line(a, lip(side * .14 - .035, .81), '#8ee7d6', Math.max(1, 6 * s));
+    glow(b, 44 * s, '#50e9d56a');
+  }
+  glow(lip(0, .28), 76 * s, '#50e9d554');
+  for (const y of [.35, .46, .57]) {
+    const roller = (x: number) => screen(pt(fixed.tunnel.x + x, fixed.tunnel.y + y), .09);
+    c.globalAlpha = .53 + .40 * Math.cos(time * 4 - y * 13);
+    line(roller(-.28), roller(.12), '#9cf4ea', 7 * s);
+  }
+  c.restore();
+}
+
+function cartHints(g: Game, cart: Point, feedback: boolean) {
   if (g.cartRattle) {
     const t = 1 - (g.rattlePhase % 1);
     const handle = screen(cart, 1.66);
+    if (feedback && !g.localChase && camera.contains(handle)) {
+      c.save();
+      label(pt(handle.x - 26, handle.y - 30), 'Грохот · ' + Math.ceil(seconds(g.cartRattle)) + ' с', amber, handle);
+      c.restore();
+    }
     glow(handle, (70 + 45 * t) * camera.s, '#ffb23891');
     for (let i = 0; i < 2; i++) {
       const radius = (0.5 * i + t) % 1;
@@ -902,7 +1147,7 @@ function passageHint(g: Game, id: 'rail' | 'tunnel', selected: boolean) {
     );
 }
 
-const { motion, extractor, breakerGrip, mechanisms, airAndPower, lockerPoint, latch, cartTracks, handleCase, dispatch } =
+const { motion, extractor, breakerGrip, breakerDisplay, hitsHologram, activeEdges, mechanisms, airAndPower, lockerPoint, latch, cartTracks, handleCase, dispatch } =
   makeWorkshop(() => c, camera, screen, line, dot, glow, ring, ease);
 // A small off-screen layer keeps the contacts behind the same shelving
 // and rails as the feet, without re-masking the entire level every frame.
@@ -950,44 +1195,6 @@ function pass(p: Point, tilt: number, ten = false) {
   c.fillRect(-4, 5, 8, 2);
   c.restore();
 }
-function cardReader(g: Game) {
-  const p = reader(),
-    s = camera.s;
-  const color = g.doorLocked || g.alarm ? red : g.open ? mint : amber;
-  if (g.watch) {
-    const w = Math.max(11, 48 * s);
-    c.save();
-    c.translate(p.x, p.y);
-    c.transform(1, .5, 0, 1, 0, 0);
-    c.fillStyle = '#658190';
-    c.fillRect(-w * .54, -w * .85, w * 1.08, w * 1.7);
-    c.fillStyle = '#081521';
-    c.fillRect(-w * .48, -w * .76, w * .96, w * 1.52);
-    c.fillStyle = amber;
-    c.fillRect(-w * .33, w * .52, w * .66, w * .12);
-    c.restore();
-    if (g.canScanCard) glow(p, w * (1.3 + 0.25 * Math.sin(g.time * 6)), amber + '80');
-    accessLight(p, color);
-    return;
-  }
-  const w = Math.max(9, 48 * s);
-  c.save();
-  c.translate(p.x, p.y);
-  c.transform(1, 0.5, 0, 1, 0, 0);
-  c.fillStyle = '#071521';
-  c.fillRect(-w / 2, -w * 0.73, w, 1.46 * w);
-  c.fillStyle = '#354454';
-  c.fillRect(-w * 0.4, -w * 0.61, w * 0.8, w * 1.2);
-  c.fillStyle = color;
-  c.fillRect(-w * 0.32, -w * 0.5, w * 0.64, w * 0.16);
-  c.fillRect(-w * 0.27, -w * 0.1, w * 0.54, w * 0.41);
-  c.fillStyle = '#112237';
-  c.fillRect(-w * 0.27, 0, w * 0.54, w * 0.12);
-  c.restore();
-  if (g.cardCheck || g.canScanCard || g.effect?.kind === 'scan') {
-    glow(p, w * (1.8 + 0.4 * Math.sin(g.time * 6)), color + '88');
-  }
-}
 function queueActors(queue: ReturnType<typeof depthQueue>, g: Game, bay: boolean, clock: number, reveal: number) {
   for (const npc of g.guards) {
     if (npc.inside === bay) queue.add(npc.pos, () => actor(g, npc, clock));
@@ -1014,8 +1221,11 @@ function actor(g: Game, npc: Guard | undefined, clock: number, reveal = 0, hallO
   const jump = !guard && g.transit?.id === 'rail' ? Math.sin(g.crossingProgress * Math.PI) : 0;
   const z = guard ? 0 : g.platformHeight + 0.94 * jump + g.ladderHeight;
   const at = screen(p, z);
-  if (!guard && g.arrival < 1) glow(at, 91 * s, '#0b1329dd');
-  else if (!locker && (guard || !g.transit)) {
+  const riding = !npc && riderOnLift(g);
+  if (riding) {
+    glow(at, 78 * s, '#030912d6');
+    ring(at, 53 * s, mint, 1.35);
+  } else if (!locker && (guard || !g.transit)) {
     c.save();
     // Neither room's floor mask spans the entire recess.
     if (!guard && g.doorProgress < 1) {
@@ -1039,37 +1249,16 @@ function actor(g: Game, npc: Guard | undefined, clock: number, reveal = 0, hallO
   const crossing = !guard && g.doorProgress < 1;
   const foot = crossing && g.inReceiving ? pt(p.x + receivingOrigin.x, p.y + receivingOrigin.y) : p;
   if (foot !== p) c.translate(-receivingOffset.x, -receivingOffset.y);
-  actors(c, g, npc, full(foot, z), dir, standby, clock / 1000, reveal, hallOpacity);
+  actors(c, g, npc, full(foot, z), dir, standby, clock / 1000, reveal, riding ? 0 : hallOpacity);
   c.restore();
   if (g.departing || locker || (!guard && (g.transit || (!g.inRelay && z < -0.5)))) return;
   if (npc) {
     const badge = npc.badge(g);
-    if (spriteActors && badge) pass(badgePoint(p, dir, npc.badgeLift(g)), -.08, badge === '10');
-    const b = pt(at.x, at.y - 292 * s);
-    if (npc.suspicion > 0 || npc.pursuit || (!second && g.mode !== 'patrol')) {
-      dot(b, 11, '#181826');
-      c.font = 'bold 15px system-ui';
-      const alert = (!second && g.mode === 'aim') || g.alarm || (npc.pursuit && !npc.pursuit.lost);
-      c.fillStyle = alert ? red : amber;
-      c.textAlign = 'center';
-      if (!second && g.onRadio) {
-        dot(b, 1.8, amber);
-        c.lineWidth = 1.5;
-        c.strokeStyle = amber;
-        for (const side of [0, Math.PI]) {
-          for (const radius of [4.5, 7.5]) {
-            c.beginPath();
-            c.arc(b.x, b.y, radius, side - 0.8, side + 0.8);
-            c.stroke();
-          }
-        }
-      } else c.fillText(alert ? '!' : '?', b.x, b.y + 5);
-      if (npc.suspicion) {
-        c.fillStyle = '#121521';
-        c.fillRect(b.x - 22, b.y - 19, 44, 5);
-        c.fillStyle = red;
-        c.fillRect(b.x - 22, b.y - 19, 44 * npc.suspicion, 5);
-      }
+    if (badge) {
+      const pin = badgePoint(p, dir, npc.badgeLift(g));
+      if (spriteActors) pass(pin, -.08, badge === '10');
+      if (second ? g.watch?.canSteal(g) : g.canPrepareTheft)
+        gripEdges('door', pin, 0, 20, 17, second ? '#65e2ff' : amber);
     }
   } else {
     const a = pt(at.x, at.y - 294 * s);
@@ -1180,12 +1369,12 @@ function paintBackdrop(g: Game, blackOut: number, moving: boolean) {
   }
   c.restore();
   // Bare metal along the old scrape, running to the previous drum seat.
-  // Keep wear on the floor after the drum moves. No outline around the lid.
+  // Keep wear on the floor after the drum moves.
   for (const side of [-1, 1]) {
     for (const [a, b, d] of [
       [1.04, 1.31, 0.32],
-      [1.35, 1.77, 0.32],
-      [1.17, 1.65, 0.38],
+      [1.35, 1.52, 0.32],
+      [1.17, 1.52, 0.38],
     ]) {
       const y = fixed.service.y + side * d;
       line(screen(pt(a, y), 0.02), screen(pt(b, y), 0.02), '#15202ec4', 6 * s, c);
@@ -1206,6 +1395,11 @@ function firstStep(clock: number) {
   ring(a, size, mint, 1.6);
   dot(a, 4, '#07161f');
   dot(a, 2.7, mint);
+  if (camera.contains(a)) {
+    c.save();
+    label(pt(a.x, a.y + 35), 'Коснись пола', mint, a);
+    c.restore();
+  }
 }
 
 // Practical lights follow the meshes in scene.py. The warm lights move
@@ -1222,6 +1416,20 @@ function lamp(a: Point, b: Point, light: NonNullable<ReturnType<Interactive['lig
   line(a, b, tint, Math.max(1.6, width * s));
   line(a, b, core, Math.max(.7, width * s * .4));
   c.restore();
+}
+
+function gripEdges(id: 'door' | 'rail' | 'case' | 'cabinet', point: Point,
+  slope: number, width: number, height: number, tint = mint) {
+  const s = camera.s;
+  c.save();
+  c.transform(s, slope * s, 0, s, point.x, point.y);
+  activeEdges(id, width, height, tint);
+  c.restore();
+}
+
+function caseEdges(p: Point, base: number, size: number) {
+  gripEdges('case', screen(pt(p.x, p.y + .335 * size), base + .27 * size), .5,
+    29 * size, 14 * size);
 }
 
 function fixture(
@@ -1282,8 +1490,9 @@ function fixture(
       }
       break;
     case 'radio':
+      if (g.radioAt || g.time - g.rangAt < 2.1) break;
       c.globalAlpha *= 0.55;
-      strip(at(0.4, 5.68, 1.39), at(0.4, 6.32, 1.39), 5, 65);
+      strip(at(0.4, 5.68, 1.51), at(0.4, 6.32, 1.51), 5, 65);
       break;
     case 'light': {
       c.globalAlpha *= 0.78;
@@ -1299,6 +1508,7 @@ function fixture(
       else strip(at(p.x, p.y-.24, 1.05), at(p.x, p.y+.24, 1.05), 7, 74);
       break;
     case 'tunnel':
+      clipTunnel();
       strip(at(p.x - 0.28, p.y + 0.56, 1.04), at(p.x + 0.28, p.y + 0.56, 1.04), 6, 86);
       c.globalAlpha *= light.alpha;
       glow(at(p.x, p.y + 0.55, 0.25), 76 * s, light.tint + '84');
@@ -1425,9 +1635,36 @@ function liftLayer(g: Game, layer: 'platform' | 'railing') {
   c.drawImage(image, pos.x - w / 2, pos.y - h / 2, w, h);
   c.restore();
 }
-// The right hinge swings away from the barrel. The guard stands behind the lid.
-// The grate retracts into the slab before Ren puts a foot on the first
-// rung. Keep the two front edges of the aperture fixed throughout.
+// The brackets follow the entire lid. Occluders affect only the final pixels.
+const grilleEdges = document.createElement('canvas');
+grilleEdges.width = 200;
+grilleEdges.height = 100;
+function grilleHint(id: 'service' | 'duct', pos: Point, alpha = 1) {
+  const layer = grilleEdges.getContext('2d')!;
+  layer.clearRect(0, 0, 200, 100);
+  layer.save();
+  layer.transform(1, .5, -1, .5, 100, 50);
+  edgePulse(layer, motion.displayTime, 44, 44, mint, motion.cue(id), 'corners');
+  layer.restore();
+  if (id === 'duct') maskBayGrille(layer);
+  else {
+    // The curb is drawn dimmer at night. Its silhouette still fully occludes the lid.
+    const curb = art.receivingHallCurb;
+    const pivot = world(pt(3.5, 3.5)), center = world(pos);
+    layer.save();
+    layer.globalCompositeOperation = 'destination-out';
+    layer.drawImage(curb, 100 + pivot.u - center.u - curb.width / 2, 50 + pivot.v - center.v - curb.height / 2);
+    layer.restore();
+  }
+  const p = screen(pos);
+  const s = camera.s;
+  c.save();
+  c.globalAlpha *= alpha;
+  c.drawImage(grilleEdges, p.x - 100*s, p.y - 50*s, 200*s, 100*s);
+  c.restore();
+}
+
+// Retract the grate before Ren puts a foot on the first rung.
 function hatch(g: Game) {
   const size = camera.s*96;
   const p = screen(fixed.service,.047);
@@ -1523,6 +1760,8 @@ function drawCabinet(g: Game) {
   c.fillStyle = '#a1aeb5';
   c.fillRect(-19,36,38,5);
   c.restore();
+  if (fixtures.cabinet.ready(g) && !g.cabinet.collecting)
+    gripEdges('cabinet', screen(cardMount.p, cardMount.height - .32 * (1 - g.cabinetOpen)), -.5, 23, 11);
   const light = fixtures.cabinet.light(g, cue);
   if (light) {
     // Stay on the handle, or the bottom of the card if the glass is open.
@@ -1599,6 +1838,10 @@ function bayEquipment(g: Game) {
         c.fillRect(-21,9,42,6);
       }
     }
+    if (fixture.ready(g)) {
+      if (id === 'cache') c.translate(0, 23);
+      activeEdges(id, id === 'belt' ? 34 : 24, id === 'belt' ? 20 : 12);
+    }
     c.restore();
     if (light) {
       const y = id === 'cache' ? 23 : id === 'belt' ? 21 : id === 'relay' ? -4 : 0;
@@ -1643,10 +1886,15 @@ function makeFloorGrille(open: boolean) {
   layer.setTransform(.69, .345, -.69, .345, 100, 50);
   grille(layer,open);
   layer.resetTransform();
+  maskBayGrille(layer);
+  return tile;
+}
+function maskBayGrille(layer: CanvasRenderingContext2D) {
   const { u, v } = world(duct.bay);
+  layer.save();
   layer.globalCompositeOperation = 'destination-in';
   layer.drawImage(bayFloorMask, (u - 100) / 2, (v - 50) / 2, 100, 50, 0, 0, 200, 100);
-  return tile;
+  layer.restore();
 }
 let floorGrille: HTMLCanvasElement | undefined, openGrille: HTMLCanvasElement | undefined;
 function drawReceivingItems(g: Game, aim: string) {
@@ -1673,6 +1921,8 @@ function drawReceivingItems(g: Game, aim: string) {
     }
     c.restore();
   }
+  if (g.ductKnown && !g.cargo && !g.changingFloor)
+    grilleHint('duct', duct.bay);
   if (g.watch) bayEquipment(g);
   const box = g.parcel;
   const effect = g.inReceiving ? g.effect : undefined;
@@ -1691,7 +1941,9 @@ function drawReceivingItems(g: Game, aim: string) {
       ring(foot, 61 * s, light.tint);
       c.restore();
     }
-    parcel(box.p, effect?.kind === 'drop' ? 0.49 * (1 - ease(age / 0.4)) : 0);
+    const drop = effect?.kind === 'drop' ? 0.49 * (1 - ease(age / 0.4)) : 0;
+    parcel(box.p, drop);
+    if (!drop && g.canPickUp) caseEdges(box.p, 0, .69);
   } else if (g.caseInReceiving && box.kind === 'flight') {
     const f = ease((g.time - box.start - 0.18) / (box.lands - box.start - 0.18));
     const p = between(box.from, box.to, f);
@@ -1707,6 +1959,7 @@ function drawReceivingItems(g: Game, aim: string) {
     for (const q of receivingLayout.tiles) if (g.canBlink(q)) ring(screen(q), 43 * s, mint);
   }
   strips.length = 0;
+  if (!g.transit) gripEdges('rail', screen(receivingRail, .99), .5, 24, 10);
   fixture(g, 'rail', g.focus, undefined, aim);
   if (g.optic || g.focus === 'rail') {
     for (const q of receivingLandings) ring(screen(q), 40 * s, mint);
@@ -1870,9 +2123,11 @@ export function draw(
   trail?: Point[],
   throwAt?: Point,
   hint?: Hint,
+  showAdvice = true,
+  feedback = true,
 ) {
   standby = !g.power;
-  motion.update(g, selected, hint);
+  motion.update(g, selected, hint, clock);
   // Project the same world seam in both local cameras. Slide along that displacement
   // while Ren takes the single step between the two adjacent floor cells.
   const travel = 1 - g.doorBlend;
@@ -1894,7 +2149,7 @@ export function draw(
     c = backdrop.getContext('2d')!;
     c.save();
     try {
-      drawWarehouse(g, clock, selected, aim, trail, throwAt, hint);
+      drawWarehouse(g, clock, selected, aim, trail, throwAt, hint, showAdvice, feedback);
       cutDoorWall(cut);
     } finally {
       c.restore();
@@ -1917,11 +2172,11 @@ export function draw(
     if (!behindDoor) drawReceivingDoor(g);
     if (travel) actor(g, undefined, clock, 0, hallOpacity * (1 - cut));
     if (behindDoor) drawReceivingDoor(g);
-    if (g.watch && !travel && g.localChase) dialogue(g);
+    if (!travel) sceneSignals(g, showAdvice, feedback);
     return;
   }
-  drawWarehouse(g, clock, selected, aim, trail, throwAt, hint);
-  if (g.started && g.watch && !g.inRelay) dialogue(g);
+  drawWarehouse(g, clock, selected, aim, trail, throwAt, hint, showAdvice, feedback);
+  if (!travel) sceneSignals(g, showAdvice, feedback);
 }
 
 function drawWarehouse(
@@ -1932,6 +2187,8 @@ function drawWarehouse(
   trail?: Point[],
   throwAt?: Point,
   hint?: Hint,
+  showAdvice = true,
+  feedback = true,
 ) {
   const { s } = camera;
   const effect = g.effect,
@@ -1963,12 +2220,19 @@ function drawWarehouse(
   liftLayer(g, 'platform');
   strips.length = 0;
   const handlePosition = blackOut + motion.rattle * (1 - 2 * blackOut);
+  const displayTime = motion.displayTime;
   mechanisms(g, handlePosition);
   if (g.watch) drawPassage();
   if (g.receiving && g.doorProgress === 1) drawReceivingDoor(g);
+  breakerDisplay(g.power);
+  barrelScuffs();
   cartTracks(g);
   overlay(g, aim, trail);
   if (!g.delivery) sensorLoop(g, clock);
+  tunnelLights(displayTime);
+  if (!g.transit) gripEdges('rail', screen(fixed.rail, 1.05), -.5, 24, 10);
+  if (g.canService && !g.changingFloor)
+    grilleHint('service', fixed.service, ease((g.time - g.barrelMovedAt - .5) / .32));
   for (const id of ['locker', 'radio', 'light', 'computer', 'rail', 'tunnel', 'lift'] as const) {
     fixture(g, id, selected, hint, aim, g.at(id), handlePosition);
   }
@@ -1998,6 +2262,7 @@ function drawWarehouse(
       c.save();
       c.globalAlpha = opacity(fixed.case, 185, 80);
       sprite('case', fixed.case, 0.99);
+      if (g.canPickUp) caseEdges(fixed.case, .99, 1);
       c.restore();
       fixture(g, 'case', selected, hint, aim);
     });
@@ -2017,7 +2282,7 @@ function drawWarehouse(
       } else fixture(g, 'door', selected, hint, aim);
     }
     c.globalAlpha = opacity(readerPost, 200, 26);
-    cardReader(g);
+    accessLight(g, '09', reader());
     c.restore();
   });
   const sliding = effect?.kind === 'cart' && age < 0.52;
@@ -2036,6 +2301,14 @@ function drawWarehouse(
     c.save();
     c.globalAlpha = goal && g.warehouseControls && behind(goal) ? 0.35 : opacity(cart, 200, 94);
     sprite('cart', cart);
+    const base = screen(cart);
+    const grip = g.cartMoved ? undefined : cartGrip(base, s, p => props.get('cart')!.contains(p, base));
+    visibleGrip = grip;
+    if (grip) {
+      c.translate(grip.x, grip.y);
+      c.transform(s, grip.slope * s, 0, Math.max(s, .2), 0, 0);
+      propDisplay(displayTime, 'cart', g.canRoll(1));
+    }
     c.restore();
     fixture(g, 'cart', selected, hint, aim, cart);
   });
@@ -2055,6 +2328,9 @@ function drawWarehouse(
     c.translate(a.x, a.y);
     c.rotate(0.095 * Math.sin(moved * Math.PI * 2));
     c.drawImage(image, -144 * s, -144 * s, 288 * s, 288 * s);
+    c.translate(10 * s, -11 * s);
+    c.transform(s, -.1 * s, 0, 1.15 * s, 0, 0);
+    propDisplay(displayTime, 'barrel', g.canShiftBarrel);
     c.restore();
   });
   if (g.inRelay || g.changingFloor) add(fixed.service, () => hatch(g));
@@ -2065,6 +2341,7 @@ function drawWarehouse(
       c.save();
       c.globalAlpha = opacity(box.p, 62, 55);
       sprite('case', box.p, drop * 0.49, 0.69);
+      if (!drop && g.canPickUp) caseEdges(box.p, 0, .69);
       c.restore();
       if (!drop) fixture(g, 'case', selected, hint, aim);
     });
@@ -2108,6 +2385,28 @@ function drawWarehouse(
   }
   if (g.receiving) drawCurb('hall', g, standby ? 0.6 : 1);
   liftLayer(g, 'railing');
+  if (g.warehouseControls && !g.movingLift && !g.departing) {
+    const lamp = screen(pt(5.61, 8.44), 1.6 + g.platformHeight);
+    c.save();
+    c.transform(s, .5 * s, 0, s, lamp.x, lamp.y);
+    c.fillStyle = '#06202c';
+    c.fillRect(-21, -16, 42, 32);
+    const tint = g.cargo ? amber : mint;
+    activeEdges('lift', 21, 14, tint);
+    c.fillStyle = tint;
+    if (g.cargo) {
+      for (let i = 0; i < 3; i++)
+        for (const sign of [-1, 1]) c.fillRect(sign * i * 5 - 3, -10 + i * 5, 6, 6);
+      c.fillRect(-3, 0, 6, 11);
+    } else {
+      c.fillRect(-3, -11, 6, 5);
+      c.fillRect(-8, -7, 16, 11);
+      c.fillRect(-11, 3, 22, 4);
+      c.fillRect(-3, 8, 6, 4);
+    }
+    c.restore();
+    strips.push({ id: 'lift', a: pt(lamp.x - 20 * s, lamp.y - 10 * s), b: pt(lamp.x + 20 * s, lamp.y + 10 * s) });
+  }
   if (!g.warehouseControls) {
     tags.clear();
     strips.length = 0;
@@ -2124,22 +2423,22 @@ function drawWarehouse(
     c.globalAlpha = 1;
   }
   if (g.movingLift) glow(screen(fixed.lift, g.platformHeight), 270 * s, '#55e4f43c');
-  if (!aim) cartHints(g, cart);
+  if (!aim) cartHints(g, cart, feedback);
   tags.clear();
   if (g.waitingInside) {
     const tr = g.transit!;
     for (const exit of [tr.from, tr.to]) ring(screen(exit), 57 * s, g.sees(exit) ? red : mint, 2);
-    label(screen(fixed.tunnel, 1.7), 'В укрытии', mint);
+    if (showAdvice) label(screen(fixed.tunnel, 1.7), 'В укрытии', mint);
   }
   if (box.kind === 'guard') label(screen(g.guard, 2.77), 'К-17', amber);
   for (const id of items) {
-    if (id === 'service' || id === 'barrel') continue;
+    if (id === 'service' || id === 'barrel' || id === 'door' || (id === 'locker' && g.hidden)) continue;
     if (id === 'case' && (g.inReceiving || !g.canPickUp || g.beforeVault)) continue;
     if ((id === 'rail' || id === 'tunnel') && !aim) {
       if (!g.transit && (g.optic || selected === id)) passageHint(g, id, selected === id);
       continue;
     }
-    const a = screen(id === 'cart' ? cart : id === 'door' ? door : g.at(id), markerHeight(g, id)),
+    const a = screen(id === 'cart' ? cart : g.at(id), markerHeight(g, id)),
       target = g.cargo ? id === 'lift' : id === 'case';
     const active = aim === 'magnet' && g.magnetic(id);
     if (aim === 'blink' || !camera.contains(a)) continue;
@@ -2147,23 +2446,17 @@ function drawWarehouse(
     if (
       active ||
       (id === 'case' && box.kind === 'floor') ||
-      (g.optic && aim !== 'magnet') ||
-      (id === 'radio' && g.radioAt) ||
-      (g.hidden && id === 'locker')
+      (g.optic && aim !== 'magnet')
     ) {
       const b = pt(
-        a.x + (id === 'door' ? -29 : id === 'case' && box.kind === 'floor' ? 38 : 0),
-        a.y - (id === 'lift' ? -26 : id === 'door' ? 16 : id === 'cart' ? 38 : 24),
+        a.x + (id === 'case' && box.kind === 'floor' ? 38 : 0),
+        a.y - (id === 'lift' ? -26 : id === 'cart' ? 38 : 24),
       );
       tags.set(
         id,
         label(
           b,
-          id === 'radio' && g.radioAt
-            ? '♫ ' + Math.ceil(seconds(g.radioAt - g.time))
-            : id === 'case'
-            ? 'К-17'
-            : names[id],
+          id === 'case' ? 'К-17' : names[id],
           color,
           a,
         ),
@@ -2175,22 +2468,228 @@ function drawWarehouse(
   targeting(g, clock);
 }
 
-function dialogue(g: Game) {
+function responseAnchor(g: Game, target: ResponseTarget) {
+  if (target === '09') return reader();
+  if (target === '10') return receivingReader(g);
+  if (target === 'ren') return screen(g.pos, g.quiet ? 1.05 : 1.7);
+  if (target === 'barrel') {
+    const moved = ease((g.time - g.barrelMovedAt - .075) / .52);
+    return screen(between(fixed.service, g.barrel, moved), 1.12);
+  }
+  if (target === 'cabinet') return screen(cardMount.p, cardMount.height);
+  if (target === 'relay' || target === 'cache' || target === 'purge' || target === 'belt') {
+    const m = machines[target];
+    return screen(m.panel, m.height);
+  }
+  return screen(g.at(target), markerHeight(g, target));
+}
+
+function objectResponse(g: Game, feedback: boolean, markers: Point[], timer?: ReturnType<typeof label>) {
+  const event = g.response;
+  if (!event || event.inside !== g.inReceiving || g.localChase?.grip) return;
+  if (event.target === 'radio' && g.radioAt && event.state === 'accepted') return;
+  const age = seconds(g.time - event.time);
+  if (age >= 1.8) return;
+  const a = responseAnchor(g, event.target);
+  if (!camera.contains(a)) return;
+  const ok = event.state === 'accepted';
+  const color = ok ? mint : red;
+  const pulse = ease(age / .55);
+  c.save();
+  c.globalAlpha *= ease((1.8 - age) / .32);
+  c.lineCap = c.lineJoin = 'round';
+  if (pulse < 1) {
+    c.save();
+    c.globalAlpha *= 1 - pulse;
+    c.beginPath();
+    c.arc(a.x, a.y, 10 + 16 * pulse, 0, 2 * Math.PI);
+    c.strokeStyle = color;
+    c.lineWidth = 2;
+    c.stroke();
+    c.restore();
+  }
+
+  // Pick a short leader that keeps the actor, alert marks and timer readable.
+  const text = feedback && !g.localChase ? event.caption : '';
+  c.font = '600 12px system-ui';
+  const half = text ? c.measureText(text).width / 2 + 19 : 11;
+  const f = camera.frame;
+  const ren = screen(g.pos, 1.25);
+  const options = [
+    pt(0, -39), pt(-half - 18, -20), pt(half + 18, -20), pt(0, 40),
+    pt(half + 48, 24), pt(-half - 48, 24), pt(0, -80),
+  ];
+  const choices = options.map(d => pt(
+    Math.max(f.x + half + 3, Math.min(f.x + f.width - half - 3, a.x + d.x)),
+    Math.max(f.y + 14, Math.min(f.y + f.height - 14, a.y + d.y))));
+  const fits = (p: Point) => Math.abs(p.x - a.x) > half + 9 || Math.abs(p.y - a.y) > 24;
+  const clear = (p: Point) => fits(p) &&
+    (Math.abs(p.x - ren.x) > half + 10 || Math.abs(p.y - ren.y) > Math.max(42, camera.s * 137 + 12)) &&
+    (!timer || Math.abs(timer.x - p.x) > half + timer.half + 4 || Math.abs(timer.y - p.y) > 27) &&
+    markers.every(m => Math.abs(p.x - m.x) > half + 16 || Math.abs(p.y - m.y) > 28);
+  const b = choices.find(clear) ?? choices.find(fits) ?? choices[0];
+  line(a, b, color, 1.25);
+  c.translate(b.x, b.y);
+  c.beginPath();
+  c.roundRect(-half, -11, 2 * half, 22, text ? 7 : 11);
+  c.fillStyle = '#071621f7';
+  c.fill();
+  c.strokeStyle = color;
+  c.stroke();
+  if (text) {
+    c.fillStyle = '#f1faff';
+    c.textAlign = 'center';
+    c.fillText(text, 7, 4);
+    c.translate(12 - half, 0);
+  }
+  if (ok) {
+    line(pt(-5, 0), pt(-2, 3), color, 2);
+    line(pt(-2, 3), pt(5, -4), color, 2);
+  } else if (event.state === 'blocked') {
+    line(pt(-5, 0), pt(5, 0), color, 3);
+  } else {
+    line(pt(-4, -4), pt(4, 4), color, 2);
+    line(pt(-4, 4), pt(4, -4), color, 2);
+  }
+  c.restore();
+}
+
+// Draw after room occlusion, in CSS pixels. These annotations never enter the
+// fixture hit map. A clipped signal points back towards its source on zoom.
+function sceneSignals(g: Game, showAdvice: boolean, feedback: boolean) {
+  if (!g.started || g.departing) return;
+  const f = camera.frame;
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+  const markers: Point[] = [];
+  c.save();
+  for (const npc of g.guards) {
+    if (npc.inside !== g.inReceiving) continue;
+    const state = guardSignal(g, npc);
+    if (!state) continue;
+    const head = screen(npc.pos, 2.12);
+    const anchor = pt(head.x, head.y - 17);
+    if (!camera.contains(anchor) && !npc.pursuit && !npc.suspicion) continue;
+    const b = pt(clamp(anchor.x, f.x + 17, f.x + f.width - 17),
+      clamp(anchor.y, f.y + 17, f.y + f.height - 17));
+    const overlap = markers.find(other => dist(other, b) < 31);
+    if (overlap) b.x = overlap.x + (overlap.x < f.x + f.width / 2 ? 32 : -32);
+    markers.push(b);
+    const search = state === 'search' || state === 'cover';
+    const urgent = state === 'chase' || state === 'grip';
+    const color = urgent ? '#ff6255' : search ? '#ff9e43' : '#ffe062';
+    c.save();
+    if (dist(anchor, b) > 2) {
+      const d = dist(head, b);
+      line(b, between(b, head, Math.min(1, 21 / d)), color, 2);
+    }
+    const progress = state === 'grip' ? npc.pursuit!.grip / gripTime :
+      state === 'suspicion' ? npc.suspicion : 1;
+    dot(b, 14, '#07131ff5');
+    if (urgent) dot(b, 10, color);
+    c.lineWidth = 2.5;
+    c.beginPath();
+    c.arc(b.x, b.y, 12, 0, Math.PI * 2);
+    c.strokeStyle = '#39404a';
+    c.stroke();
+    if (search) c.setLineDash([4.7, 4.7]);
+    c.beginPath();
+    c.arc(b.x, b.y, 12, -Math.PI / 2, Math.PI * (2 * Math.min(1, progress) - .5));
+    c.strokeStyle = color;
+    c.stroke();
+    if (state === 'radio' || state === 'cover') {
+      dot(b, 2, color);
+      c.setLineDash([]);
+      c.lineWidth = 1.6;
+      for (const side of [0, Math.PI]) {
+        for (const radius of [5, 8]) {
+          c.beginPath();
+          c.arc(b.x, b.y, radius, side - .8, side + .8);
+          c.stroke();
+        }
+      }
+    } else {
+      c.font = '900 17px system-ui';
+      c.textAlign = 'center';
+      c.fillStyle = urgent ? '#220f12' : color;
+      c.fillText(urgent ? '!' : '?', b.x, b.y + 6);
+    }
+    if (state === 'grip') {
+      const feet = screen(g.pos);
+      ring(feet, 24, '#230f14', 5);
+      ring(feet, 24, color, 2.5);
+      if (showAdvice && camera.contains(feet)) label(pt(feet.x, feet.y + 32), 'Вырвись!', color);
+    }
+    c.restore();
+  }
+
+  let timerBox: ReturnType<typeof label> | undefined;
+  const timer = diagnosticLabel(g);
+  if (timer) {
+    const source = g.inReceiving ? screen(receivingDoor.room, 1.5) : screen(pt(4.52, .23), 1.19);
+    const x = clamp(source.x, f.x + 55, f.x + f.width - 55);
+    let y = clamp(source.y - 42, f.y + 17, f.y + f.height - 17);
+    if (markers.some(p => Math.abs(p.x - x) < 70 && Math.abs(p.y - y) < 31))
+      y = y > f.y + 52 ? y - 34 : y + 34;
+    const color = g.diagnosticSeconds <= 3 ? amber : mint;
+    const point = pt(x, y);
+    line(point, between(point, source, Math.min(1, 48 / dist(point, source))), color);
+    if (camera.contains(source)) dot(source, 3, color);
+    const box = label(point, timer, color);
+    timerBox = box;
+    const left = box.x - box.half + 6;
+    line(pt(left, box.y + 10), pt(left + (2 * box.half - 12) * g.diagnosticLeft / diagnosticDuration, box.y + 10), color, 2);
+  }
+  c.restore();
+  const requested = g.crossingRequested ? '10' : g.queued?.id === 'door' ? '09' :
+    g.cabinet.collecting ? 'cabinet' : g.machineOrder;
+  if (requested && !g.localChase) {
+    const target = responseAnchor(g, requested);
+    const radius = 13 + 2 * Math.sin(g.time * 8);
+    c.save();
+    c.strokeStyle = '#baf7ff';
+    c.lineWidth = 2;
+    for (let i = 0; i < 4; i++) {
+      const start = Math.PI * (.5 * i + .15);
+      c.beginPath();
+      c.arc(target.x, target.y, radius, start, start + .65);
+      c.stroke();
+    }
+    c.restore();
+  }
+  objectResponse(g, feedback, markers, timerBox);
+  if (g.watch && (!g.inReceiving || g.localChase || g.time < g.reportUntil)) dialogue(g, timerBox);
+}
+
+function dialogue(g: Game, timer?: ReturnType<typeof label>) {
   const chase = g.localChase;
-  const line = chase?.reaction && !chase.lost && !chase.backup
-    ? { second: chase !== g.pursuit, text: g.linked && g.radioSender === undefined && g.time < g.reportUntil ? 'Стоять! На помощь!' : 'Стоять!' }
+  if (chase?.grip) return;
+  const caller = g.reportBy ? g.watch! : g.patrolGuard;
+  const line = g.time < g.reportUntil && caller.inside === g.inReceiving
+    ? { second: g.reportBy, text: g.radioSender !== undefined ? 'К десятой!' : 'На помощь!' }
+    : chase?.reaction && !chase.lost && !chase.backup
+    ? { second: chase !== g.pursuit, text: 'Стоять!' }
     : g.reportingMissingPass && !g.inReceiving ? { second: false, text: 'Где мой пропуск?! Тревога!' }
-    : g.watch!.speech(g.time);
+    : chase ? undefined : g.watch!.speech(g.time);
   if (!line || g.locked || g.ascending) return;
   const a = screen(line.second ? g.watch!.pos : g.guard, 2.85);
-  const x = Math.max(12, Math.min(camera.w - 12, a.x));
+  const x = Math.max(camera.frame.x + 12, Math.min(camera.frame.x + camera.frame.width - 12, a.x));
   const theft = g.watch!.canSteal(g) || g.canPrepareTheft;
   const top = camera.frame.y + 42;
-  const y = Math.max(top, Math.min(camera.frame.y + camera.frame.height - 8, a.y - (theft ? 56 : 0)));
+  const offset = chase || g.reportingMissingPass ? 34 : theft ? 56 : 0;
+  let y = Math.max(top, Math.min(camera.frame.y + camera.frame.height - 8, a.y - offset));
   c.save();
   c.font = '600 13px system-ui';
   const w = c.measureText(line.text).width + 22;
-  const left = Math.max(7, Math.min(camera.w - w - 7, x - w / 2));
+  const frame = camera.frame;
+  const leftEdge = frame.x + 7, rightEdge = frame.x + frame.width - w - 7;
+  let left = Math.max(leftEdge, Math.min(rightEdge, x - w / 2));
+  // Leave the terminal readable when a call and a countdown coincide.
+  if (timer && Math.abs(y - 21 - timer.y) < 33 && Math.abs(left + w / 2 - timer.x) < w / 2 + timer.half + 6) {
+    const side = timer.x > x ? timer.x - timer.half - w - 7 : timer.x + timer.half + 7;
+    if (side >= leftEdge && side <= rightEdge && x >= side && x <= side + w) left = side;
+    else y = timer.y - 15 >= top ? timer.y - 15 : timer.y + 55;
+  }
+  const tip = Math.max(left + 10, Math.min(left + w - 10, x));
   c.fillStyle = '#081827f5';
   c.strokeStyle = line.second ? '#60deea' : '#f69a72';
   c.lineWidth = 1.25;
@@ -2200,8 +2699,8 @@ function dialogue(g: Game) {
   c.stroke();
   c.fillStyle = c.strokeStyle;
   c.beginPath();
-  c.moveTo(x - 5, y - 7);
-  c.lineTo(x + 5, y - 7);
+  c.moveTo(tip - 5, y - 7);
+  c.lineTo(tip + 5, y - 7);
   c.lineTo(x, y);
   c.fill();
   c.fillStyle = '#fff';

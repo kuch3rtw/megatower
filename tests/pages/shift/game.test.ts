@@ -442,7 +442,11 @@ it('moves the cart along its rail, changing visibility and walking routes', () =
   expect(ray(g, pt(3, 4), pt(3, 6))).toBe(true);
   expect(path(g, pt(3, 5), pt(4, 5))).toBeUndefined();
   expect(g.use('cart', false, 1)).toBe(false);
-  expect(g.use('cart', false, -1)).toBe(true);
+  expect(g.use('cart', false, -1)).toBe(false);
+  g.pos = pt(2, 5);
+  expect(g.magnetic('cart')).toBe(false);
+  expect(g.use('cart', true)).toBe(false);
+  expect(g.cart).toEqual(pt(4, 5));
 });
 it('allows the player to hide and directs the guard to restore power', () => {
   const g = mission();
@@ -875,11 +879,15 @@ it('pushes the cart on arrival and reaches a free side at the end of the rail', 
   g.guard = pt(1, 2);
   g.wait = 10;
   g.interact('cart');
-  wait(g, 0.65);
-  expect(g.cart).toEqual(pt(2, 5));
+  wait(g, 2);
+  expect(g.cart).toEqual(pt(4, 5));
+  expect(g.cartMoved).toBe(true);
   g.interact('cart');
   wait(g, 2);
-  expect(g.cart).toEqual(pt(3, 5));
+  expect(g.cart).toEqual(pt(5, 5));
+  g.interact('cart');
+  expect(g.queued).toBeUndefined();
+  expect(g.cart).toEqual(pt(5, 5));
   expect(g.pos).not.toEqual(g.cart);
 });
 
@@ -972,7 +980,7 @@ it('can cancel a planned locker exit on pause', () => {
   expect(g.radioAt).toBeGreaterThan(g.time);
 });
 
-it('honours the swipe direction from a distance and avoids standing in the way', () => {
+it('ignores left swipes, pushes right from a distance and avoids standing in the way', () => {
   const g = mission();
   g.guard = pt(1, 2);
   g.wait = 10;
@@ -984,8 +992,10 @@ it('honours the swipe direction from a distance and avoids standing in the way',
   expect(g.pos).not.toEqual(g.cart);
   expect(g.mode).toBe('patrol');
   g.interact('cart', false, -1);
+  expect(g.queued).toBeUndefined();
+  expect(g.route).toHaveLength(0);
   wait(g, 1.3);
-  expect(g.cart).toEqual(pt(3, 5));
+  expect(g.cart).toEqual(pt(4, 5));
 });
 
 it('marks only cover provided by the cart and attracts the guard to the new position', () => {

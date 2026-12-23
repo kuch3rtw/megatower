@@ -34,6 +34,11 @@ export function hitsComputer(tap: Pixel, base: Pixel, scale: number) {
   return (u >= -116 && u <= 68 && v >= -196 && v <= -100) || (u >= -124 && u <= 42 && v > -100 && v <= -68);
 }
 
+// The lid spans just under one floor tile in the 2:1 projection.
+export function hitsGrille(tap: Pixel, center: Pixel, scale: number) {
+  return Math.abs(tap.x - center.x) + 2 * Math.abs(tap.y - center.y) <= 92 * scale;
+}
+
 export function hitsRack(tap: Pixel, base: Pixel, scale: number) {
   const u = (tap.x - base.x) / scale;
   const v = (tap.y - base.y) / scale;
@@ -51,4 +56,22 @@ export function hitsCart(tap: Pixel, base: Pixel, scale: number, whole = false) 
   const chassis = u + 2 * Math.abs(v) <= 96;
   const grip = u >= 48 && u <= 86 && v <= -155;
   return inside && (whole || chassis || grip);
+}
+
+// The display is mounted on the chassis, never on the load.
+export function cartGrip(base: Pixel, scale: number, visible: (p: Pixel) => boolean) {
+  for (const [u, v, slope] of [[-44, -9, .5], [48, -5, -.5]]) {
+    const center = { x: base.x + u * scale, y: base.y + v * scale };
+    if (visible(center)) {
+      const width = Math.max(16, 86 * scale);
+      const limit = 2 * (96 - Math.abs(u)) * scale - .1;
+      return { ...center, slope, width: Math.min(width, Math.max(12, limit)) };
+    }
+  }
+}
+
+export function hitsCartGrip(p: Pixel, grip: NonNullable<ReturnType<typeof cartGrip>>) {
+  const x = p.x - grip.x, y = p.y - grip.y;
+  return Math.hypot(x, y) <= Math.min(7, grip.width / 2) ||
+    (Math.abs(x) <= grip.width / 2 && Math.abs(y - grip.slope * x) <= Math.max(4, grip.width * .22));
 }

@@ -43,10 +43,35 @@ export function hitsCase(g: Game, tap: Point, screen: Screen, scale: number) {
   return u <= 73 * size + 9 && v + u * 0.45 <= 71 * size + 8;
 }
 
+// The two reader faces share their size and slope with accessLight.
+export const readerSlope = .5;
+export const readerRadius = (scale: number) => Math.max(7, Math.min(12, 31 * scale));
+// At overview scale the icon has a minimum size. Keep its left edge
+// clear of the door centre while moving along the same wall plane.
+function readerCenter(door: Point, mount: Point, scale: number) {
+  const offset = Math.max(0, door.x + readerRadius(scale) + 1 - mount.x);
+  return pt(mount.x + offset, mount.y + readerSlope * offset);
+}
+export function vaultReader(screen: Screen, scale: number) {
+  return readerCenter(screen(fixed.door), screen(readerPost, 1.55), scale);
+}
+export function bayReader(door: Point, scale: number) {
+  return readerCenter(door, pt(door.x + 35 * scale, door.y + 52 * scale), scale);
+}
+
+export function hitsReader(tap: Point, center: Point, scale: number) {
+  const x = tap.x - center.x, y = tap.y - center.y;
+  const r = readerRadius(scale);
+  // Match the rounded corners, without extending into the adjacent leaf.
+  const dx = Math.max(0, Math.abs(x) - .5 * r);
+  const dy = Math.max(0, Math.abs(y - readerSlope * x) - .625 * r);
+  return Math.hypot(dx, dy) <= .5 * r;
+}
+
 // Over navigable floor use the visible controls, without the padding used
 // outside the vault. Dimensions are in the unscaled warehouse render.
 export function vaultProp(g: Game, tap: Point, screen: Screen, scale: number) {
   // The yellow rail sits between the centres of (2, 0) and (3, 0).
   if (dist(tap, screen(fixed.rail, 1.07)) < 30 * scale) return 'rail';
-  if (g.canScanCard && dist(tap, screen(readerPost, 1.55)) < 17 * scale) return 'door';
+  if (g.warehouseControls && hitsReader(tap, vaultReader(screen, scale), scale)) return 'door';
 }

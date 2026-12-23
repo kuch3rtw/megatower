@@ -21,6 +21,15 @@
           ← LAB <span>/ 09</span>
         </a>
         <div class="tools">
+          <label class="hint-picker">
+            Советы
+            <strong id="hint-label">Все</strong>
+            <select id="hint-mode" aria-label="Режим подсказок">
+              <option value="full">Полный</option>
+              <option value="minimal">Минимальный</option>
+              <option value="off">Без подсказок</option>
+            </select>
+          </label>
           <button id="map" disabled>Карта</button>
           <button id="zoom" aria-label="Масштаб"></button>
           <button id="sound" aria-label="Звук"></button>
@@ -39,7 +48,7 @@
           </div>
 
           <h1>Тихий груз</h1>
-          <p id="objective">Забери кейс К-17 и вернись в лифт</p>
+          <p id="objective"><span id="goal">Забери кейс К-17 и вернись в лифт</span></p>
         </div>
         <div class="clock">
           <b id="timer">00:00</b>
@@ -63,7 +72,7 @@
       <footer>
         <div class="feedback">
           <button id="drop" hidden>Положить</button>
-          <div id="toast" role="status">Прибытие на склад…</div>
+          <div id="toast" role="status"><span id="toast-text">Прибытие на склад…</span></div>
         </div>
         <div id="setup">
           <p id="detail"></p>

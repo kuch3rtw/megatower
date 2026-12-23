@@ -4,6 +4,12 @@ import origin from '../../../art/shift/behind.json';
 
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 
+// The fixed warehouse floor must not clip a rider below it. The moving
+// deck and front railing are composited separately around the character.
+export function riderOnLift(g: Game) {
+  return g.warehouseControls && g.arrival < 1 && g.near('lift');
+}
+
 export function revealRen(g: Game) {
   return g.started && !g.hidden && !g.movingLift && !g.departing && !g.changingFloor;
 }

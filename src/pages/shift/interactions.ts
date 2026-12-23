@@ -37,14 +37,14 @@ export class Interactive {
   }
 
   previewDistance(g: Game) {
-    if (!this.ready(g) || this.id === 'barrel' || this.id === 'service' ||
+    if (!this.ready(g) || (this.id === 'cart' && g.cartMoved) || this.id === 'barrel' || this.id === 'service' ||
         (this.id === 'case' && !g.canPickUp) || (this.id === 'lift' && !g.cargo) ||
         (this.id === 'radio' && g.radioAt)) return Infinity;
     return dist(g.pos, this.def.at(g));
   }
 
   light(g: Game, cue: number, selected = ordered(g), guided = false, p = this.def.at(g)) {
-    if (!this.ready(g)) return;
+    if (!this.ready(g) || (this.id === 'cart' && g.cartMoved && selected !== 'cart')) return;
     const objective = g.cargo ? !g.alarm && this.id === 'lift' : this.id === 'case' && g.canPickUp;
     const focus = selected === this.id;
     const near = this.id !== 'lift' && previewAllowed(g) && (g.inReceiving || g.trail.length > 1);

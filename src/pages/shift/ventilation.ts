@@ -1,7 +1,7 @@
-import { dist, pt, relay, relayDepth, ductPosition, ventilation, type Game, type Point, type RelayAction } from './game';
+import { dist, pt, seconds, relay, relayDepth, ductPosition, ventilation, type Game, type Point, type RelayAction } from './game';
 import type { RoomCamera } from './camera';
 import { centerU, project } from './projection';
-import { drawExtractor } from './workshop';
+import { drawExtractor, edgePulse } from './workshop';
 import { duct } from './architecture.json';
 import bounds from '../../../art/shift/ventilation.bounds.json';
 
@@ -107,6 +107,8 @@ function junction(c: Context, g: Game) {
       if (cut) rect(c,end-2,dir*12*t-3,4,6,'#edbe78');
     }
   }
+  if (g.circuit === 'armed' && !g.cutting && !g.changingFloor)
+    edgePulse(c, seconds(g.time), 48, 34, '#7ff5dc', Number(g.relayOrder === 'wires'));
   const lamp = cut ? '#314254' : '#ff5939';
   const indicatorY = -72;
   rect(c,41,indicatorY,12,7,lamp);
@@ -127,11 +129,17 @@ function junction(c: Context, g: Game) {
 // Only changing parts and indicator lights are composited at runtime.
 function controls(c: Context, g: Game) {
   const danger = g.monitorOn ? g.hatchThreats : undefined;
-  for (const {id, p, face} of fixtures) {
+  for (const [index, {id, p, face}] of fixtures.entries()) {
     c.save();
     c.transform(1,-.5,0,1,face.x,face.y);
     const nearby = dist(g.pos,p)<1.6 || g.relayOrder===id;
     const pulse = .66 + .3*Math.sin(g.time*4);
+    const ready = id === 'tools' ? !g.toolsEmpty : id === 'duct' ? g.ductEnabled && !g.cargo :
+      id === 'monitor' ? !g.monitorOn : id === 'valve' ? !g.machineDelay('purge') : true;
+    if (ready && !g.changingFloor) {
+      const ladder = id === 'exit' || id === 'duct';
+      edgePulse(c, seconds(g.time) + .64 * (index + 1), ladder ? 27 : 34, ladder ? 11 : 24, '#7ff5dc', Number(nearby));
+    }
     if (id === 'exit' || id === 'duct') {
       const color = danger ? danger[id] ? '#ff5037' : '#53ffe8' : '#ffc368';
       rect(c,-23,-3,46,6,color);
