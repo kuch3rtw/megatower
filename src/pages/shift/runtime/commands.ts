@@ -1,3 +1,4 @@
+import { bindActionArc } from './action-arc';
 import { relay, type Item } from '../../../entities/shift';
 import type { Command } from '../../../features/shift-controls';
 import { dispatchContext } from '../ui/context/dispatch';
@@ -7,8 +8,9 @@ import { element } from './dom';
 
 type Actions = { reset: Reset; sync: Sync; finish(): void; openMap(): void };
 
-export function bindCommands(state: Pick<ShiftSession, 'game' | 'paused' | 'aim' | 'practice'>,
+export function bindCommands(state: Pick<ShiftSession, 'game' | 'paused' | 'aim' | 'practice' | 'choice'>,
   { reset, sync, finish, openMap }: Actions, signal: AbortSignal) {
+  bindActionArc(state, sync, finish, signal);
   element('start').addEventListener('click', () => reset(true), { signal });
   const stealButton = element('steal');
   stealButton.addEventListener('pointerdown', e => stealButton.setPointerCapture(e.pointerId), { signal });

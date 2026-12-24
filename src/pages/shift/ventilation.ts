@@ -32,6 +32,10 @@ export function ventFrame(camera: RoomCamera) {
   const { w, h, x, y, s, pivotV } = camera;
   return { s, x: w/2+x+(origin.u-centerU)*s, y: h/2+y+(origin.v-pivotV)*s };
 }
+export function ventScreen(screen: (p: Point, z?: number) => Point, cell: Point) {
+  return screen(ductPosition(cell), -relayDepth);
+}
+
 export function ventHit(camera: RoomCamera, g: Game, p: Point): Point | RelayAction | undefined {
   const f = ventFrame(camera);
   const local = pt((p.x-f.x)/f.s, (p.y-f.y)/f.s);

@@ -17,6 +17,7 @@ type Orders = {
   readonly events: Pick<EventsCommands, 'clearMessage' | 'note'>;
 };
 type Route = {
+  plan(id: Item, command: RouteRules, append: boolean, requested: number): Point[] | undefined;
   approach(id: Item, command: RouteRules, append: boolean, requested: number): boolean;
   canUseFrom(id: Item, command: RouteRules, from: Point, requested: number): boolean;
 };
@@ -34,6 +35,18 @@ export function itemOrders(g: Orders, commands: ItemCommands, route: Route, exec
 
   function use(id: Item, magnet = false, dir = 0) {
     return execution.use(id, commands[id], magnet, dir);
+  }
+
+  function alreadyInReach(id: Item, requested: number) {
+    return route.canUseFrom(id, commands[id], g.player.route.at(-1) ?? g.player.pos, requested);
+  }
+
+  function planInteraction(selected: Item, paused: boolean) {
+    const command = commands[selected];
+    if (!g.targets.canInteract(selected) || command.canApproach?.() === false || command.ready?.() === false) return;
+    const id = command.redirect?.() ?? selected;
+    const steps = alreadyInReach(id, 0) ? g.player.route : route.plan(id, commands[id], paused, 0);
+    if (steps) return { id, steps, label: label(id) };
   }
 
   function interact(id: Item, paused = false, requested: -1 | 0 | 1 = 0) {
@@ -55,7 +68,7 @@ export function itemOrders(g: Orders, commands: ItemCommands, route: Route, exec
     }
 
     // Preserve an existing plan if it already ends next to the item.
-    if (!route.canUseFrom(id, command, player.route.at(-1) ?? player.pos, requested) &&
+    if (!alreadyInReach(id, requested) &&
         !approach(id, paused, requested)) return;
     player.select(id);
     events.clearMessage();
@@ -78,5 +91,5 @@ export function itemOrders(g: Orders, commands: ItemCommands, route: Route, exec
     use(order.id, false, order.dir);
   }
 
-  return { label, approach, use, interact, arrive };
+  return { label, planInteraction, approach, use, interact, arrive };
 }

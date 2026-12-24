@@ -1,0 +1,101 @@
+#action-arc {
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: 0;
+  height: 116px;
+  z-index: 3;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 4px #010811b3);
+}
+#action-arc .arc-track {
+  position: absolute;
+  left: -110px;
+  width: 220px;
+  height: 116px;
+  fill: none;
+}
+#action-arc button {
+  position: absolute;
+  top: 36px;
+  width: 54px;
+  height: 54px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--tone);
+  border: 2px solid currentColor;
+  background: radial-gradient(ellipse at 50% 110%, var(--glow), #0a1c2a 76%);
+  box-shadow: 0 0 0 3px #041220, inset 0 0 0 3px #06141f, inset 0 0 0 4px var(--glow), 0 0 13px var(--glow);
+}
+#arc-walk { left: -82px; --tone: #7dffe3; --glow: #12645e; }
+#arc-use { left: 28px; --tone: #ffd180; --glow: #805126; }
+#action-arc button svg {
+  width: 29px;
+  height: 29px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#action-arc #arc-walk svg { fill: currentColor; stroke: none; }
+#action-arc button:not(#arc-dismiss)::before {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border: 3px solid;
+  border-color: currentColor transparent;
+  border-radius: 50%;
+  transform: rotate(38deg);
+  pointer-events: none;
+}
+#action-arc button span {
+  position: absolute;
+  top: 54px;
+  padding: 3px 9px;
+  font: 700 12px/16px -apple-system, system-ui, sans-serif;
+  white-space: nowrap;
+  background: #051523;
+  border: 1px solid var(--glow);
+  border-radius: 6px;
+  box-shadow: 0 1px 4px #0008;
+}
+#action-arc #arc-dismiss {
+  left: -22px;
+  top: 2px;
+  width: 44px;
+  height: 44px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: #e5f4ff;
+}
+#arc-dismiss svg {
+  background: #102331;
+  border: 1px solid #a2bbcc;
+  border-radius: 50%;
+  padding: 4px;
+  box-shadow: 0 0 0 3px #071523;
+}
+#action-arc button:active { filter: brightness(1.45); }
+#action-arc i {
+  position: absolute;
+  left: var(--pin-x);
+  top: var(--pin-y);
+  width: 13px;
+  height: 13px;
+  transform: translate(-50%,-50%) rotate(45deg);
+  background: #071523aa;
+  border: 2px solid #fff4d8;
+  box-shadow: 0 0 0 2px #071523;
+}
+#action-arc.single .arc-track { clip-path: inset(0 0 0 48%); left: -138px; }
+#action-arc.single #arc-use { left: 0; }
+#action-arc.single #arc-dismiss { left: -50px; }
+#action-arc.below .arc-track { transform: scaleY(-1); }
+#action-arc.below button { top: 26px; }
+#action-arc.below button span { top: auto; bottom: 54px; }
+#action-arc.below #arc-dismiss { top: 70px; }
+@media (prefers-reduced-motion: no-preference) {
+  #action-arc:not([hidden]) { animation: arc-arrive .13s ease-out; }
+  @keyframes arc-arrive { from { opacity: .2; scale: .88; } }
+}

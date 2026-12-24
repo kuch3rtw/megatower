@@ -8,7 +8,7 @@ type Actions = {
   tap(p: Point, origin: Point, pressedCard: boolean): void;
 };
 
-export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession, 'game' | 'aim' | 'paused'>,
+export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession, 'game' | 'aim' | 'paused' | 'choice'>,
   { camera, hit, hitsCard, screen, floor }: Pick<View, 'camera' | 'hit' | 'hitsCard' | 'screen' | 'floor'>,
   { invalidate, sync, tap }: Actions, signal: AbortSignal) {
   const touches = new Map<number, Point>();
@@ -30,6 +30,7 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
     touches.set(e.pointerId, p);
     origin = p;
     moved = touches.size > 1;
+    if (moved) state.choice = undefined;
     // Retain the intended target even if the guard turns or puts the card
     // back between pointerdown and pointerup. Never fall through to the floor.
     pressedCard = !g.ventilation.inside && !moved && !aim && !paused && hitsCard(g, p);
@@ -53,8 +54,15 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
   canvas.addEventListener('pointermove', (e) => {
     const old = touches.get(e.pointerId),
       p = at(e);
-    if (!old || (!moved && dist(p, origin) < 7)) return;
+    if (!old) return;
+    if (!moved && dist(p, origin) < 7) {
+      touches.set(e.pointerId, p);
+      invalidate();
+      return;
+    }
     invalidate();
+    state.choice = undefined;
+    const previous = moved ? old : origin;
     moved = true;
     touches.set(e.pointerId, p);
     if (touches.size === 2) {
@@ -62,7 +70,7 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
       const middle = (a: Point) => pt((a.x + other.x) / 2, (a.y + other.y) / 2);
       zoomTo((camera.zoom * dist(p, other)) / Math.max(1, dist(old, other)), middle(old), middle(p));
     } else if (throwing) throwAt = floor(p);
-    else if (!drag) camera.pan(p.x - old.x, p.y - old.y);
+    else if (!drag) camera.pan(p.x - previous.x, p.y - previous.y);
   }, { signal });
   canvas.addEventListener('pointerup', (e) => {
     const { game: g, paused } = state;
@@ -90,6 +98,7 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
   }, { signal });
   function zoomTo(z: number, from?: Point, to?: Point) {
     invalidate();
+    state.choice = undefined;
     const before = camera.zoom > 1.02;
     camera.scale(z, from, to);
     const enlarged = camera.zoom > 1.02;
@@ -101,6 +110,7 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
   }, { signal });
   const zoom = () => zoomTo(camera.zoom > 1.02 ? 1 : 1.55);
   function cancel() {
+    state.choice = undefined;
     touches.clear();
     moved = true;
     drag = throwing = pressedCard = false;
@@ -109,6 +119,10 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
   return {
     zoom, zoomTo, cancel,
     get throwAt() { return throwAt; },
+    get press() {
+      if (touches.size !== 1 || moved || state.aim) return;
+      return { p: touches.values().next().value!, origin, pressedCard };
+    },
     get pressed() { return touches.size === 1 && !moved && !state.aim ? hit(state.game, origin) : undefined; },
   };
 }

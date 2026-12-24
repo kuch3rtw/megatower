@@ -2,6 +2,7 @@ import {
   diagnosticLabel, guardSignal, diagnosticDuration, gripTime, receivingDoor, seconds, dist, pt,
   type Game, type ResponseTarget, type Point,
 } from '../../entities/shift';
+import type { FrameOptions } from './render/frame-options';
 import type { RoomCamera } from './camera';
 
 interface SignalPainter {
@@ -95,7 +96,7 @@ export function createSceneSignals({
 
   // Draw after room occlusion, in CSS pixels. These annotations never enter the
   // fixture hit map. A clipped signal points back towards its source on zoom.
-  function sceneSignals(g: Game, showAdvice: boolean, feedback: boolean) {
+  function sceneSignals(g: Game, showAdvice: boolean, feedback: boolean, arc?: FrameOptions['arc']) {
     if (!g.started || g.lift.departing) return;
     const f = camera.frame;
     const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -196,10 +197,10 @@ export function createSceneSignals({
       c.restore();
     }
     objectResponse(g, feedback, markers, timerBox);
-    if (g.watch && (!g.door10.inside || g.chase.local || g.time < g.radio.reportUntil)) dialogue(g, timerBox);
+    if (g.watch && (!g.door10.inside || g.chase.local || g.time < g.radio.reportUntil)) dialogue(g, timerBox, arc);
   }
 
-  function dialogue(g: Game, timer?: ReturnType<typeof label>) {
+  function dialogue(g: Game, timer?: ReturnType<typeof label>, arc?: FrameOptions['arc']) {
     const chase = g.chase.local;
     if (chase?.grip) return;
     const caller = g.radio.reportBy ? g.watch! : g.patrolGuard;
@@ -227,6 +228,25 @@ export function createSceneSignals({
       const side = timer.x > x ? timer.x - timer.half - w - 7 : timer.x + timer.half + 7;
       if (side >= leftEdge && side <= rightEdge && x >= side && x <= side + w) left = side;
       else y = timer.y - 15 >= top ? timer.y - 15 : timer.y + 55;
+    }
+    // Keep dialogue outside both the action buttons and the diamond at the tap.
+    if (arc && Math.abs(left + w / 2 - arc.x) < w / 2 + 116) {
+      const above = arc.y - (arc.below ? 36 : 6);
+      const below = arc.y + (arc.below ? 158 : 188);
+      if (y > above && y < below) y = above >= top ? above : below;
+    }
+    // A low speech bubble can cover the destination when the arc sits near the header.
+    if (arc?.steps?.length) {
+      const route = [g.player.pos, ...arc.steps].map(q => screen(q));
+      if (route.some(q => Math.abs(q.x - left - w / 2) < w / 2 + 14 && Math.abs(q.y - y + 21) < 30)) {
+        const clearY = Math.max(...route.map(q => q.y), arc.y + (arc.below ? 116 : 134)) + 53;
+        if (clearY <= frame.y + frame.height - 4) y = clearY;
+        else if (!chase && !g.security.reportingMissingPass && g.time >= g.radio.reportUntil) {
+          // On short screens only idle chatter can yield to the walk preview.
+          c.restore();
+          return;
+        }
+      }
     }
     const tip = Math.max(left + 10, Math.min(left + w - 10, x));
     c.fillStyle = '#081827f5';

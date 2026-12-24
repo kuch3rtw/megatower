@@ -1,14 +1,18 @@
+import { updateActionArc } from './action-arc';
+import { previewTap, previewItem, previewVent } from './intent';
+import { isItem, type Press } from './tap';
 import { pace, shows, type Point, type Item } from '../../../entities/shift';
 import type { SessionSound } from '../sound';
 import type { ShiftSession, View, Sync, Zoom } from './session';
 
 const receivingSounds = new Set(['step', 'alarm', 'siren', 'dispatch', 'coin', 'impact', 'vent', 'terminal', 'cart', 'power']);
 
-type Gestures = { zoomTo: Zoom; cancel(): void; readonly throwAt?: Point; readonly pressed?: Item };
+type Gestures = { zoomTo: Zoom; cancel(): void; readonly throwAt?: Point; readonly pressed?: Item; readonly press?: Press };
 
-export function createFrame(state: ShiftSession, { camera, draw }: Pick<View, 'camera' | 'draw'>,
+export function createFrame(state: ShiftSession, view: View,
   gestures: Gestures, dialog: Pick<HTMLDialogElement, 'open'>, sync: Sync, finish: () => void,
   audio: Pick<SessionSound, 'motor' | 'step' | 'cue'>, sample?: (now: number, continuous: boolean) => void) {
+  const { camera, draw } = view;
   return function frame(now: number, dt: number) {
     const { game: g, paused, previous, lesson, hintMode, history: { guide } } = state;
     if (g.started && !paused && !g.outcome && !dialog.open && !document.hidden) {
@@ -37,15 +41,26 @@ export function createFrame(state: ShiftSession, { camera, draw }: Pick<View, 'c
     if ((g.lift.departing || g.ventilation.changingFloor) && camera.zoom > 1 && !paused)
       gestures.zoomTo(Math.max(1, camera.zoom - dt * 2.35));
     const { aim } = state;
-    const { throwAt, pressed } = gestures;
+    const { throwAt, pressed, press } = gestures;
     const hint = lesson.update(
       g,
       guide && !g.chase.local && g.zone.warehouse && !g.locked && !g.security.alarm && !paused && !aim && !throwAt,
     );
     sync(hint, true);
     const showAdvice = shows(hintMode, 'advice');
+    const arc = updateActionArc(state, camera, view.screen);
+    const choice = state.choice;
+    const holding = press && g.started && !g.passages.transit && !g.player.hidden;
+    const selected = pressed === 'rail' || pressed === 'tunnel' ? pressed : g.player.focus;
     draw(g, now, {
-      selected: pressed === 'rail' || pressed === 'tunnel' ? pressed : g.player.focus,
+      arc,
+      preview: choice && arc
+        ? () => {
+          if (choice.preview !== 'use') return { label: '', steps: arc.steps };
+          return choice.room === 'vent' ? previewVent(g, choice.id, paused) : previewItem(g, choice.id, paused);
+        }
+        : holding ? () => previewTap(g, view, press, paused) : undefined,
+      selected: choice?.room === 'hall' && choice.id !== '10' && isItem(choice.id) ? choice.id : selected,
       aim, trail: previous, throwAt, showAdvice,
       hint: showAdvice ? hint : undefined,
       feedback: shows(hintMode, 'feedback'),

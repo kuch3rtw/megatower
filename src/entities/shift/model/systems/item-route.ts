@@ -23,11 +23,8 @@ export class ItemRoute extends SessionSystem<Dependencies> {
     return this.context.targets.near(id, from) && (!command.direction || !!command.direction(from, requested));
   }
 
-  approach(id: Item, command: RouteRules, append = false, requested = 0) {
-    const { bay: station, door10, routes, events, locked, player, security, targets } = this.context;
-    station.cancelPickupAndOrder();
-    if (!targets.canInteract(id) || locked || command.canApproach?.() === false) return false;
-
+  plan(id: Item, command: RouteRules, append: boolean, requested: number) {
+    const { routes, player, targets, door10 } = this.context;
     const keep = routes.prefix(append);
     const from = keep.at(-1) ?? player.pos;
     const layout = door10.inside ? bay : hall;
@@ -37,12 +34,21 @@ export class ItemRoute extends SessionSystem<Dependencies> {
       const steps = routes.walkRoute(from, p);
       if (steps && (!best || steps.length < best.length)) best = steps;
     }
-    if (!best) {
+    return best && [...keep, ...best];
+  }
+
+  approach(id: Item, command: RouteRules, append = false, requested = 0) {
+    const { bay: station, events, locked, player, security, targets } = this.context;
+    station.cancelPickupAndOrder();
+    if (!targets.canInteract(id) || locked || command.canApproach?.() === false) return false;
+
+    const path = this.plan(id, command, append, requested);
+    if (!path) {
       if (!player.route.length && !player.queued) player.select(id);
       if (!command.blocked?.()) security.explainEntry();
       return false;
     }
-    player.approachItem(id, [...keep, ...best]);
+    player.approachItem(id, path);
     events.clearMessage();
     return true;
   }

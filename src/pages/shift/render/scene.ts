@@ -1,3 +1,4 @@
+import { createIntentPainter } from './intent';
 import { createSceneSignals } from '../scene-signals';
 import { type ResponseTarget, fixed, liftDrop, machines, cardMount, Game } from '../../../entities/shift';
 import { roomFrames, shaftFrame } from '../framing';
@@ -42,7 +43,16 @@ export function createSceneLayer(inputs: Inputs) {
   const { actor } = inputs.actorsLayer;
   const { line, dot, ring, label } = inputs.paintLayer;
 
+  const paintIntent = createIntentPainter(inputs.surfaceLayer, inputs.geometryLayer, inputs.paintLayer);
+
   function draw(g: Game, clock: number, options: FrameOptions) {
+    drawRoom(g, clock, options);
+    // Resolve against this frame's projected controls, after camera motion and occlusion.
+    const intent = options.preview?.();
+    if (intent) paintIntent(g, intent);
+  }
+
+  function drawRoom(g: Game, clock: number, options: FrameOptions) {
     const { selected, aim = '', hint, showAdvice = true, feedback = true } = options;
     output.standby = !g.props.power;
     motion.update(g, selected, hint, clock);
@@ -90,11 +100,11 @@ export function createSceneLayer(inputs: Inputs) {
       if (!behindDoor) drawReceivingDoor(g);
       if (travel) actor(g, undefined, clock, 0, hallOpacity * (1 - cut));
       if (behindDoor) drawReceivingDoor(g);
-      if (!travel) sceneSignals(g, showAdvice, feedback);
+      if (!travel) sceneSignals(g, showAdvice, feedback, options.arc);
       return;
     }
     drawWarehouse(g, clock, options);
-    if (!travel) sceneSignals(g, showAdvice, feedback);
+    if (!travel) sceneSignals(g, showAdvice, feedback, options.arc);
   }
 
   function responseAnchor(g: Game, target: ResponseTarget) {

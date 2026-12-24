@@ -1,3 +1,4 @@
+import { ActionArc } from './ui/ActionArc';
 import { Mission, Toast } from './ui/Mission';
 import { FrameStats } from './ui/FrameStats';
 import { Toolbar } from './ui/Toolbar';
@@ -21,7 +22,7 @@ function ShiftPage() {
   const canvas = useShiftSession();
   return <>
     <canvas ref={canvas}
-      aria-label="Склад. Коснись пола, чтобы идти. Коснись предмета, чтобы подойти и использовать его."
+      aria-label="Склад. Коснись пола, чтобы идти. Коснись предмета и выбери, подойти или воспользоваться им."
     />
     <main>
       <header>
@@ -37,7 +38,8 @@ function ShiftPage() {
         <Mission />
         <Clock />
       </section>
-      <div id="stage"></div>
+      <div id="stage" />
+      <ActionArc />
       <Button id="steal" aria-label="Украсть карту" hidden>
         <svg viewBox="0 0 32 32" aria-hidden="true">
           <g className="hand" transform="rotate(28 16 16)" fill="currentColor">

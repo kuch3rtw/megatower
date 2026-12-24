@@ -101,7 +101,7 @@ export function createWarehouseLayer(inputs: Inputs) {
     breakerDisplay(g.props.power);
     barrelScuffs();
     cartTracks(g);
-    overlay(g, aim, trail);
+    overlay(g, aim, trail, !!options.preview);
     if (!g.delivery) sensorLoop(g, clock);
     tunnelLights(displayTime);
     if (!g.passages.transit) gripEdges('rail', screen(fixed.rail, 1.05), -.5, 24, 10);
@@ -359,7 +359,7 @@ export function createWarehouseLayer(inputs: Inputs) {
         );
       }
     }
-    if (hint === 'step') firstStep(clock);
+    if (hint === 'step' && !options.preview) firstStep(clock);
     boltArc(g, throwAt);
     targeting(g, clock);
   }

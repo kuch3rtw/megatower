@@ -16,7 +16,7 @@ it('queues an injected command and rejects a stale order before execution', () =
       execute: () => false as const,
     },
   };
-  const actions = itemOrders(g, commands, { canUseFrom: () => true, approach }, { use }, {
+  const actions = itemOrders(g, commands, { canUseFrom: () => true, approach, plan: vi.fn() }, { use }, {
     cancelOtherOrders: vi.fn(), clearEntryHint: vi.fn(),
   });
   actions.interact('radio', true);

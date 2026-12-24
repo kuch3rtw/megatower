@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { Game } from '../../../src/entities/shift';
+import { Game, fixtures, pt, relay } from '../../../src/entities/shift';
 import { bindCommands } from '../../../src/pages/shift/runtime/commands';
 import { bindLifecycle } from '../../../src/pages/shift/runtime/lifecycle';
 import { ShiftSession } from '../../../src/pages/shift/runtime/session';
@@ -7,7 +7,10 @@ import { ShiftSession } from '../../../src/pages/shift/runtime/session';
 afterEach(() => vi.unstubAllGlobals());
 
 function setup() {
-  const buttons = { start: new EventTarget(), drop: new EventTarget(), steal: new EventTarget() };
+  const buttons = {
+    'arc-walk': new EventTarget(), 'arc-use': new EventTarget(), 'arc-dismiss': new EventTarget(),
+    start: new EventTarget(), drop: new EventTarget(), steal: new EventTarget(),
+  };
   const doc = Object.assign(new EventTarget(), {
     getElementById: (id: keyof typeof buttons) => buttons[id],
   });
@@ -67,5 +70,67 @@ it('keeps preferences but clears pause and aim on restart, and commands use the 
   commands.dispatch('quiet');
   expect(state.game.player.quiet).toBe(true);
   expect(first.player.quiet).toBe(false);
+  events.abort();
+});
+
+it('only executes an explicit cart choice once and forgets it on reset', () => {
+  const { buttons, state, actions } = setup();
+  const events = new AbortController();
+  bindCommands(state, actions, events.signal);
+  const g = state.game;
+  g.start();
+  const choice = { room: 'hall' as const, id: 'cart' as const, cell: { x: 2, y: 4 }, position: g.props.cart, offset: { x: 0, y: 0 } };
+  state.choice = choice;
+  buttons['arc-dismiss'].dispatchEvent(new Event('click'));
+  buttons['arc-walk'].dispatchEvent(new Event('click'));
+  expect(g.player.route).toEqual([]);
+  state.choice = choice;
+  buttons['arc-walk'].dispatchEvent(new Event('click'));
+  expect(g.player.route.at(-1)).toEqual(choice.cell);
+  buttons['arc-use'].dispatchEvent(new Event('click'));
+  expect(g.player.queued).toBeUndefined();
+  state.choice = choice;
+  buttons['arc-use'].dispatchEvent(new Event('click'));
+  expect(g.player.queued?.id).toBe('cart');
+  state.choice = choice;
+  state.begin(new Game(), true);
+  expect(state.choice).toBeUndefined();
+  events.abort();
+});
+
+it('drops a pending choice if its target moved before confirmation', () => {
+  const { buttons, state, actions } = setup();
+  const events = new AbortController();
+  bindCommands(state, actions, events.signal);
+  const g = state.game;
+  g.start();
+  state.choice = { room: 'hall', id: 'cart', cell: { x: 2, y: 4 }, position: g.props.cart, offset: { x: 0, y: 0 } };
+  g.props.cart = { x: 4, y: 5 };
+  buttons['arc-use'].dispatchEvent(new Event('click'));
+  expect(g.player.queued).toBeUndefined();
+  expect(g.player.route).toEqual([]);
+  expect(state.choice).toBeUndefined();
+  events.abort();
+});
+
+it.each(['bay', 'vent'] as const)('separates walking from the selected action in %s', room => {
+  const { buttons, state, actions } = setup();
+  const events = new AbortController();
+  bindCommands(state, actions, events.signal);
+  const g = state.game;
+  if (room === 'bay') g.startBayPractice();
+  else g.startVentPractice();
+  const cell = room === 'bay' ? fixtures.purge.def.at(g) : relay.tools;
+  const anchor = { cell, position: cell, offset: pt(0, 0) };
+  const choice = room === 'bay' ? { ...anchor, room, id: 'purge' } as const : { ...anchor, room, id: 'tools' } as const;
+  state.choice = choice;
+  buttons['arc-walk'].dispatchEvent(new Event('click'));
+  expect(g.player.route.at(-1)).toEqual(cell);
+  expect(g.bay.order).toBeUndefined();
+  expect(g.ventilation.order).toBeUndefined();
+  state.choice = choice;
+  buttons['arc-use'].dispatchEvent(new Event('click'));
+  expect(room === 'bay' ? g.bay.order : g.ventilation.order).toBe(choice.id);
+  expect(state.choice).toBeUndefined();
   events.abort();
 });

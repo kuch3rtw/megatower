@@ -29,7 +29,7 @@ export function createRoutesLayer(surfaceLayer: SurfaceLayer, paintLayer: PaintL
     if (g.player.route.length) ring(prev, 52 * camera.s, mint);
   }
   const preview = new PatrolPreview();
-  function overlay(g: Game, aim: string, trail?: Point[]) {
+  function overlay(g: Game, aim: string, trail?: Point[], previewing = false) {
     const s = camera.s;
     drawSectors(g, false);
     if (trail) {
@@ -45,7 +45,12 @@ export function createRoutesLayer(surfaceLayer: SurfaceLayer, paintLayer: PaintL
       if (g.zone.warehouse && !g.player.quiet)
         ring(screen(g.player.pos), 135 * s * (Math.round(g.player.pos.y) === 5 ? 3.3 : 1.75), '#65d7fa9c');
     }
-    if (g.zone.warehouse) drawRoute(g);
+    if (g.zone.warehouse) {
+      output.c.save();
+      if (previewing) output.c.globalAlpha *= .3;
+      drawRoute(g);
+      output.c.restore();
+    }
     if (aim === 'blink') {
       for (let x = firstCell; x <= lastCell; x++)
         for (let y = firstCell; y <= lastCell; y++) {

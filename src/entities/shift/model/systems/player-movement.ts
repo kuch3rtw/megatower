@@ -48,6 +48,16 @@ export class PlayerMovement extends SessionSystem<MovementContext> {
     this.focus = undefined;
     this.queued = undefined;
   }
+  planWalk(to: Point, paused = false) {
+    const g = this.context;
+    const keep = g.routes.prefix(paused);
+    const from = keep.at(-1) ?? this.pos;
+    const steps = g.routes.walkRoute(from, to);
+    if (!steps) return;
+    // A turn back along the same edge can begin immediately, even mid-step.
+    const reverse = !g.passages.transit && !paused && keep.length && steps.length && dist(this.pos, steps[0]) < 1;
+    return reverse ? steps : [...keep, ...steps];
+  }
   go(to: Point, paused = false) {
     const g = this.context;
     if (g.locked || g.ventilation.changingFloor || g.devices.cutting) return false;
@@ -57,18 +67,14 @@ export class PlayerMovement extends SessionSystem<MovementContext> {
       // A tap on the backdrop or on scenery still brings Ren out.
       if (!g.routes.clear(to)) return true;
     }
-    const keep = g.routes.prefix(paused);
-    const from = keep.at(-1) ?? this.pos;
-    const steps = g.routes.walkRoute(from, to);
-    if (!steps) {
+    const route = this.planWalk(to, paused);
+    if (!route) {
       if (g.routes.blockedByVault(to)) g.security.explainEntry();
       else g.events.note('Здесь нет прохода');
       return false;
     }
-    // A turn back along the same edge can begin immediately, even mid-step.
-    const reverse = !g.passages.transit && !paused && keep.length && steps.length && dist(this.pos, steps[0]) < 1;
     g.orders.cancelRoom();
-    this.route = reverse ? steps : [...keep, ...steps];
+    this.route = route;
     g.orders.cancelTasks();
     g.orders.clearEntryHint();
     this.queued = undefined;
