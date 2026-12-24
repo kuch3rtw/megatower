@@ -59,7 +59,7 @@ export function createIntentPainter(surface: SurfaceLayer, geometry: GeometryLay
       const red = '#ff7865';
       draw([foot, tip], red, 2);
       draw([ahead(.66, -.24), tip, ahead(.66, .24)], red, 2.5);
-      for (const cell of guard.rear) {
+      for (const cell of guard.disabled || walkOnly ? [] : guard.rear) {
         const p = screen(cell);
         const r = Math.max(9, 64 * camera.s);
         draw([pt(p.x-r,p.y),pt(p.x,p.y-r/2),pt(p.x+r,p.y),pt(p.x,p.y+r/2),pt(p.x-r,p.y)], mint, 1.6);
@@ -71,7 +71,7 @@ export function createIntentPainter(surface: SurfaceLayer, geometry: GeometryLay
         dot(p, 2.5, red);
       }
       const pin = badgePoint(npc.pos, npc.heading, npc.badgeLift(g));
-      if (npc.badge(g) && !guard.inspect) {
+      if (npc.badge(g) && !guard.inspect && !guard.disabled && !walkOnly) {
         const tint = guard.id === 'watch' ? '#65e2ff' : amber;
         const { left, total } = guard.window;
         const available = guard.rear.length && !npc.scanning && !(guard.id === 'patrol' && g.reader.cardCheck);

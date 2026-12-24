@@ -1,4 +1,4 @@
-import { clear, firstCell, lastCell, fixed, dist, Game, seconds, pt, otherSide, type Point } from '../../../entities/shift';
+import { clear, firstCell, lastCell, fixed, dist, Game, pt, otherSide, type Point } from '../../../entities/shift';
 import { roomWidth } from '../projection';
 import type { Prop } from './assets';
 import type { SurfaceLayer } from './surface';
@@ -137,15 +137,10 @@ export function createCargoLayer(inputs: Inputs) {
     output.c.restore();
   }
 
-  function cartHints(g: Game, cart: Point, feedback: boolean) {
+  function cartHints(g: Game, cart: Point) {
     if (g.props.rattle) {
       const t = 1 - (g.props.rattlePhase % 1);
       const handle = screen(cart, 1.66);
-      if (feedback && !g.chase.local && camera.contains(handle)) {
-        output.c.save();
-        label(pt(handle.x - 26, handle.y - 30), 'Грохот · ' + Math.ceil(seconds(g.props.rattle)) + ' с', amber, handle);
-        output.c.restore();
-      }
       glow(handle, (70 + 45 * t) * camera.s, '#ffb23891');
       for (let i = 0; i < 2; i++) {
         const radius = (0.5 * i + t) % 1;

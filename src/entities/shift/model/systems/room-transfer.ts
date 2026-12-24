@@ -14,7 +14,7 @@ type TransferContext = {
   readonly door10: Pick<ReceivingDoorView, 'canEnterReceiving' | 'inside' | 'landing' | 'progress' | 'receivingBlocker'> &
     Pick<ReceivingDoorCommands, 'cancelCrossing' | 'cross' | 'requestCrossing'>;
   readonly ventilation: Pick<VentilationView, 'inside'>;
-  readonly passages: Pick<PassagesView, 'transit'>;
+  readonly passages: Pick<PassagesView, 'transit' | 'waitingInside'>;
   readonly lift: Pick<LiftView, 'ascending'>;
   readonly cargo: Pick<CargoView, 'carried'>;
   readonly events: Pick<EventsCommands, 'clearEffect' | 'clearMessage' | 'respond' | 'showEffect' | 'signal'>;
@@ -37,7 +37,7 @@ export class RoomTransfer extends SessionSystem<TransferContext> {
       !g.started ||
       g.locked ||
       g.ventilation.inside ||
-      g.passages.transit ||
+      (g.passages.transit && !g.passages.waitingInside) ||
       g.lift.ascending ||
       g.door10.progress < 1
     ) return;

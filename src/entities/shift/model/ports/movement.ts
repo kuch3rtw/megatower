@@ -52,6 +52,7 @@ export interface OrdersCommands {
 }
 
 export interface PassagesView {
+  exitFor(target: Point): Point | undefined;
   exit(id: Passage, from: Point): Point | undefined;
   readonly transit?: Readonly<Crossing>;
   readonly exposedAtTunnel: boolean;

@@ -9,7 +9,7 @@ type MovementContext = {
   readonly locked: boolean;
   readonly cargo: Pick<CargoView, 'carried'>;
   readonly events: Pick<EventsCommands, 'clearMessage' | 'note'>;
-  readonly passages: Pick<PassagesView, 'beforeVault' | 'transit' | 'waitingInside'> &
+  readonly passages: Pick<PassagesView, 'beforeVault' | 'transit' | 'waitingInside' | 'exitFor'> &
     Pick<PassagesCommands, 'cancelVaultJump' | 'exitTowards'>;
   readonly security: Pick<SecurityCommands, 'explainEntry'>;
   readonly ventilation: Pick<VentilationView, 'changingFloor' | 'inside'>;
@@ -51,7 +51,8 @@ export class PlayerMovement extends SessionSystem<MovementContext> {
   }
   planWalk(to: Point, paused = false) {
     const g = this.context;
-    const keep = g.routes.prefix(paused);
+    const exit = g.passages.waitingInside && g.passages.exitFor(to);
+    const keep = exit ? [exit] : g.routes.prefix(paused);
     const from = keep.at(-1) ?? this.pos;
     const steps = g.routes.walkRoute(from, to);
     if (!steps) return;

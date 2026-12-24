@@ -45,7 +45,7 @@ export function itemOrders(g: Orders, commands: ItemCommands, route: Route, exec
     const command = commands[selected];
     if (!g.targets.canInteract(selected) || command.canApproach?.() === false || command.ready?.() === false) return;
     const id = command.redirect?.() ?? selected;
-    const steps = alreadyInReach(id, 0) ? g.player.route : route.plan(id, commands[id], paused, 0);
+    const steps = !g.passages.waitingInside && alreadyInReach(id, 0) ? g.player.route : route.plan(id, commands[id], paused, 0);
     if (steps) return { id, steps, label: label(id) };
   }
 

@@ -1,5 +1,5 @@
 import type {
-  EventsCommands, PlayerCommands, PlayerView, ReceivingDoorView, RoutesView, SecurityCommands,
+  EventsCommands, PassagesView, PlayerCommands, PlayerView, ReceivingDoorView, RoutesView, SecurityCommands,
   StationCommands, TargetsView,
 } from '../ports';
 import { bay, hall } from '../rooms';
@@ -15,7 +15,8 @@ type Dependencies = {
   readonly locked: boolean;
   readonly player: Pick<PlayerView, 'pos' | 'queued' | 'route'> & Pick<PlayerCommands, 'approachItem' | 'select'>;
   readonly security: Pick<SecurityCommands, 'explainEntry'>;
-  readonly targets: Pick<TargetsView, 'canInteract' | 'near'>;
+  readonly targets: Pick<TargetsView, 'canInteract' | 'near' | 'at'>;
+  readonly passages: Pick<PassagesView, 'waitingInside' | 'exitFor'>;
 };
 
 export class ItemRoute extends SessionSystem<Dependencies> {
@@ -25,7 +26,8 @@ export class ItemRoute extends SessionSystem<Dependencies> {
 
   plan(id: Item, command: RouteRules, append: boolean, requested: number) {
     const { routes, player, targets, door10 } = this.context;
-    const keep = routes.prefix(append);
+    const exit = this.context.passages.waitingInside && this.context.passages.exitFor(targets.at(id));
+    const keep = exit ? [exit] : routes.prefix(append);
     const from = keep.at(-1) ?? player.pos;
     const layout = door10.inside ? bay : hall;
     let best: Point[] | undefined;

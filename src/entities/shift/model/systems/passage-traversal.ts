@@ -67,10 +67,13 @@ export class PassageTraversal extends SessionSystem<Dependencies> {
     return !g.door10.inside && ((!g.patrolGuard.inside && dist(p, g.patrolGuard.pos) < 0.8) || !!(g.patrol.next && same(g.patrol.next, p)) ||
       (g.capture && !!duty && !duty.inside && dist(p, duty.pos) < .8));
   }
-  exitTowards(target: Point) {
+  exitFor(target: Point) {
+    if (!this.waitingInside) return;
     const { from, to } = this.transit!;
-    // A tap on the rack itself is equidistant and continues the current crossing.
-    return this.leaveTunnel(dist(target, from) < dist(target, to));
+    return dist(target, from) < dist(target, to) ? from : to;
+  }
+  exitTowards(target: Point) {
+    return this.leaveTunnel(this.exitFor(target) === this.transit?.from);
   }
   leaveTunnel(back = false) {
     const g = this.context;

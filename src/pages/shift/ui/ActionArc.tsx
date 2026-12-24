@@ -1,7 +1,7 @@
 import { Button } from '../../../shared/ui/Button';
 
 export function ActionArc() {
-  return <div id="action-arc" role="group" aria-labelledby="arc-title" hidden>
+  return <div id="action-arc" role="group" aria-labelledby="arc-title" aria-describedby="arc-hint" hidden>
     <svg className="arc-track" viewBox="0 0 220 116" aria-hidden="true">
       <defs>
         <linearGradient id="arc-ink">
@@ -30,10 +30,12 @@ export function ActionArc() {
     </Button>
     <div className="arc-heading">
       <span id="arc-title" />
+      <span id="arc-hint" />
       <Button id="arc-dismiss" aria-label="Отменить выбор">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M5 15 15 5" /></svg>
       </Button>
     </div>
-    <i aria-hidden="true" />
+    <div className="arc-leader" aria-hidden="true" />
+    <div className="arc-target" aria-hidden="true" />
   </div>;
 }

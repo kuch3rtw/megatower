@@ -76,3 +76,15 @@ it('renders a ventilation command and sends it to the active session', () => {
     contextView.publish({});
   }
 });
+
+it('mutes unrelated suggestions during a goal cue without hiding direct selections or stop', () => {
+  const { g, input } = setup();
+  input.priority = '09';
+  input.hint = 'cart';
+  expect(selectContext(input).description).toBeUndefined();
+  g.player.focus = 'cart';
+  expect(selectContext(input).description?.name).toBe('Грузовая платформа');
+  g.player.focus = undefined;
+  g.player.go(pt(6, 6), false);
+  expect(selectContext(input).buttons.some(b => b.command === 'stop')).toBe(true);
+});

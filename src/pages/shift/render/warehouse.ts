@@ -190,6 +190,14 @@ export function createWarehouseLayer(inputs: Inputs) {
       const goal = g.player.route.at(-1);
       output.c.save();
       output.c.globalAlpha = goal && g.zone.warehouse && behind(goal) ? 0.35 : opacity(cart, 200, 94);
+      // A brief translucent silhouette shows the slide behind the lift stack.
+      // Keep the normal depth mask for hit testing.
+      if (effect?.kind === 'cart' && age < 1.4 && options.feedback !== false) {
+        output.c.save();
+        output.c.globalAlpha *= .52 * ease((1.4 - age) / .55);
+        props.get('cart')!.draw(cart, 0, 1, true);
+        output.c.restore();
+      }
       sprite('cart', cart);
       const base = screen(cart);
       const grip = g.props.cartMoved ? undefined : cartGrip(base, s, p => props.get('cart')!.contains(p, base));
@@ -306,7 +314,7 @@ export function createWarehouseLayer(inputs: Inputs) {
   }
 
   function drawPrompts(g: Game, clock: number, options: FrameOptions, age: number, cart: Point) {
-    const { selected, aim = '', throwAt, hint, showAdvice = true, feedback = true } = options;
+    const { selected, aim = '', throwAt, hint, showAdvice = true } = options;
     const { s } = camera;
     const effect = g.events.effect;
     const box = g.cargo.parcel;
@@ -327,9 +335,9 @@ export function createWarehouseLayer(inputs: Inputs) {
       output.c.globalAlpha = 1;
     }
     if (g.lift.moving) glow(screen(fixed.lift, g.lift.platformHeight), 270 * s, '#55e4f43c');
-    if (!aim) cartHints(g, cart, feedback);
+    if (!aim) cartHints(g, cart);
     tags.clear();
-    if (g.passages.waitingInside) {
+    if (g.passages.waitingInside && !options.arc) {
       const tr = g.passages.transit!;
       for (const exit of [tr.from, tr.to]) ring(screen(exit), 57 * s, g.vision.sees(exit) ? red : mint, 2);
       if (showAdvice) label(screen(fixed.tunnel, 1.7), 'В укрытии', mint);

@@ -51,7 +51,7 @@ it('retains the suggested action while suppressing the tutorial and route instru
   g.started = true;
   g.vault.hasCard = true;
   expect(contextItem(g, 'door')).toBe('door');
-  expect(objective(g, 'full')).toContain('Приложи');
+  expect(objective(g, 'full')).toBe('Карта №09 у тебя');
   for (const mode of modes.slice(1)) expect(objective(g, mode)).toBe('Забери кейс К-17');
   g.security.diagnosticLeft = 3;
   for (const mode of modes) expect(objective(g, mode)).toBe('Забери кейс К-17');

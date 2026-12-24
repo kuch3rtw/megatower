@@ -2,7 +2,7 @@ import { onSign, receivingSign } from '../receiving-sign';
 import { portal, dist, fixtures, hitPanel, names, pt, relay, type InteractionId, type Item, type Game, type Point } from '../../../entities/shift';
 import { doorwayStep, hitsCase, vaultFloor } from '../vaultTap';
 import { ventHit, ventScreen } from '../ventilation';
-import { describe } from '../ui/context/items';
+import { inspectItem } from '../ui/context/items';
 import type { ShiftSession, Sync, View } from './session';
 
 export type Picking = Pick<View, 'camera' | 'floor' | 'hit' | 'hitGuard' | 'hitsReceiving' | 'hitsVaultReader' | 'screen'>;
@@ -44,14 +44,14 @@ export function sceneTarget(g: Game, view: Picking, { p, origin, pressedGuard }:
   const cell = floor(p);
   const q = doorwayStep(g, cell, p, screen, camera.s, paused) ?? cell;
   // Keep the walkable cell behind the load usable even inside the stop radius.
-  if (g.player.route.length && !paused && dist(p, screen(g.player.pos, 1 + g.lift.platformHeight)) < 17 &&
+  if (!g.passages.waitingInside && g.player.route.length && !paused && dist(p, screen(g.player.pos, 1 + g.lift.platformHeight)) < 17 &&
       !g.targets.near('lift', q) && !vaultFloor(g, q)) return { stop: true } as const;
   return { cell: q };
 }
 
-export function createTap(state: Pick<ShiftSession, 'game' | 'paused' | 'aim' | 'choice' | 'inspectTen'>,
+export function createTap(state: Pick<ShiftSession, 'game' | 'paused' | 'aim' | 'choice' | 'inspectPass' | 'inspection'>,
   view: Picking,
-  detail: HTMLElement, sync: Sync, finish: () => void) {
+  detail: HTMLElement, sync: Sync) {
   const { camera, floor, hit, hitsReceiving, screen } = view;
   function offset(p: Point, base: Point) {
     return pt((p.x - base.x) / camera.s, (p.y - base.y) / camera.s);
@@ -89,7 +89,8 @@ export function createTap(state: Pick<ShiftSession, 'game' | 'paused' | 'aim' | 
         };
       } else {
         const id = target.receiving ? '10' : target.id;
-        if (id && !g.passages.transit && !g.player.hidden) {
+        if (id) {
+          if (g.passages.transit && !g.passages.waitingInside) return;
           const sign = id === '10' && !g.door10.inside && onSign(p, receivingSign(screen, camera.s));
           const projected = sign ? g.door10.landing : view.floor(p);
           const floorCell = g.door10.inside ? projected : doorwayStep(g, projected, p, screen, camera.s, paused) ?? projected;
@@ -100,33 +101,34 @@ export function createTap(state: Pick<ShiftSession, 'game' | 'paused' | 'aim' | 
             position: id === '10' ? g.door10.landing : fixtures[id].def.at(g),
             offset: offset(sign ? screen(portal, 1.2) : p, base),
           };
-        } else if (target.receiving) g.transfer.approach(paused);
-        else if (target.id) {
-          fixtures[target.id].activate(g, paused);
-          if (g.outcome) finish();
         } else if (target.stop) g.player.stop();
         else if (target.cell) g.player.go(target.cell, paused);
       }
       sync();
       return;
     }
-    state.inspectTen = !aim && hitsReceiving(g, p);
-    if (state.inspectTen) {
-      g.player.select(undefined);
-      detail.className = '';
-      detail.textContent = 'Дверь 10 · Нужен пропуск дежурного в голубом';
-      sync();
-      return;
-    }
     if (!g.started) {
-      const focus = hit(g, p) ?? undefined;
+      const doorTen = hitsReceiving(g, p);
+      const reader = view.hitsVaultReader(g, p);
+      const guard = !doorTen && !reader && (pressedGuard || view.hitGuard(g, p));
+      const top = screen(g.player.pos, 2.05 + g.lift.platformHeight);
+      const bottom = screen(g.player.pos, .5 + g.lift.platformHeight);
+      const ren = !doorTen && !reader && !guard &&
+        dist(p, pt(top.x, Math.max(top.y, Math.min(bottom.y, p.y)))) < Math.max(10, 47 * camera.s);
+      const focus = doorTen || guard || ren ? undefined : reader ? 'door' : hit(g, p) ?? undefined;
+      state.inspectPass = doorTen || guard === 'watch' ? '10' : guard === 'patrol' ? '09' : undefined;
       g.player.select(focus);
       detail.scrollTop = 0;
-      detail.className = focus ? '' : 'advice';
-      if (focus)
-        detail.textContent =
-          names[focus] + ' · ' + (focus === 'case' ? 'Для входа нужна карта №09' : describe[focus]);
-      else detail.textContent = 'Нажми «Начать вылазку», затем коснись пола, чтобы Рэн пошёл туда.';
+      detail.className = focus || state.inspectPass || ren ? '' : 'advice';
+      const title = doorTen ? 'Дверь №10 · Приёмка' : guard === 'watch' ? 'Дежурный · №10'
+        : guard ? 'Патрульный · №09' : ren ? 'Рэн' : focus ? names[focus] : '';
+      const hint = doorTen ? 'Пропуск у дежурного в голубом'
+        : guard ? 'В вылазке коснись охранника. Карту можно украсть со спины'
+        : ren ? 'В режиме «Тихо» можно подкрасться со спины' : focus ? inspectItem(focus) : '';
+      const cell = floor(p);
+      state.inspection = title ? { title, detail: hint, cell, offset: offset(p, screen(cell)), guard: guard || undefined, hero: ren } : undefined;
+      detail.textContent = title ? title + ' · ' + hint : 'Нажми «Начать вылазку», затем коснись пола, чтобы Рэн пошёл туда.';
+      sync();
       return;
     }
     // A small release drift off the latch must not send Ren behind the case.

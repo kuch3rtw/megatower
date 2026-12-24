@@ -121,6 +121,6 @@ export function objective(g: ObjectiveState, mode: HintMode, descent = false) {
       : g.vault.doorLocked && g.cargo.behindDoor
       ? suggest('Забери кейс через перила')
       : g.vault.canScanCard
-      ? suggest('Приложи карту к двери 09')
+      ? suggest('Карта №09 у тебя')
       : 'Забери кейс К-17 и вернись в лифт';
 }

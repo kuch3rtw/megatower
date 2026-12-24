@@ -8,16 +8,22 @@ export function accessInfo(g: Game, id: Pass) {
   const ready = vault ? g.vault.hasCard : g.door10.canEnterReceiving || g.door10.inside;
   const guard = vault ? g.patrolGuard : g.watch;
   const owner = !blocked && !ready && guard?.inside === g.door10.inside && guard.badge(g) === id ? guard : undefined;
+  const obstruction = vault ? 'patrol' : g.door10.receivingBlocker;
   const occupied = vault ? g.vault.vaultOccupied ||
     (!g.patrolGuard.inside && g.player.pos.y >= threshold.y && dist(g.patrolGuard.pos, threshold) < .8)
-    : !!g.door10.receivingBlocker;
+    : !!obstruction;
+  const danger = ready && occupied && !blocked;
+  const hazard = !danger ? undefined : obstruction === 'watched' ? 'Выход под наблюдением'
+    : obstruction === 'duty' ? 'Дежурный в проходе'
+    : !vault || g.vault.vaultOccupied ? 'Патрульный в проходе' : 'Патрульный у двери';
+  const sentry = !danger || obstruction === 'watched' ? undefined : obstruction === 'duty' ? g.watch : g.patrolGuard;
   const text = blocked ? '№09 заблокирована · Обход через перила'
-    : vault && g.vault.open ? '№09 открыта · Пройди через проём'
-    : ready && occupied ? 'У двери охранник · Дай ему отойти'
+    : hazard ? hazard
+    : vault && g.vault.open ? 'Хранилище открыто'
     : g.door10.inside ? 'Выход на склад'
-    : ready ? vault ? 'Карта №09 у тебя · Открой хранилище' : 'Карта №10 у тебя · Вход в приёмку'
+    : ready ? vault ? 'Карта №09 у тебя' : 'Карта №10 у тебя'
     : vault ? 'Карта №09 у патрульного' : 'Карта №10 у дежурного в голубом';
-  return { blocked, occupied, ready, owner, text };
+  return { blocked, occupied, ready, owner, text, hazard, sentry };
 }
 
 export function createAccessFocus() {
@@ -44,5 +50,30 @@ export function createAccessFocus() {
     const id = selected ?? (!otherChoice && !g.chase.local ? acquired : undefined);
     if (!id || (id === '09' && !hall)) return;
     return id;
+  };
+}
+
+export function createCargoFocus() {
+  let previous: Game | undefined;
+  let open = false, carried = false, until = 0;
+  let goal: 'case' | 'lift' | undefined;
+  return (g: Game) => {
+    if (previous !== g) {
+      previous = g;
+      goal = undefined;
+    } else if (g.cargo.carried && !carried) {
+      goal = 'lift';
+      until = g.time + 4 * pace;
+    } else if (g.vault.open && !open && g.cargo.parcel.kind === 'home') {
+      goal = 'case';
+      until = g.time + 4 * pace;
+    }
+    open = g.vault.open;
+    carried = g.cargo.carried;
+    if (g.time >= until || (goal === 'case' && (!open || g.cargo.parcel.kind !== 'home')) ||
+        (goal === 'lift' && !carried)) goal = undefined;
+    if (!g.zone.warehouse || g.locked || g.chase.local || g.security.alarm || g.passages.transit ||
+        g.lift.moving || g.lift.departing || g.vision.danger) return;
+    return carried && g.targets.near('lift') ? 'lift' : goal;
   };
 }

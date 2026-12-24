@@ -12,7 +12,8 @@ export function guardPlan(g: Game, id: GuardId, floor: Point, paused: boolean) {
   const pass = ten ? '№10 · Приёмка' : '№09 · Хранилище';
   const owned = ten ? g.door10.hasTen : g.vault.hasCard;
   const blocked = !ten && g.vault.doorLocked;
-  const eligible = !owned && !blocked && !guard.pursuit && !g.lift.ascending && !g.chase.local;
+  const sheltered = g.player.hidden || g.passages.waitingInside;
+  const eligible = !sheltered && !owned && !blocked && !guard.pursuit && !g.lift.ascending && !g.chase.local;
   const canTry = eligible && !guard.scanning;
   const window = stopWindow(g, guard);
   const near = g.theft.canTakeAt(id, g.player.pos);
@@ -45,15 +46,19 @@ export function guardPlan(g: Game, id: GuardId, floor: Point, paused: boolean) {
   const walkSteps = walk && g.player.planWalk(walk, paused);
   const steps = meeting ? g.player.planWalk(meeting.cell, paused) : walkSteps;
   const danger = meeting && forecast ? forecast.danger : steps?.filter(dangerous) ?? [];
-  const reason = guard.pursuit || g.chase.local ? 'В погоне украсть нельзя'
+  const chasing = !!guard.pursuit || !!g.chase.local;
+  const offRoute = guard.sound || (!ten && g.patrol.mode !== 'patrol');
+  const reason = chasing ? 'В погоне украсть нельзя'
     : blocked ? '№09 заблокирована'
     : owned ? 'Карта уже у тебя'
+    : sheltered ? 'Из укрытия украсть нельзя'
     : g.lift.ascending ? 'Дождись остановки лифта'
     : meeting ? ''
     : guard.scanning || (near && !ten && g.reader.cardCheck) ? 'Дождись конца проверки'
-    : !steal ? !window.left ? 'Нет остановки для перехвата' : rear.length ? 'Не успеть за спину' : 'Нет подхода со спины' : '';
+    : !steal && offRoute ? 'Охранник отвлёкся · Подожди'
+    : !steal ? !window.left ? 'Пока нет подходящей остановки' : rear.length ? 'Не успеть за спину' : 'Нет подхода со спины' : '';
   return { id, name, pass, rear, steal, walk, walkSteps, steps, danger, reason, approach, near,
     meeting, forecast: forecast?.plan, window, inspect: owned && !guard.pursuit,
-    disabled: !!guard.pursuit || (!owned && (!eligible || (!steal && !meeting))) };
+    chasing, disabled: !!guard.pursuit || (!owned && (!eligible || (!steal && !meeting))) };
 }
 export type GuardPlan = ReturnType<typeof guardPlan>;

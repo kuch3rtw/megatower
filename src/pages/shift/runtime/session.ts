@@ -13,7 +13,7 @@ export type Zoom = (z: number, from?: Point, to?: Point) => void;
 export type ActionChoice = (
   | { room: 'hall' | 'bay'; id: InteractionId | '10' }
   | { room: 'vent'; id: RelayAction }
-  | { room: 'guard'; id: GuardId; inside: boolean; plan?: GuardPlan; inspect?: boolean }
+  | { room: 'guard'; id: GuardId; inside: boolean; plan?: GuardPlan }
 ) & {
   cell: Point;
   position: Point;
@@ -27,7 +27,9 @@ export class ShiftSession {
   practice?: Practice;
   previous?: Point[];
   choice?: ActionChoice;
-  inspectTen?: boolean;
+  inspection?: { title: string; detail: string; cell: Point; offset: Point; guard?: GuardId; hero: boolean };
+  inspectPass?: '09' | '10';
+  goal?: 'case' | 'lift';
   access?: '09' | '10';
   hintMode: HintMode = 'full';
   aim: Aim = '';
@@ -43,7 +45,9 @@ export class ShiftSession {
 
   begin(game: Game, start: boolean, practice?: Practice) {
     this.choice = undefined;
-    this.inspectTen = false;
+    this.inspection = undefined;
+    this.inspectPass = undefined;
+    this.goal = undefined;
     this.access = undefined;
     this.game = game;
     this.practice = practice;

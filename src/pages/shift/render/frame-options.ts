@@ -5,7 +5,7 @@ import type { Aim } from '../../../features/shift-controls';
 export interface FrameOptions {
   intro?: 'hall' | 'vent' | 'bay';
   effect?: import('../runtime/consequence').Consequence;
-  arc?: Point & { below: boolean; steps?: readonly Point[] };
+  arc?: Point & { below: boolean; target?: Point; steps?: readonly Point[] };
   preview?: () => Intent | undefined;
   selected?: Item;
   access?: '09' | '10';

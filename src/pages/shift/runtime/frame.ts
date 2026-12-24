@@ -1,5 +1,5 @@
 import { createOrientation } from '../orientation';
-import { createAccessFocus } from '../access';
+import { createAccessFocus, createCargoFocus } from '../access';
 import { updateActionArc } from './action-arc';
 import { previewTap, previewItem, previewVent } from './intent';
 import { isItem, type Press } from './tap';
@@ -17,6 +17,7 @@ export function createFrame(state: ShiftSession, view: View,
   const { camera, draw } = view;
   const orientation = createOrientation();
   const accessFocus = createAccessFocus();
+  const cargoFocus = createCargoFocus();
   return function frame(now: number, dt: number) {
     const { game: g, paused, previous, lesson, hintMode, history: { guide } } = state;
     if (g.started && !paused && !g.outcome && !dialog.open && !document.hidden) {
@@ -51,18 +52,21 @@ export function createFrame(state: ShiftSession, view: View,
       guide && !g.chase.local && g.zone.warehouse && !g.locked && !g.security.alarm && !paused && !aim && !throwAt,
     );
     const showAdvice = shows(hintMode, 'advice');
-    const arc = updateActionArc(state, camera, view.screen);
+    const arc = updateActionArc(state, view);
     const choice = state.choice;
     const holding = press && g.started && !g.passages.transit && !g.player.hidden;
     const selected = pressed === 'rail' || pressed === 'tunnel' ? pressed : g.player.focus;
     const focus = choice?.id ?? selected;
-    const pass = focus === '10' || (!g.started && state.inspectTen) ? '10' :
+    const pass = !g.started && state.inspectPass ? state.inspectPass : focus === '10' ? '10' :
       focus === 'door' || (focus === 'case' && g.cargo.behindDoor) ? '09' : undefined;
     state.access = accessFocus(g, pass, !!choice || !!g.theft.intercepting);
-    sync(hint, true);
+    const cargo = cargoFocus(g);
+    state.goal = showAdvice && !choice && !aim && !holding && !state.access ? cargo : undefined;
+    const guiding = !!state.goal || !!state.access;
+    sync(guiding ? undefined : hint, true);
     draw(g, now, {
-      arc, access: state.access, effect: choice?.effect,
-      intro: orientation(g, showAdvice && !g.theft.pending && !aim && !choice && !holding && !paused),
+      arc, access: pass ? state.access : undefined, effect: choice?.effect,
+      intro: orientation(g, showAdvice && !guiding && !g.theft.pending && !aim && !choice && !holding && !paused),
       preview: choice && arc
         ? () => {
           if (choice.room === 'guard') {
@@ -75,7 +79,7 @@ export function createFrame(state: ShiftSession, view: View,
         : holding ? () => previewTap(g, view, press, paused) : undefined,
       selected: choice?.room === 'hall' && choice.id !== '10' && isItem(choice.id) ? choice.id : selected,
       aim, trail: previous, throwAt, showAdvice,
-      hint: showAdvice ? hint : undefined,
+      hint: showAdvice && !guiding ? hint : undefined,
       feedback: shows(hintMode, 'feedback'),
     });
     const continuous = !paused && !dialog.open && !g.outcome;

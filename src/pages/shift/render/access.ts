@@ -1,23 +1,40 @@
 import { accessInfo } from '../access';
-import { type Game } from '../../../entities/shift';
+import { pt, type Game } from '../../../entities/shift';
 import type { FrameOptions } from './frame-options';
 import type { GeometryLayer } from './geometry';
 import type { PaintLayer } from './paint';
 import type { SurfaceLayer } from './surface';
 
 export function createAccessPainter(surface: SurfaceLayer, geometry: GeometryLayer, paint: PaintLayer) {
-  const { camera, output, amber, red, mint, between } = surface;
+  const { camera, output, amber, red, between } = surface;
   const { reader, receivingReader, badgePoint } = geometry;
   const { dot } = paint;
+  const { screen } = surface;
+  const ink = '#061521';
   return function paintAccess(g: Game, clock: number, options: FrameOptions) {
     const id = options.access ?? (options.intro === 'hall' ? g.watch?.speech(g.time)?.cue : undefined);
+    const phase = clock / 1000;
     if (!id) return;
-    const { blocked, occupied, ready, owner } = accessInfo(g, id);
-    const color = blocked ? red : ready && !occupied ? mint : id === '09' ? amber : '#65e2ff';
+    const { blocked, ready, owner, sentry } = accessInfo(g, id);
+    const color = blocked ? red : id === '09' ? amber : '#65e2ff';
     const lock = id === '09' ? reader() : receivingReader(g);
     const c = output.c;
     c.save();
-    const phase = clock / 1000;
+    if (ready && !blocked) {
+      // The reader already shows its state. Only identify the guard behind the warning.
+      if (sentry && options.access && options.showAdvice !== false && sentry.inside === g.door10.inside) {
+        const head = screen(sentry.pos, 2.25);
+        const pin = pt(head.x, head.y - 8);
+        dot(pin, 8, ink);
+        dot(pin, 6.5, red);
+        c.fillStyle = ink;
+        c.textAlign = 'center';
+        c.font = '900 12px system-ui';
+        c.fillText('!', pin.x, pin.y + 4);
+      }
+      c.restore();
+      return;
+    }
     const radius = 14 + 2 * Math.sin(phase * 5);
     if (owner && options.showAdvice !== false) {
       const pin = badgePoint(owner.pos, owner.heading, owner.badgeLift(g));

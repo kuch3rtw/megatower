@@ -60,6 +60,8 @@ export function createSurfaceLayer(canvas: HTMLCanvasElement) {
       space.bottom = h;
     }
     camera.fit(w, h, frame, space);
+    const context = document.getElementById('context')?.getBoundingClientRect();
+    camera.arcBottom = stacked && context ? context.bottom : frame.bottom;
     const dpi = Math.min(devicePixelRatio, 2.5, Math.sqrt(1800000 / Math.max(1, w * h)));
     const sizeKey = [w, h, dpi].join(',');
     if (displaySize === sizeKey) return;

@@ -11,7 +11,7 @@ it('keeps the active plan if a replacement path fails, then cancels competing or
   const player = new PlayerMovement({
     locked: false, cargo: { carried: false }, events: { note: vi.fn(), clearMessage: vi.fn() },
     ventilation: { inside: false, changingFloor: false }, devices: { cutting: false },
-    passages: { beforeVault: false, cancelVaultJump: vi.fn(), waitingInside: false, exitTowards: vi.fn() },
+    passages: { beforeVault: false, cancelVaultJump: vi.fn(), waitingInside: false, exitFor: vi.fn(), exitTowards: vi.fn() },
     routes: { prefix: () => [], clear: () => true, walkRoute, blockedByVault: () => false },
     security: { explainEntry: vi.fn() }, locker: { leaveLocker: vi.fn() }, orders,
   });

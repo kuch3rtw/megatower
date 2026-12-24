@@ -14,6 +14,7 @@ type Commands = { dispatch(id: Command): void; runContext(id: ContextCommand): v
 
 export function createHud(state: ShiftSession, { camera, screen }: Pick<View, 'camera' | 'screen'>,
   { dispatch, runContext }: Commands, invalidate: () => void) {
+  const empty = new ContextPanel();
   const stealButton = element('steal');
   function sync(hint?: Hint, rendering = false) {
     const { game: g, paused, aim, practice, ready, previous, hintMode, history: { guide } } = state;
@@ -35,37 +36,18 @@ export function createHud(state: ShiftSession, { camera, screen }: Pick<View, 'c
       const label = g.theft.pending ? 'Отменить кражу' : stealTen ? 'Украсть карту 10' : 'Украсть карту';
       if (stealButton.getAttribute('aria-label') !== label) stealButton.setAttribute('aria-label', label);
     }
-    visible('drop', g.cargo.canDrop && !paused && !aim);
+    visible('drop', !state.choice && g.cargo.canDrop && !paused && !aim);
     const urgent = updateMission(g, hintMode, {
-      access: state.access,
+      access: state.choice?.id === 'door' || state.choice?.id === '10' ? undefined : state.access,
       paused, descent: practice === 'descent', ready, previous: !!previous, stealing: !!steal,
     });
     if (!g.started) return;
     if (paused !== toolbar.read().paused) toolbar.publish({ ...toolbar.read(), paused });
     panel.publish({ ...controlState(g, aim, paused), dispatch });
     const choice = state.choice;
-    if (choice?.room === 'guard' && choice.plan) {
-      const { name, pass, reason, danger, id, near } = choice.plan;
-      const npc = id === 'watch' ? g.watch! : g.patrolGuard;
-      const status = npc.visible ? 'Видит Рэна' : npc.suspicion ? 'Насторожен' : npc.wait ? 'На посту' : 'Патрулирует';
-      const { meeting, window } = choice.plan;
-      const time = (t: number) => Math.ceil(Math.max(0, seconds(t))) + ' с';
-      const action = meeting?.stop.activity;
-      const post = action === 'reader' ? 'У двери' : action === 'tablet' ? 'У терминала' :
-        action === 'inspect' ? 'Осмотр груза' : 'Остановка';
-      const detail = choice.inspect ? status + ' · Карта у тебя' : reason ||
-        (meeting ? (danger.length ? 'Опасный путь' : post) + ' · перехват через ' + time(meeting.ready - g.time)
-          : near ? 'Можно украсть с места' : danger.length ? 'Путь на виду' : 'Тихий подход');
-      const remaining = window.left && !choice.plan.inspect && !meeting ? ' · ' + time(window.left) : '';
-      const info = new ContextPanel();
-      info.text(name + ' · ' + pass + remaining, detail, 'action', reason || danger.length ? 'action' : 'feedback');
-      contextView.publish({ panel: info, urgent, dispatch: runContext });
-      return;
-    }
-    if (choice?.effect && !urgent) {
-      const info = new ContextPanel();
-      info.text(choice.effect.title, choice.effect.detail, 'action', 'action');
-      contextView.publish({ panel: info, urgent, dispatch: runContext });
+    if (choice) {
+      // The selected object owns the arc. Don't advertise a nearby action underneath it.
+      contextView.publish({ panel: empty, urgent, dispatch: runContext });
       return;
     }
     if (g.theft.approaching && !urgent && !paused) {
@@ -81,7 +63,7 @@ export function createHud(state: ShiftSession, { camera, screen }: Pick<View, 'c
       contextView.publish({ panel: info, urgent, dispatch: runContext });
       return;
     }
-    const next = selectContext({ g, paused, aim, guide, hintMode, hint }, contextView.read().panel);
+    const next = selectContext({ g, paused, aim, guide, hintMode, hint, priority: state.goal ?? state.access }, contextView.read().panel);
     contextView.publish({ panel: next, urgent, dispatch: runContext });
   }
   return sync;

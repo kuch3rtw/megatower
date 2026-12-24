@@ -18,8 +18,8 @@ function scene(id?: Item, room: 'hall' | 'bay' = 'hall') {
     hitsReceiving: () => false,
     hitsVaultReader: () => false,
   };
-  const state: Pick<ShiftSession, 'game' | 'paused' | 'aim' | 'choice'> = { game, paused: false, aim: '' };
-  const tap = createTap(state, view, {} as HTMLElement, () => {}, () => {});
+  const state: Pick<ShiftSession, 'game' | 'paused' | 'aim' | 'choice' | 'inspection' | 'inspectPass'> = { game, paused: false, aim: '' };
+  const tap = createTap(state, view, {} as HTMLElement, () => {});
   function hold(p = pt(0, 0)) {
     return previewTap(game, view, { p, origin: p, pressedGuard: false }, state.paused);
   }
@@ -246,4 +246,87 @@ it('leaves a walk already in progress intact when checking a locked receiving do
   game.transfer.approach(true);
   expect(game.player.route).toEqual(before);
   expect(game.door10.crossingRequested).toBe(false);
+});
+
+it('links locks to both guards before launch without issuing orders', () => {
+  const { view, state } = scene('case');
+  const g = state.game = new Game();
+  const detail = {} as HTMLElement;
+  let item: Item = 'case';
+  view.hit = () => item;
+  const tap = createTap(state, view, detail, () => {});
+  const p = pt(200, 300);
+  tap(p, p, false);
+  expect(detail.textContent).toContain('№09');
+  for (const [id, pass] of [['patrol', '09'], ['watch', '10']] as const) {
+    view.hitGuard = () => id;
+    tap(p, p, false);
+    expect(detail.textContent).toContain('№' + pass);
+    expect(detail.textContent).toContain('со спины');
+    expect(state.inspectPass).toBe(pass);
+    expect(state.inspection?.guard).toBe(id);
+    expect(state.inspection?.detail).toContain('со спины');
+    expect(state.choice).toBeUndefined();
+  }
+  view.hitGuard = () => false;
+  item = 'cart';
+  tap(p, p, false);
+  expect(detail.textContent).toContain('В вылазке');
+  expect(state.inspection?.detail).toContain('5 с');
+  expect(state.inspection?.guard).toBeUndefined();
+  expect(state.inspectPass).toBeUndefined();
+  expect(g.started || g.props.cartMoved || g.theft.pending).toBe(false);
+  expect(g.player.route).toEqual([]);
+});
+
+it('keeps the locker closed until an action or an actual walk is confirmed', () => {
+  const { game: g, release, state, view } = scene('cart');
+  g.player.relocate(pt(1, 4));
+  g.player.toggleHiding();
+  release(pt(3, 5));
+  expect(state.choice?.id).toBe('cart');
+  expect(g.player.hidden).toBe(true);
+  expect(g.player.queued).toBeUndefined();
+  release();
+  expect(state.choice).toBeUndefined();
+  expect(g.player.hidden).toBe(true);
+  view.hit = () => undefined;
+  release(pt(1, 5));
+  expect(g.player.hidden).toBe(false);
+  expect(g.player.route.at(-1)).toEqual(pt(1, 5));
+  expect(g.props.cartMoved).toBe(false);
+});
+
+it.each(['cart', 'light'] as const)('previews the correct rack exit for %s without leaving', id => {
+  const { game: g, release, state } = scene(id);
+  g.player.relocate(pt(7, 4));
+  g.patrolGuard.pos = pt(1, 2);
+  g.patrolGuard.wait = 10;
+  g.actions.interact('tunnel');
+  g.passages.holdTunnel();
+  for (let i = 0; i < 120; i++) g.tick(1 / 60);
+  expect(g.passages.waitingInside).toBe(true);
+  release(g.targets.at(id));
+  expect(state.choice?.id).toBe(id);
+  const steps = g.actions.planInteraction(id, false)?.steps;
+  expect(steps?.[0]).toEqual(pt(7, id === 'cart' ? 4 : 2));
+  expect(g.passages.waitingInside).toBe(true);
+  expect(g.player.queued).toBeUndefined();
+  release();
+  expect(g.passages.waitingInside).toBe(true);
+  fixtures[id].activate(g, false);
+  expect(g.passages.waitingInside).toBe(false);
+  expect(g.player.route).toEqual(steps);
+  expect(g.player.queued?.id).toBe(id);
+});
+
+it('does not queue a push when tapping during a crossing', () => {
+  const { game: g, release, state } = scene('cart');
+  g.player.relocate(pt(7, 4));
+  g.actions.interact('tunnel');
+  expect(g.passages.transit?.id).toBe('tunnel');
+  release();
+  expect(state.choice).toBeUndefined();
+  expect(g.player.queued).toBeUndefined();
+  expect(g.props.cartMoved).toBe(false);
 });

@@ -43,7 +43,7 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
       g.equipment.canThrow &&
       dist(p, screen(g.player.pos, 1)) < Math.max(18, 96 * camera.s);
     drag =
-      !g.ventilation.inside && !pressedGuard &&
+      !g.ventilation.inside && !g.player.hidden && !g.passages.transit && !pressedGuard &&
       !throwing &&
       !moved &&
       !aim &&

@@ -16,8 +16,20 @@ export const describe: Record<Item, string> = {
   radio: 'Через 4 с отвлечёт охранника',
 };
 
-export const itemsContext: ContextRule = ({ g, guide, hint }, panel) => {
+export function inspectItem(id: Item) {
+  switch (id) {
+    case 'case': return 'Для входа нужна карта №09';
+    case 'cart': return 'В вылазке свайп вправо вызовет грохот на 5 с';
+    case 'rail': return 'Можно перелезть в хранилище без карты';
+    case 'tunnel': return 'Можно проползти под стеллажом и затаиться';
+    default: return describe[id];
+  }
+}
+
+export const itemsContext: ContextRule = ({ g, guide, hint, priority }, panel) => {
   const id = contextItem(g, hint);
+  if (priority && !g.player.focus && !g.security.readingDispatch && id !== priority &&
+      !(priority === '09' && id === 'door')) return true;
   if (id) {
     if (id === 'computer' && g.security.diagnosticLeft) return true;
     if (id === 'computer' && g.security.readingDispatch && !g.security.canDiagnose) {

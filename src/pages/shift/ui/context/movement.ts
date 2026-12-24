@@ -24,7 +24,7 @@ export const movementContext: ContextRule<State> = ({ g }, panel) => {
     return true;
   }
   if (g.player.hidden) {
-    panel.text('Рэн в шкафу', 'Тап по сцене — выйти. Тап по полу сразу задаст путь');
+    panel.text('Рэн в шкафу', 'Тап по полу — выйти. По предмету — выбрать действие');
     return true;
   }
   if (g.passages.beforeVault) {

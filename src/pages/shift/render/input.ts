@@ -1,5 +1,5 @@
 import { onSign, receivingSign } from '../receiving-sign';
-import { fixed, receivingRail, dist, Game, items, pt, type Item, type Point } from '../../../entities/shift';
+import { fixtures, type InteractionId, fixed, receivingRail, dist, Game, items, pt, type Item, type Point } from '../../../entities/shift';
 import { hitsCase, hitsReader, hitsReceivingLeaf, hitsVaultLeaf, vaultFloor, vaultProp } from '../vaultTap';
 import { hitsRack, hitsGrille, hitsCart, hitsCartGrip, hitsComputer } from '../projection';
 import type { GeometryLayer } from './geometry';
@@ -26,7 +26,7 @@ export function createInputLayer(inputs: Inputs) {
   const { passageMarker } = inputs.cargoLayer;
 
   function hitGuard(g: Game, p: Point): 'patrol' | 'watch' | false {
-    if (!g.started || g.player.hidden || g.passages.transit || g.ventilation.inside || g.door10.progress < 1) return false;
+    if ((g.passages.transit && !g.passages.waitingInside) || g.ventilation.inside || g.door10.progress < 1) return false;
     let best = 1, selected: 'patrol' | 'watch' | false = false;
     for (const npc of g.guards) {
       if (npc.inside !== g.door10.inside || npc.crossing || npc.pursuit?.crossing) continue;
@@ -152,5 +152,30 @@ export function createInputLayer(inputs: Inputs) {
     return walking ? vaultTarget : winner;
   }
 
-  return { hit, hitGuard, hitsReceiving, hitsVaultReader };
+  // A tap on a hologram or an overlapping tile still points to the physical control.
+  function itemPin(g: Game, id: InteractionId | '10', fallback: Point): Point {
+    if (id === '10') return screen(inputs.geometryLayer.doorSill(g), 1.8);
+    const mount = fixtures[id].def.mount;
+    if (mount) return screen(mount.p, mount.height);
+    switch (id) {
+      case 'locker': return inputs.workshopLayer.lockerPoint(.23, 1.16, undefined, .06);
+      case 'light': return inputs.workshopLayer.breakerGrip(g.props.power ? 0 : 1).handle;
+      case 'lift': return inputs.geometryLayer.liftPanel(g);
+      case 'case': return screen(g.targets.at(id), g.cargo.parcel.kind === 'home' ? 1.245 : .18);
+      case 'door': return screen(fixed.door, 1.9);
+      case 'cart': return screen(g.props.cart, 1.48);
+      case 'barrel': return screen(g.props.barrel, 1.1);
+      case 'radio': return screen(pt(.4, 6), 1.51);
+      case 'computer': return screen(pt(4.52, .23), 1.19);
+      case 'rail': return screen(g.targets.at(id), 1.03);
+      case 'service': return screen(fixed.service, .07);
+      case 'tunnel': {
+        const rack = g.targets.at(id);
+        return screen(pt(rack.x, rack.y + .56), 1.04);
+      }
+      default: return fallback;
+    }
+  }
+
+  return { hit, hitGuard, hitsReceiving, hitsVaultReader, itemPin };
 }

@@ -32,7 +32,7 @@ export function mountShift(canvas: HTMLCanvasElement) {
   const dialogs = createDialogs(state, dialog, reset, invalidate);
   const commands = bindCommands(state, { ...dialogs, reset, sync: () => sync() }, signal);
   const sync = createHud(state, view, commands, invalidate);
-  const tap = createTap(state, view, element('detail'), sync, dialogs.finish);
+  const tap = createTap(state, view, element('detail'), sync);
   const gestures = bindGestures(canvas, state, view, { invalidate, sync, tap }, signal);
   const frame = createFrame(state, view, gestures, dialog, sync, dialogs.finish, audio, sample);
   const loop = new FrameLoop(frame);

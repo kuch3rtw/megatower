@@ -8,6 +8,7 @@ export type ContextInput<State = Game> = {
   guide: boolean;
   hintMode: HintMode;
   hint?: Hint;
+  priority?: '09' | '10' | 'case' | 'lift';
 };
 
 export type ContextCommand =

@@ -39,6 +39,12 @@ export class RoomCamera {
   }
   frame: Frame = { x: 0, y: 0, width: 1, height: 1 };
   private space: SceneSpace = { top: 0, bottom: 1 };
+  // The arc replaces the context row on phones, without changing projection.
+  arcBottom = 0;
+  get arcFrame(): Frame {
+    const f = this.frame;
+    return { x: f.x, y: f.y, width: f.width, height: Math.max(f.height, this.arcBottom - f.y) };
+  }
   contains(p: Point) {
     const { x, y, width, height } = this.frame;
     return p.x >= x && p.x <= x + width && p.y >= y && p.y <= y + height;

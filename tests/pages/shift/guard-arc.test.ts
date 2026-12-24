@@ -71,3 +71,24 @@ for (const id of ['patrol', 'watch'] as const) {
     if (reason === 'chase') expect(guardPlan(g, id, pt(4, 4), false).disabled).toBe(true);
   });
 }
+
+it('distinguishes an interrupted patrol from pursuit and restores the forecast after resuming', () => {
+  const g = new Game();
+  g.start();
+  const npc = g.patrolGuard;
+  const plan = () => guardPlan(g, 'patrol', npc.pos, false);
+  expect(plan().meeting).toBeDefined();
+  g.watch!.talking = false;
+  g.patrol.assign('investigate', pt(5, 4));
+  const interrupted = plan();
+  expect(interrupted.disabled).toBe(true);
+  expect(interrupted.reason).toContain('отвлёкся');
+  expect(interrupted.walkSteps?.length).toBeGreaterThan(0);
+  npc.pursuit = { last: g.player.pos, lost: 0, reaction: .2, grip: 0, checking: 0 };
+  expect(plan().chasing).toBe(true);
+  expect(plan().reason).toContain('погоне');
+  npc.pursuit = undefined;
+  g.patrol.assign('patrol', npc.stop.p);
+  expect(plan().meeting).toBeDefined();
+  expect(g.theft.pending || g.player.quiet).toBe(false);
+});

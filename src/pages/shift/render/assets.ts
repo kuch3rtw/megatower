@@ -138,8 +138,8 @@ export function createAssetsLayer(surfaceLayer: SurfaceLayer, paintLayer: PaintL
       const i = (y * w + x) * 4;
       return bytes[i] !== 255 && !mask.data[i + 3];
     }
-    function draw(p: Point, z: number, size: number, receiving = false) {
-      if (receiving) {
+    function draw(p: Point, z: number, size: number, unmasked = false) {
+      if (unmasked) {
         const a = screen(p, z), s = camera.s * scale * size;
         output.c.drawImage(art[id], a.x - w * 0.5 * s, a.y - pivot * s, w * s, h * s);
         return;

@@ -1,7 +1,8 @@
 import {
-  diagnosticLabel, guardSignal, diagnosticDuration, gripTime, receivingDoor, seconds, dist, pt,
+  fixed, diagnosticLabel, guardSignal, diagnosticDuration, gripTime, receivingDoor, seconds, dist, pt,
   type Game, type ResponseTarget, type Point,
 } from '../../entities/shift';
+import { timerPosition } from './source-timer';
 import { receivingSign } from './receiving-sign';
 import type { FrameOptions } from './render/frame-options';
 import type { RoomCamera } from './camera';
@@ -32,7 +33,8 @@ export function createSceneSignals({
       (event.target === '09' && g.vault.canOperateVault) ||
       (event.target === '10' && !g.transfer.needsPass && !g.cargo.carried)
     )) return;
-    if (event.target === 'radio' && g.props.radioAt && event.state === 'accepted') return;
+    if (event.state === 'accepted' && ((event.target === 'radio' && g.props.radioAt) ||
+        (event.target === 'purge' && g.bay.steamLeft) || (event.target === 'belt' && g.bay.beltProgress < 1))) return;
     const age = seconds(g.time - event.time);
     if (age >= 1.8) return;
     const a = responseAnchor(g, event.target);
@@ -65,6 +67,8 @@ export function createSceneSignals({
       pt(half + 48, 24), pt(-half - 48, 24), pt(0, -80),
     ];
     if (event.target === '10' && !g.door10.inside) options.unshift(pt(0, 32));
+    if (event.target === '09' && g.vault.open && g.cargo.parcel.kind === 'home')
+      options.unshift(pt(-half - 30, -57));
     const choices = options.map(d => pt(
       Math.max(f.x + half + 3, Math.min(f.x + f.width - half - 3, a.x + d.x)),
       Math.max(f.y + 14, Math.min(f.y + f.height - 14, a.y + d.y))));
@@ -112,7 +116,9 @@ export function createSceneSignals({
     c.save();
     for (const npc of g.guards) {
       if (npc.inside !== g.door10.inside) continue;
-      const state = guardSignal(g, npc);
+      const status = guardSignal(g, npc);
+      const heard = feedback && seconds(g.time - npc.heardAt) < 1 && (!status || status === 'search');
+      const state = heard ? 'heard' : status;
       if (!state) continue;
       const head = screen(npc.pos, 2.12);
       const anchor = pt(head.x, head.y - 17);
@@ -144,7 +150,7 @@ export function createSceneSignals({
       c.arc(b.x, b.y, 12, -Math.PI / 2, Math.PI * (2 * Math.min(1, progress) - .5));
       c.strokeStyle = color;
       c.stroke();
-      if (state === 'radio' || state === 'cover') {
+      if (heard || state === 'radio' || state === 'cover') {
         dot(b, 2, color);
         c.setLineDash([]);
         c.lineWidth = 1.6;
@@ -171,6 +177,49 @@ export function createSceneSignals({
     }
 
     let timerBox: ReturnType<typeof label> | undefined;
+    if (!g.player.hidden) markers.push(screen(g.player.pos, 1.15));
+    if (arc?.steps?.length) markers.push(...arc.steps.map(cell => screen(cell)));
+    function countdown(source: Point, name: string, remaining: number, duration: number, color: string) {
+      if (!feedback || remaining <= 0 || !camera.contains(source)) return;
+      const text = name + ' ' + Math.ceil(remaining) + ' с';
+      c.font = '600 12px -apple-system, sans-serif';
+      const half = c.measureText(text).width / 2 + 9;
+      const p = timerPosition(source, half, f, arc, markers);
+      if (!p) return;
+      line(p, source, '#051721', 3);
+      line(p, source, color, 1.3);
+      dot(source, 2.5, color);
+      const box = label(p, text, color);
+      const left = box.x - box.half + 6;
+      line(pt(left, box.y + 9), pt(left + (2 * box.half - 12) * Math.min(1, remaining / duration), box.y + 9), color, 2);
+      markers.push(pt(box.x - half + 12, box.y), box, pt(box.x + half - 12, box.y));
+      timerBox = box;
+    }
+    if (g.zone.warehouse) {
+      const fx = g.events.effect;
+      const age = fx ? g.time - fx.t : Infinity;
+      const cart = fx?.kind === 'cart' && age < .52 ? between(fx.p, fx.q, ease((age - .09) / .34)) : g.props.cart;
+      if (g.props.rattle) countdown(screen(cart, 1.66), 'Грохот', seconds(g.props.rattle), 5, amber);
+      if (g.props.radioAt) countdown(screen(pt(.4, 6), 1.51), 'Радио', seconds(g.props.radioAt - g.time), 4, mint);
+      // A short fading trace survives occlusion by foreground crates.
+      function trace(a: Point, b: Point, t: number) {
+        if (!feedback || t <= 0 || t >= 1.1 || dist(a, b) < 3) return;
+        c.save();
+        c.globalAlpha *= ease((1.1 - t) / .6);
+        c.setLineDash([3, 3]);
+        line(a, b, '#08192b', 4);
+        line(a, b, amber, 2);
+        dot(b, 3.5, '#08192b');
+        dot(b, 2.3, amber);
+        c.restore();
+      }
+      if (fx?.kind === 'cart') trace(screen(fx.p, 1.44), screen(cart, 1.44), age);
+      if (g.props.barrelMovedAt >= 0)
+        trace(screen(fixed.service, 1.12), responseAnchor(g, 'barrel'), g.time - g.props.barrelMovedAt);
+    } else if (g.zone.receiving) {
+      if (g.bay.steamLeft) countdown(responseAnchor(g, 'purge'), 'Пар', g.bay.steamLeft, 8, mint);
+      if (g.bay.beltProgress < 1) countdown(responseAnchor(g, 'belt'), 'Отгрузка', 3 * (1 - g.bay.beltProgress), 3, amber);
+    }
     const timer = diagnosticLabel(g);
     if (timer) {
       const source = g.door10.inside ? screen(receivingDoor.room, 1.5) : screen(pt(4.52, .23), 1.19);
@@ -204,6 +253,9 @@ export function createSceneSignals({
       }
       c.restore();
     }
+    // Keep the accepted-pass caption clear of the case.
+    if (g.zone.warehouse && g.vault.open && g.cargo.parcel.kind === 'home')
+      markers.push(screen(g.targets.at('case'), 1.245));
     objectResponse(g, feedback, markers, timerBox);
     if (g.watch && (!g.door10.inside || g.chase.local || g.time < g.radio.reportUntil)) dialogue(g, timerBox, arc);
   }
@@ -240,8 +292,14 @@ export function createSceneSignals({
       // lifting it over the sign or moving it to the far side of the action arc.
       const sign = receivingSign(screen, camera.s);
       left = Math.max(leftEdge, Math.min(left, sign.x - sign.half - w - 5, x - w * (line.second ? .5 : .82)));
+      const target = arc?.target;
+      if (target && target.x > left - 22 && target.x < left + w + 22 &&
+          target.y > y - height - tail - 24 && target.y < y + 24) {
+        c.restore();
+        return;
+      }
       if (arc && Math.abs(left + w / 2 - arc.x) < w / 2 + 116 &&
-          y > arc.y - 6 && y - height - tail < arc.y + 122) {
+          y > arc.y - 36 && y - height - tail < arc.y + 176) {
         c.restore();
         return;
       }
@@ -259,14 +317,14 @@ export function createSceneSignals({
     // Keep dialogue outside both the action buttons and the diamond at the tap.
     if (!opening && arc && Math.abs(left + w / 2 - arc.x) < w / 2 + 116) {
       const above = arc.y - (arc.below ? 36 : 6);
-      const below = arc.y + (arc.below ? 158 : 188);
+      const below = arc.y + 198;
       if (y > above && y < below) y = above >= top ? above : below;
     }
     // A low speech bubble can cover the destination when the arc sits near the header.
     if (arc?.steps?.length) {
       const route = [g.player.pos, ...arc.steps].map(q => screen(q));
       if (route.some(q => Math.abs(q.x - left - w / 2) < w / 2 + 14 && Math.abs(q.y - y + 21) < 30)) {
-        const clearY = Math.max(...route.map(q => q.y), arc.y + (arc.below ? 116 : 134)) + 53;
+        const clearY = Math.max(...route.map(q => q.y), arc.y + 164) + 53;
         if (!opening && clearY <= frame.y + frame.height - 4) y = clearY;
         else if (!chase && !g.security.reportingMissingPass && g.time >= g.radio.reportUntil) {
           // On short screens only idle chatter can yield to the walk preview.
