@@ -1,0 +1,11 @@
+{
+  "columns": 10, "rows": 5,
+  "shop": {"x": 1, "y": 0, "span": 2},
+  "lift": {"x": 7, "y": 0, "span": 2},
+  "expansion": {"edge": "east", "y": 2, "span": 2},
+  "furniture": [{"kind": "vending", "x": 3, "y": 0, "angle": 0}],
+  "fixtures": [
+    {"kind": "bench", "x": 0, "y": 2, "width": 1, "depth": 3},
+    {"kind": "lockers", "x": 4, "y": 0, "width": 2, "depth": 1}
+  ]
+}

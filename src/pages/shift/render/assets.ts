@@ -63,7 +63,6 @@ export function createAssetsLayer(surfaceLayer: SurfaceLayer, paintLayer: PaintL
     return mask;
   }
   let cutaway: ReturnType<typeof makeCutaway>;
-  let spriteActors = false;
   const props = new Map<Prop, ReturnType<typeof prepareProp>>();
   // A low travelling backstop on the rails. Remove this attachment when
   // reverse travel returns. It has no collision or interaction of its own.
@@ -190,10 +189,9 @@ export function createAssetsLayer(surfaceLayer: SurfaceLayer, paintLayer: PaintL
       v = Math.floor((p.y - h / 2 - y) / s + camera.pivotV);
     return onLiftStack(u, v, 32 + roomDepth[v * roomWidth + u] / 16);
   }
-  async function loadArt(fallback: boolean, signal: AbortSignal) {
+  async function loadArt(signal: AbortSignal) {
     await Promise.all(
       Object.entries(images).map(async ([file, src]) => {
-        if (/\/(ren|guard)\d+\.webp$/.test(file) !== fallback) return;
         const img = new Image();
         img.src = src;
         await img.decode();
@@ -214,7 +212,7 @@ export function createAssetsLayer(surfaceLayer: SurfaceLayer, paintLayer: PaintL
     );
   }
   async function preload(signal: AbortSignal) {
-    await loadArt(false, signal);
+    await loadArt(signal);
     signal.throwIfAborted();
     // Bake the blue emergency fill and warm spill from the receiving sign
     // once, so crossing in the dark costs the same single background draw.
@@ -275,24 +273,14 @@ export function createAssetsLayer(surfaceLayer: SurfaceLayer, paintLayer: PaintL
     cabinetMask = equipmentMask(receiving.pixels, cardMount, .5);
     steamMask = equipmentMask(receiving.pixels, steamMount, 1.75);
     const actorDepth = openPassage(room, portal);
-    const live = await makeFigures(actorDepth, vent, receiving, signal).catch((e) => {
-      signal.throwIfAborted();
-      console.warn(e);
-      return undefined;
-    });
-    if (live) actors = live;
-    else {
-      const [{ makeCast }] = await Promise.all([import('../cast'), loadArt(true, signal)]);
-      actors = makeCast(art, actorDepth, vent, receiving);
-      spriteActors = true;
-    }
+    actors = await makeFigures(actorDepth, vent, receiving, signal);
     signal.throwIfAborted();
     resize();
   }
 
   return {
     preload, hitsLiftStack, art, props, get roomDepth() { return roomDepth; },
-    get actors() { return actors; }, get spriteActors() { return spriteActors; }, roomArt, dimmed,
+    get actors() { return actors; }, roomArt, dimmed,
     get cabinetMask() { return cabinetMask; }, fanMount, get fanMask() { return fanMask; },
     steamMount, get steamMask() { return steamMask; }, get bayDepth() { return bayDepth; },
     get cutaway() { return cutaway; },

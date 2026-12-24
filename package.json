@@ -5,25 +5,23 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "check:architecture": "node --test tools/check-shift-boundaries.test.mjs && node tools/check-shift-boundaries.mjs",
-    "build": "npm run check:architecture && tsc --noEmit && vite build",
+    "build": "npm run check:architecture && tsc --noEmit && npm run check:rooms && vite build",
     "preview": "vite preview",
     "test:lab": "tsc -p tsconfig.lab.json && vitest run tests/pages/lab --reporter=dot",
-    "test": "npm run check:architecture && tsc -p tsconfig.test.json && vitest run"
+    "test": "npm run check:architecture && tsc -p tsconfig.test.json && node --test tools/room-art.test.mjs && vitest run",
+    "check:rooms": "node --test tools/room-art.test.mjs && vitest run tests/pages/home tests/pages/lab/komachi.test.ts tests/pages/shift/rooms.test.ts tests/pages/shift/overlap.test.ts tests/pages/shift/camera.test.ts --reporter=dot"
   },
   "dependencies": {
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "phaser": "^3.90.0",
-    "zustand": "^4.5.7",
-    "dexie": "^4.0.11"
+    "zustand": "^4.5.7"
   },
   "devDependencies": {
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
-    "less": "^4.3.0",
     "typescript": "~5.6.3",
     "vite": "^5.4.0",
-    "vitest": "^2.1.0",
-    "vite-plugin-pwa": "^0.21.0"
+    "vite-plugin-pwa": "^0.21.0",
+    "vitest": "^2.1.0"
   }
 }

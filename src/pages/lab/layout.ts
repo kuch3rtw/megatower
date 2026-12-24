@@ -1,4 +1,4 @@
-export type Room = {columns: number; rows: number};
+export type Room = {columns: number; rows: number; entranceX?: number; landingDepth?: number};
 export const names = {
   komachi: 'Холодильник', stove: 'Плита', sink: 'Мойка', prep: 'Рабочий стол',
   table: 'Обеденный стол', chair: 'Стул',
@@ -49,7 +49,9 @@ export function cells(item: Item): Cell[] {
   const [w,h] = size(item);
   return Array.from({length:w*h}, (_,i) => [item.x + i%w, item.y + Math.floor(i/w)]);
 }
-export function inside(x: number, y: number, {columns,rows}: Room) {
+export function inside(x: number, y: number, {columns,rows,entranceX,landingDepth}: Room) {
+  if (landingDepth && entranceX !== undefined && y >= rows-landingDepth)
+    return y < rows && x >= entranceX && x < entranceX+2;
   return x >= 0 && x < columns && y >= 0 && y < rows;
 }
 function occupant(items: Item[], index: number, x: number, y: number) {
@@ -57,7 +59,7 @@ function occupant(items: Item[], index: number, x: number, y: number) {
 }
 // The sliding leaf occupies the first bay on the lower-left wall.
 export function entrance(room: Room) {
-  return { x: room.rows === stages[0].rows ? 5 : 4, y: room.rows - 1 };
+  return { x: room.entranceX ?? (room.rows === stages[0].rows ? 5 : 4), y: room.rows - 1 };
 }
 
 export function conflict(items: Item[], index: number, item: Item, room: Room = stages[0]) {

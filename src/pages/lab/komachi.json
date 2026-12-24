@@ -1,0 +1,33 @@
+{
+  "room": {"columns": 9, "rows": 10, "entranceX": 4, "landingDepth": 1},
+  "passage": {"x": -1, "y": 0},
+  "cookStart": {"x": 1, "y": 4},
+  "landing": {"x": 5, "y": 2},
+  "serviceDoor": {"span": 2, "height": 2.37, "jamb": 0.079, "anchor": [416, 500], "frame": [576, 736]},
+  "shelves": [],
+  "koi": [3.2, 0.405, 1.98],
+  "lanterns": [3.27, 6.52],
+  "furniture": [
+    {"kind": "prep", "x": 0, "y": 2, "angle": 270},
+    {"kind": "sink", "x": 0, "y": 4, "angle": 90},
+    {"kind": "stove", "x": 0, "y": 6, "angle": 90},
+    {"kind": "komachi", "x": 0, "y": 8, "angle": 90},
+    {"kind": "bar", "x": 2, "y": 4, "angle": 90},
+    {"kind": "bar", "x": 2, "y": 6, "angle": 90},
+    {"kind": "till", "x": 2, "y": 8, "angle": 270},
+    {"kind": "stool", "x": 3, "y": 4, "angle": 0},
+    {"kind": "stool", "x": 3, "y": 5, "angle": 0},
+    {"kind": "stool", "x": 3, "y": 6, "angle": 0},
+    {"kind": "stool", "x": 3, "y": 7, "angle": 0},
+    {"kind": "table", "x": 6, "y": 5, "angle": 90},
+    {"kind": "chair", "x": 6, "y": 4, "angle": 0},
+    {"kind": "chair", "x": 6, "y": 7, "angle": 180},
+    {"kind": "chair", "x": 7, "y": 4, "angle": 0},
+    {"kind": "chair", "x": 7, "y": 7, "angle": 180},
+    {"kind": "table", "x": 6, "y": 1, "angle": 90},
+    {"kind": "chair", "x": 6, "y": 0, "angle": 0},
+    {"kind": "chair", "x": 6, "y": 3, "angle": 180},
+    {"kind": "chair", "x": 7, "y": 0, "angle": 0},
+    {"kind": "chair", "x": 7, "y": 3, "angle": 180}
+  ]
+}

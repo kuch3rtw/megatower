@@ -26,7 +26,7 @@ function ShiftPage() {
     />
     <main>
       <header>
-        <a className="brand" href="./lab.html" aria-label="Вернуться в LAB">
+        <a className="brand" href="./" aria-label="Вернуться в LAB">
           <svg viewBox="0 0 32 32">
             <path fill="currentColor" d="M2 25V9l6-3v16zm10 3V5l6-3v23zm10-5V10l6 3v13z" />
           </svg>

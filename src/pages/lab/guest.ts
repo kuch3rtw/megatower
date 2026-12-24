@@ -2,17 +2,20 @@ import { entrance, points, type Item, type Room } from './layout';
 import { findPath, facing } from "./path";
 
 const looks = ['mechanic', 'courier'] as const;
-export function guestPlace(items: Item[], room: Room, angle = 90, row = 1) {
-  const side = angle === 90 ? 1 : -1;
-  const table = items.find(item => item.kind === 'table');
+export function guestPlace(items: Item[], room: Room, angle = 90, row = 1,
+  table = items.find(item => item.kind === 'table')) {
+  const rotated = angle === 0 || angle === 180;
+  const side = angle < 180 ? 1 : -1;
+  const edge = side === 1 ? -1 : 2;
   if (!table) return;
   const seat = items.find(item => item.kind === 'chair' && item.angle === angle &&
-    item.x === table.x + (angle === 90 ? -1 : 2) && item.y === table.y + row);
+    item.x === table.x + (rotated ? row : edge) && item.y === table.y + (rotated ? edge : row));
   if (!seat || !points(items, items.indexOf(table), table, room)
     .some(p => p.x === seat.x && p.y === seat.y && !p.blocked)) return;
-  const x = seat.x + (angle === 90 ? .59 : .41), y = seat.y + .5;
-  const dx = .858*side, dy = -.031*side, z = 1.19;
-  return { table, seat, x, y, bowl: { x: x + dx, y: y + dy, z } };
+  const x = seat.x + .5 + (rotated ? 0 : .09*side);
+  const y = seat.y + .5 + (rotated ? .09*side : 0);
+  const dx = (rotated ? -.031 : .858)*side, dy = (rotated ? .858 : -.031)*side;
+  return { table, seat, x, y, rotated, side, bowl: { x: x + dx, y: y + dy, z: 1.19 } };
 }
 
 export type GuestState = 'waiting' | 'served' | 'eating' | 'finished';
@@ -43,12 +46,16 @@ export type GuestPlace = NonNullable<ReturnType<typeof guestPlace>>;
 function planVisit(items: Item[], room: Room, index: number) {
   const door = entrance(room);
   // Only enter from the side of a chair, never through its backrest.
-  for (const [angle,row] of [[90,1],[270,1],[90,0],[270,0]]) {
-    const place = guestPlace(items,room,angle,row);
-    if (!place) continue;
-    const target = { x:place.seat.x, y:place.seat.y + (row ? 1 : -1), angle };
-    const route = findPath(items,door,[target],room,3);
-    if (route && index-- === 0) return {place, path:[{x:door.x,y:room.rows},door,...route.path]};
+  for (const table of items.filter(item => item.kind === 'table')) {
+    for (const [angle,row] of [[90,1],[270,1],[90,0],[270,0],[0,0],[180,0],[0,1],[180,1]]) {
+      const place = guestPlace(items,room,angle,row,table);
+      if (!place) continue;
+      const offset = row ? 1 : -1;
+      const target = { x:place.seat.x + (place.rotated ? offset : 0),
+        y:place.seat.y + (place.rotated ? 0 : offset), angle };
+      const route = findPath(items,door,[target],room,room.landingDepth ? 0 : 3);
+      if (route && index-- === 0) return {place, path:[{x:door.x,y:room.rows},door,...route.path]};
+    }
   }
 }
 
@@ -107,6 +114,10 @@ export class Visit {
     return start + (this.plan?.path.length ?? 0)*stride + lower;
   }
 
+  get tint() {
+    return ['none','none','sepia(.4)','hue-rotate(95deg)','saturate(.27) brightness(1.16)','hue-rotate(80deg)','saturate(1.45) brightness(.84)','hue-rotate(-110deg)'][this.index] ?? 'none';
+  }
+
   get look() { return looks[this.index % looks.length]; }
 
   get portrait() {
@@ -142,9 +153,13 @@ export class Visit {
     if (this.hasOrder) this.meal.serve();
   }
 
-  tick(seconds: number) {
+  tick(seconds: number, holdSeat = false) {
     if (!this.plan) return;
     if (this.seated) {
+      if (holdSeat && this.state === 'finished') {
+        this.meal.serve();
+        return;
+      }
       const dining = this.state !== 'waiting';
       this.meal.tick(seconds);
       if (dining && this.meal.state === 'waiting') this.leaving = true;
@@ -170,30 +185,30 @@ export class Visit {
     const {path,place} = this.plan;
     const progress = Math.max(0,(this.time-start)/stride);
     const i = Math.floor(progress);
-    const side = place.seat.angle === 90 ? 1 : -1;
+    const { side, rotated } = place;
     const aisle = path[path.length-1];
     // Stand at the front corner, then shift back onto the cushion.
-    const x = place.x + side*.26;
-    const y = place.y + (aisle.y-place.seat.y)*.17;
+    const x = place.x + (rotated ? (aisle.x-place.seat.x)*.17 : side*.26);
+    const y = place.y + (rotated ? side*.26 : (aisle.y-place.seat.y)*.17);
     if (i >= path.length) {
       const t = smooth((this.time-this.duration+lower)/lower);
       const pose = 8 + Math.min(3,Math.floor(t*4));
       return {
         x:x+(place.x-x)*t, y:y+(place.y-y)*t,
-        look:this.look, sprite:'guest_'+pose+'_'+place.seat.angle, alpha:1, backrest:side < 0
+        look:this.look, tint:this.tint, sprite:'guest_'+pose+'_'+place.seat.angle, alpha:1, rotated, backrest:side < 0
       };
     }
     const a = path[i], b = path[i+1];
     const direction = this.leaving ? -1 : 1;
     const angle = b ? facing((b.x-a.x)*direction,(b.y-a.y)*direction)
-      : facing(0,(place.seat.y-a.y)*direction);
+      : facing((place.seat.x-a.x)*direction,(place.seat.y-a.y)*direction);
     const t = progress-i;
     const step = Math.floor(t*8);
     return {
       x:a.x+.5 + ((b ? b.x+.5 : x)-a.x-.5)*t,
       y:a.y+.5 + ((b ? b.y+.5 : y)-a.y-.5)*t,
-      look:this.look, sprite:'guest_'+(this.leaving ? 7-step : step)+'_'+angle,
-      alpha:smooth(this.time/.45), backrest:false
+      look:this.look, tint:this.tint, sprite:'guest_'+(this.leaving ? 7-step : step)+'_'+angle,
+      alpha:smooth(this.time/.45), rotated:false, backrest:false
     };
   }
 }

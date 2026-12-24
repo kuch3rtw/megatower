@@ -54,7 +54,7 @@ export function createActorsLayer(inputs: Inputs) {
     output.c.drawImage(contact, feet.x - 90 * s, feet.y - 45 * s, 180 * s, 90 * s);
   }
   // The mesh carries the badge during patrol. Only use the small flat
-  // counterpart for the hand-off, Ren's scan and the sprite renderer.
+  // counterpart for the hand-off and Ren's scan.
   function pass(p: Point, tilt: number, ten = false) {
     const unit = Math.max(0.3, 1.5 * camera.s);
     output.c.save();
@@ -121,7 +121,6 @@ export function createActorsLayer(inputs: Inputs) {
     output.c.translate(w / 2 + x - centerU * s, h / 2 + y - camera.pivotV * s);
     output.c.scale(s, s);
     output.c.imageSmoothingQuality = 'high';
-    if (second && assets.spriteActors) output.c.filter = 'hue-rotate(176deg) saturate(1.7) brightness(1.32)';
     // During a crossing sample the warehouse depth in warehouse coordinates
     // in both directions. The visual anchor stays in the camera's local grid.
     const crossing = !guard && g.door10.progress < 1;
@@ -134,7 +133,6 @@ export function createActorsLayer(inputs: Inputs) {
       const badge = npc.badge(g);
       if (badge) {
         const pin = badgePoint(p, dir, npc.badgeLift(g));
-        if (assets.spriteActors) pass(pin, -.08, badge === '10');
         if (second ? g.watch?.canSteal(g) : g.theft.canPrepareTheft)
           gripEdges('door', pin, 0, 20, 17, second ? '#65e2ff' : amber);
       }

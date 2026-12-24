@@ -87,30 +87,7 @@ bay.onlostpointercapture = () => {
 };
 async function preview() {
   const size = Math.min(1024, Math.max(602, Math.ceil(bay.clientWidth * devicePixelRatio)));
-  const stage = await createStage([runner], undefined, size).catch(() => undefined);
-  if (!stage) {
-    const sheet = new Image();
-    $('status').textContent = 'Для просмотра модулей на модели нужен WebGL 2.';
-    const views = import.meta.glob<string>('../../../art/komachi-chef/crew/shift_*.webp', {
-      eager: true,
-      import: 'default',
-    });
-    let angle = -1;
-    const fallback = () => {
-      const next = (((Math.round((target * 2) / Math.PI) % 4) + 4) % 4) * 90;
-      if (next !== angle) {
-        angle = next;
-        sheet.src = views['../../../art/komachi-chef/crew/shift_' + angle + '.webp'];
-      }
-      requestAnimationFrame(fallback);
-    };
-    sheet.onload = () => {
-      ctx.clearRect(0, 0, 602, 602);
-      ctx.drawImage(sheet, 0, 0, 264, 348, 106, 29, 390, 514);
-    };
-    fallback();
-    return;
-  }
+  const stage = await createStage([runner], undefined, size);
   canvas.width = canvas.height = size;
   let last = 0;
   function paint(now: number) {
@@ -123,8 +100,10 @@ async function preview() {
     actor.player.facing = yaw;
     motion.update(actor, reduced ? 0 : now / 1000);
     ctx.clearRect(0, 0, size, size);
-    ctx.drawImage(stage!(0, motion.bones, yaw), 0, 0);
+    ctx.drawImage(stage(0, motion.bones, yaw), 0, 0, size, size);
   }
   requestAnimationFrame(paint);
 }
-void preview();
+void preview().catch(() => {
+  $('status').textContent = 'Не удалось загрузить модель Рэна.';
+});

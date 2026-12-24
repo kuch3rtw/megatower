@@ -1,23 +1,36 @@
 <!doctype html>
 <html lang="ru">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-    <meta name="theme-color" content="#101622">
-    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-    <title>MEGATOWER</title>
-    <link rel="stylesheet" href="/src/app/startup.less">
-  </head>
-  <body>
-    <div id="root">
-      <div id="startup-screen">
-        <div class="startup-panel">
-          <div class="startup-title">MEGATOWER <span>// 2099</span></div>
-          <p role="status">Запускаем игру…</p>
-          <progress aria-label="Запуск игры"></progress>
-        </div>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#11151b">
+  <link rel="icon" href="./icons/pwa-192.png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <title>KOMACHI · MEGATOWER LAB</title>
+  <link rel="stylesheet" href="/src/pages/lab/lab.css">
+</head>
+<body>
+  <header>
+    <strong>MEGATOWER <b>LAB</b></strong>
+    <nav class="districts" aria-label="Локации">
+      <a href="./home.html">Дом</a>
+      <a aria-current="page" href="./">Лапшичная</a>
+      <a href="./workshop.html">Мастерская</a>
+      <a href="./shift.html">Миссия <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+  <canvas id="skyline" aria-hidden="true"></canvas>
+  <main>
+    <div id="room">
+      <canvas aria-label="Лапшичная Komachi"></canvas>
+      <div id="entrance" aria-hidden="true">
+        <img alt="" src="/art/komachi-room/entrance/fixed.png">
+        <img alt="" src="/art/komachi-room/entrance/slider.png">
+        <img alt="" src="/art/komachi-room/entrance/portal.png">
       </div>
     </div>
-    <script type="module" src="/src/app/main.tsx"></script>
-  </body>
+    <output>Собираем комнату…</output>
+  </main>
+  <script type="module" src="/src/pages/lab/main.ts"></script>
+</body>
 </html>

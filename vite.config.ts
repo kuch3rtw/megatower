@@ -7,18 +7,15 @@ export default defineConfig({
   },
   build: {
     rollupOptions: {
-      input: ['index.html', 'lab.html', 'shift.html', 'workshop.html'],
-      output: {
-        manualChunks: { phaser: ['phaser'] }
-      }
+      input: ['index.html', 'home.html', 'shift.html', 'workshop.html']
     }
   },
   plugins: [VitePWA({
     registerType: 'autoUpdate',
     manifest: {
-      // Keep the original app identity when changing the launch page.
       id: './',
-      start_url: './lab.html',
+      start_url: './',
+      scope: './',
       name: 'MEGATOWER 2099',
       short_name: 'MEGATOWER',
       lang: 'ru',
@@ -31,6 +28,12 @@ export default defineConfig({
         { src: 'icons/pwa-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
       ]
     },
-    workbox: { navigateFallbackDenylist: [/\/(lab|shift|workshop)\.html/], maximumFileSizeToCacheInBytes: 3 * 1024 * 1024 }
+    workbox: {
+      globPatterns: ['**/*.{html,js,css,png,webp,bin,svg,woff2}'],
+      ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^(from|descent|vent|fps)$/],
+      navigateFallback: 'index.html',
+      navigateFallbackDenylist: [/\/(home|shift|workshop)\.html(?:\?|$)/],
+      maximumFileSizeToCacheInBytes: 3 * 1024 * 1024
+    }
   })]
 });

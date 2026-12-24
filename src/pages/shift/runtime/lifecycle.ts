@@ -49,6 +49,7 @@ export function bindLifecycle(canvas: HTMLCanvasElement, state: Pick<ShiftSessio
     const params = new URLSearchParams(location.search);
     if (params.get('vent') === '1') reset(true, 'vent');
     else if (params.get('descent') === '1') reset(true, 'descent');
+    else if (params.get('from') === 'komachi') reset(true);
     element('start').disabled = false;
     toolbar.publish({ ...toolbar.read(), ready: true });
     observer = new ResizeObserver(() => {

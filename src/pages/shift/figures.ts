@@ -1,3 +1,4 @@
+import { meshBuffers, softwareStage } from './software-stage';
 import {
   type Guard, type Game,
 } from '../../entities/shift';
@@ -104,10 +105,11 @@ export async function createStage(urls: string[], depth?: DepthPass, resolution 
   const surface = document.createElement('canvas');
   surface.width = surface.height = resolution;
   const gl = surface.getContext('webgl2', { alpha: true, antialias: true });
-  if (!gl) return;
-  signal?.addEventListener('abort', () => gl.getExtension('WEBGL_lose_context')?.loseContext(), { once: true });
   const meshes = await Promise.all(urls.map(url => load(url, signal)));
   signal?.throwIfAborted();
+  const fallback = () => softwareStage(meshes, depth, ventDepth, receivingDepth);
+  if (!gl) return fallback();
+  signal?.addEventListener('abort', () => gl.getExtension('WEBGL_lose_context')?.loseContext(), { once: true });
 
   function setup(g: WebGL2RenderingContext) {
     const program = g.createProgram()!;
@@ -166,8 +168,7 @@ export async function createStage(urls: string[], depth?: DepthPass, resolution 
     const models = meshes.map((data) => {
       const vao = g.createVertexArray();
       g.bindVertexArray(vao);
-      const count = new DataView(data).getUint32(0, true);
-      const indices = new Uint16Array(data, 4 + count * 14);
+      const { count, indices } = meshBuffers(data);
       g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer());
       g.bufferData(g.ARRAY_BUFFER, new Uint8Array(data, 4, count * 14), g.STATIC_DRAW);
       g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, g.createBuffer());
@@ -217,17 +218,26 @@ export async function createStage(urls: string[], depth?: DepthPass, resolution 
       return surface;
     };
   }
-  let draw = setup(gl);
-  surface.addEventListener('webglcontextlost', (e) => e.preventDefault(), { signal });
+  function initialize(g: WebGL2RenderingContext) {
+    try { return setup(g); }
+    catch (error) {
+      console.warn(error);
+      return fallback();
+    }
+  }
+  let draw = initialize(gl);
+  surface.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    draw = fallback();
+  }, { signal });
   surface.addEventListener('webglcontextrestored', () => {
-    draw = setup(gl);
+    draw = initialize(gl);
   }, { signal });
   return (...args: Parameters<typeof draw>) => draw(...args);
 }
 
 export async function makeFigures(depth: DepthPass, ventDepth: DepthPass, receivingDepth?: DepthPass, signal?: AbortSignal) {
   const stage = await createStage([runner, sentinel], depth, 384, ventDepth, receivingDepth, signal);
-  if (!stage) return;
   const runnerMotion = new Motion(false);
   const guards = new WeakMap<Guard, Motion>();
   return (

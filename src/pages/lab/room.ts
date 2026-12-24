@@ -1,10 +1,10 @@
-import { condiments, foundation, floorLight, lanternLight, nightWalls } from './night';
+import { serviceReady } from './service-door';
+import { interior, interiorReady, occlude } from './interior';
+import { komachiLight } from './night';
 import { direction, facing } from './path';
 import { heightUnit, project } from './camera';
 import { worktopBehind, kitchenAnchors, sinkOutlet, stoveState } from './kitchen';
-import { type Room, cells, conflict, keyOf, order, points, size, specs, type Item } from './layout';
-import manifest from '../../../art/komachi-room/manifest.json';
-import lantern from './lantern.png';
+import { type Room, keyOf, order, size, specs, type Item } from './layout';
 import stool from './stool.png';
 import type { Visit } from './guest';
 import emptyMeal from '../../../art/komachi-chef/empty-meal.png';
@@ -14,29 +14,24 @@ const guest = { anchorGroundCenter: [192,396], spriteSize: [384,496] };
 import type { Chef } from './chef';
 
 const tiles = import.meta.glob<string>([
-  '../../../art/komachi-room/floor/*[0-3].png',
-  '../../../art/komachi-room/wall/{tile,menu,extract}_0.png',
-  '../../../art/komachi-room/wall/{tile,menu,slats,window}_90.png',
-  '../../../art/komachi-room/trim/{corner,end,edge_x,edge_y,threshold_x,threshold_y}.png',
-  '../../../art/komachi-night/{chair,table}/*_[0-9]*.png',
-  '../../../art/komachi-cold/komachi_[0-9]*.png',
-  '../../../art/komachi-line/vending/vending_[0-9]*.png',
-  '../../../art/komachi-2099/sink/sink_[0-9]*.png',
-  '../../../art/komachi-service/bar/bar_[0-9]*.png',
-  '../../../art/komachi-service/till/till_[0-9]*.png',
-  '../../../art/komachi-service/prep/prep_[0-9]*.png',
+  '../../../art/komachi-night/{chair/chair_0,chair/chair_180,table/table_90}.png',
+  '../../../art/komachi-cold/komachi_90.png',
+  '../../../art/komachi-2099/sink/sink_90.png',
+  '../../../art/komachi-service/bar/bar_90.png',
+  '../../../art/komachi-service/till/till_270.png',
+  '../../../art/komachi-service/prep/prep_270.png',
 ], { eager: true, import: 'default' });
 
 const assets = new Map<string, { image: HTMLImageElement; anchor: number[] }>();
+export function roomSprite(key: string) { return assets.get(key)!; }
 function register(key: string, url: string, anchor: number[]) {
   const image = new Image();
   image.src = url;
   assets.set(key, { image, anchor });
 }
 for (const [path, url] of Object.entries(tiles)) {
-  const key = path.split('/komachi-room/')[1]?.slice(0, -4);
-  if (key) register(key, url, manifest.items[key as keyof typeof manifest.items].anchor);
-  else register(path.split('/').pop()!.slice(0, -4), url, specs[path.split('/').pop()!.slice(0,-4)].anchorGroundCenter);
+  const key = path.split('/').pop()!.slice(0,-4);
+  register(key,url,specs[key].anchorGroundCenter);
 }
 const assemblyFrames = import.meta.glob<string>([
   '../../../art/komachi-service/prep/assembly/*.png',
@@ -53,10 +48,15 @@ register('emptyMeal', emptyMeal, [56,76]);
 register('meal', meal, [56,76]);
 const arrival = import.meta.glob<string>('../../../art/komachi-visitors/*.webp', { eager:true, import:'default' });
 for (const [path,url] of Object.entries(arrival)) {
-  register(path.split('/').pop()!.split('.')[0],url,guest.anchorGroundCenter);
+  const key = path.split('/').pop()!.split('.')[0];
+  register(key,url,guest.anchorGroundCenter);
+  // Swapping the room axes mirrors the seated poses in this projection.
+  if (/_(8|9|10|11|12)_(90|270)$/.test(key)) {
+    const facing = key.endsWith('_90') ? '0' : '180';
+    assets.set(key.slice(0,key.lastIndexOf('_')+1)+facing, assets.get(key)!);
+  }
 }
 register('stool', stool, [96, 112 + .45 * heightUnit]);
-register('lantern', lantern, [96, 112 + 2.45 * heightUnit]);
 const sheets = import.meta.glob<string>('../../../art/komachi-chef/crew/*_*.webp', { eager:true, import:'default' });
 function prepareSheet(key: string) {
   if (!assets.has(key)) register(key, sheets['../../../art/komachi-chef/crew/'+key+'.webp'], ren.anchorGroundCenter);
@@ -103,113 +103,42 @@ function furnitureKey(item: Item, door: number, bowlOnTable = false) {
   return keyOf(item);
 }
 
-export const ready = Promise.all([...assets.values()].map(({ image }) => image.decode()));
+export const ready = Promise.all([interiorReady, serviceReady, ...Array.from(new Set(assets.values()), ({ image }) => image.decode())]);
 
-const [width, height] = manifest.tilePx;
-// The curved backrest of chair_270 sits between the camera and the diner.
-function drawBackrest(ctx: CanvasRenderingContext2D, room: Room, x: number, y: number) {
-  const {image,anchor} = assets.get('chair_270')!;
-  const [u,v] = project(room,x,y);
-  ctx.save();
-  ctx.translate(Math.round(u-anchor[0]),Math.round(v-anchor[1]));
-  ctx.shadowColor = 'transparent';
-  ctx.beginPath();
-  ctx.moveTo(121,115);
-  ctx.bezierCurveTo(174,115,214,97,214,68);
-  ctx.lineTo(241,58);
-  ctx.lineTo(254,138);
-  ctx.lineTo(147,196);
-  ctx.lineTo(121,181);
-  ctx.clip();
-  ctx.drawImage(image,0,0);
-  ctx.restore();
-}
+const seated = surface(384,496).getContext('2d')!;
 
-export function draw(ctx: CanvasRenderingContext2D, layers: { walls: boolean; furniture: boolean; grid: boolean }, items: Item[], selected: number, room: Room, door = 0, diners: Visit[] = [], bowlOnTable = false) {
-  const {columns,rows} = room;
+export function draw(ctx: CanvasRenderingContext2D, room: Room, items: Item[], door = 0, diners: Visit[] = [], bowlOnTable = false) {
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   function sprite(key: string, x: number, y: number) {
     const { image, anchor } = assets.get(key)!;
     const [u, v] = project(room,x, y);
     ctx.drawImage(image, Math.round(u - anchor[0]), Math.round(v - anchor[1]));
   }
-  function line(x: number, y: number, x2: number, y2: number) {
-    ctx.beginPath();
-    ctx.moveTo(...project(room,x, y));
-    ctx.lineTo(...project(room,x2, y2));
-    ctx.stroke();
-  }
-  // Composite at native 4× before scaling the entire canvas to avoid tile seams.
-  foundation(ctx,room);
-  ctx.fillStyle = '#24262a';
-  ctx.beginPath();
-  for (const [x, y] of [[0,0],[columns,0],[columns,rows],[0,rows]]) {
-    const [u, v] = project(room,x,y);
-    ctx.lineTo(u,v+25);
-  }
-  ctx.fill();
-  for (let x = 0; x < columns; x++) {
-    for (let y = 0; y < rows; y++) {
-      const variant = (3*x + y*y + x*y) % 4;
-      sprite('floor/' + (x < 7 && y < 3 ? 'kitchen' : 'hall') + variant, x+.5, y+.5);
-    }
-  }
-  for (let x = .5; x < columns; x++) {
-    if (x < 7) sprite('trim/threshold_x', x, 3);
-    sprite('trim/edge_x', x, rows);
-  }
-  for (let y = .5; y < rows; y++) sprite('trim/edge_y', columns, y);
-  if (columns > 7) for (let y = .5; y < 3; y++) sprite('trim/threshold_y', 7, y);
-  floorLight(ctx,room);
-  if (layers.grid) {
-    ctx.strokeStyle = '#32ffeb';
-    ctx.lineWidth = 3;
-    for (let x = 0; x <= columns; x++) line(x,0,x,rows);
-    for (let y = 0; y <= rows; y++) line(0,y,columns,y);
-  }
-  if (layers.walls) {
-    sprite('trim/corner', -.08, -.08);
-    ['tile','extract','extract','tile','tile','menu','tile','tile','menu','tile','menu','tile'].slice(0,columns).forEach((kind, i) =>
-      sprite('wall/' + kind + '_0', i+.5, 0));
-    ['tile','menu','slats','window','window','slats','menu','slats','window','window','slats','menu'].slice(0,rows).forEach((kind, i) =>
-      sprite('wall/' + kind + '_90', 0, i+.5));
-    sprite('trim/end', -.08, rows);
-    sprite('trim/end', columns, -.08);
-    nightWalls(ctx,room);
-    for (const y of [2.5, 5.5, 7.5, 10.5]) {
-      if (y >= rows) break;
-      const [u,v] = project(room,.292,y);
-      sprite('lantern', .292, y);
-      lanternLight(ctx,u,v);
-    }
-  }
-  if (!layers.furniture) return;
-  const active = items[selected];
-  const invalid = active && conflict(items,selected,active,room);
-  const color = invalid ? '#ff5364' : '#50ffcf';
+  ctx.drawImage(interior,0,0);
+  komachiLight(ctx, room);
   ctx.save();
   ctx.shadowColor = '#040e1ccc';
-  ctx.shadowBlur = 20;
-  ctx.shadowOffsetY = 10;
   for (const i of order(items)) {
-    if (i === selected) continue;
     const item = items[i];
     const [x,y] = center(item);
     const visitor = diners.find(v => v.seated?.seat === item);
     const place = visitor?.seated;
     if (place) {
-      sprite(keyOf(item), place.x, place.y);
-      sprite(visitor.portrait!, place.x, place.y);
-      if (item.angle === 270) drawBackrest(ctx,room,place.x,place.y);
-    } else {
-      sprite(furnitureKey(item, door, bowlOnTable), x, y);
-      if (item.kind === 'table') condiments(ctx,room,x,y,item.angle);
-      if (item.kind === 'prep' && bowlOnTable) {
-        ctx.save();
-        ctx.shadowColor = 'transparent';
-        sprite('filled_'+item.angle,x,y);
-        ctx.restore();
-      }
+      const [u,v] = project(room,place.x,place.y);
+      const { image, anchor } = assets.get(visitor.portrait!)!;
+      const left = Math.round(u-anchor[0]), top = Math.round(v-anchor[1]);
+      seated.clearRect(0,0,384,496);
+      seated.save();
+      if (place.rotated) { seated.translate(384,0); seated.scale(-1,1); }
+      seated.filter = visitor.tint;
+      seated.drawImage(image,0,0);
+      seated.restore();
+      occlude(seated,place.x,place.y,left,top);
+      ctx.drawImage(seated.canvas,left,top);
+    } else if (item.kind === 'komachi' && door) {
+      sprite(furnitureKey(item,door),x,y);
+    } else if (item.kind === 'prep' && bowlOnTable) {
+      sprite('filled_'+item.angle,x,y);
     }
     for (const guest of diners) {
       const place = guest.seated;
@@ -223,13 +152,15 @@ export function draw(ctx: CanvasRenderingContext2D, layers: { walls: boolean; fu
       const bowl = assets.get(dining === 'finished' ? 'emptyMeal' : 'meal')!;
       ctx.drawImage(bowl.image, Math.round(u-bowl.anchor[0]), Math.round(v-bowl.anchor[1]));
       ctx.restore();
-      if (dining === 'eating' && place.seat.angle === 90) {
+      if (dining === 'eating' && place.side > 0) {
         // The forearms, chopsticks and lifted noodles extend over the table edge.
         const [a,b] = project(room,place.x,place.y);
         const { image, anchor } = assets.get(guest.portrait!)!;
         const upper = 236;
         ctx.save();
+        if (place.rotated) { ctx.translate(2*a,0); ctx.scale(-1,1); }
         ctx.shadowColor = 'transparent';
+        ctx.filter = guest.tint;
         ctx.drawImage(image, 0,0,image.width,upper,
           Math.round(a-anchor[0]),Math.round(b-anchor[1]),image.width,upper);
         ctx.restore();
@@ -237,110 +168,13 @@ export function draw(ctx: CanvasRenderingContext2D, layers: { walls: boolean; fu
     }
   }
   ctx.restore();
-  function drawAnchors(item: Item) {
-    for (const {x, y, z} of kitchenAnchors(item)) {
-      const [u, v] = project(room, x, y, z);
-      ctx.beginPath();
-      ctx.arc(u, v, 15, 0, Math.PI * 2);
-      ctx.fillStyle = '#172535';
-      ctx.fill();
-      ctx.lineWidth = 5;
-      ctx.strokeStyle = '#ffcb68';
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(u, v, 6, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffcb68';
-      ctx.fill();
-    }
-  }
-  if (!active) {
-    if (layers.grid) items.forEach(drawAnchors);
-    return;
-  }
-
-  // Keep the draft visible even behind taller objects while editing.
-  ctx.save();
-  ctx.shadowColor = color;
-  ctx.shadowBlur = 18;
-  ctx.globalAlpha = invalid ? .58 : .91;
-  sprite(keyOf(active), ...center(active));
-  ctx.restore();
-  function mark(x: number, y: number, tint: string) {
-    ctx.beginPath();
-    ctx.moveTo(...project(room,x,y));
-    ctx.lineTo(...project(room,x+1,y));
-    ctx.lineTo(...project(room,x+1,y+1));
-    ctx.lineTo(...project(room,x,y+1));
-    ctx.closePath();
-    ctx.fillStyle = tint + '40';
-    ctx.fill();
-    ctx.strokeStyle = tint;
-    ctx.lineWidth = 6;
-    ctx.stroke();
-  }
-  for (const [x,y] of cells(active)) mark(x,y,color);
-  for (const p of points(items,selected,active,room)) {
-    const tint = p.blocked ? '#ff5364' : p.guest ? '#ffbf63' : '#69d6ff';
-    mark(p.x,p.y,tint);
-    const [u,v] = project(room,p.x+.5,p.y+.5);
-    ctx.beginPath();
-    ctx.arc(u,v,31,0,Math.PI*2);
-    ctx.fillStyle = '#131d28';
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = tint;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = 'bold 36px system-ui';
-    ctx.fillText(p.blocked ? '×' : p.guest ? 'Г' : 'Р',u,v);
-  }
-  if (layers.grid) drawAnchors(active);
 }
 
 function center(item: Item): [number,number] {
   const [w,h] = size(item);
-  return [item.x+w/2,item.y+h/2+(item.kind === 'stool' ? .16 : 0)];
-}
-export function delta(u: number, v: number) {
-  return { x: Math.round(u/width + v/height), y: Math.round(v/height - u/width) };
+  return [item.x+w/2,item.y+h/2];
 }
 
-const sample = document.createElement('canvas');
-sample.width = sample.height = 1;
-const pixel = sample.getContext('2d',{willReadFrequently:true})!;
-export function hitsGuest(visitor: Visit, room: Room, u: number, v: number) {
-  const place = visitor.seated;
-  if (!place) return false;
-  const {image,anchor} = assets.get(visitor.portrait!)!;
-  const [a,b] = project(room,place.x,place.y);
-  const x = Math.floor(u-a+anchor[0]), y = Math.floor(v-b+anchor[1]);
-  if (x < 0 || y < 0 || x >= image.width || y >= image.height) return false;
-  pixel.clearRect(0,0,1,1);
-  pixel.drawImage(image,x,y,1,1,0,0,1,1);
-  return pixel.getImageData(0,0,1,1).data[3] > 32;
-}
-
-export function pick(items: Item[], selected: number, u: number, v: number, room: Room) {
-  const indices = order(items).reverse().filter(i => i !== selected);
-  if (selected >= 0) indices.unshift(selected);
-  for (const i of indices) {
-    const item = items[i];
-    const { image, anchor } = assets.get(keyOf(item))!;
-    const [a,b] = project(room,...center(item));
-    const x = Math.floor(u) - Math.round(a-anchor[0]);
-    const y = Math.floor(v) - Math.round(b-anchor[1]);
-    if (x<0 || y<0 || x>=image.width || y>=image.height) continue;
-    pixel.clearRect(0,0,1,1);
-    pixel.drawImage(image,x,y,1,1,0,0,1,1);
-    if (pixel.getImageData(0,0,1,1).data[3] > 32) return i;
-  }
-  return -1;
-}
-
-// Mask just the moving sprite against furniture in front of Ren's feet.
-// The room underneath stays cached while the chef walks.
-// Live surfaces are composited by the browser. The room stays untouched
-// when a sprite moves, even on a fully expanded floor.
 function surface(w:number,h:number) {
   const layer = document.createElement('canvas');
   layer.width = w;
@@ -381,7 +215,7 @@ export function positionOutside(element: HTMLImageElement, frame: NonNullable<Vi
   element.style.opacity = String(frame.alpha);
 }
 
-export function drawActor(items: Item[], frame: ActorFrame, room: Room) {
+export function drawActor(items: Item[], frame: ActorFrame, room: Room, target?: CanvasRenderingContext2D) {
   const chef = 'door' in frame ? frame : undefined;
   const actor = chef ? cook : walker;
   const pen = actor.getContext('2d')!;
@@ -473,11 +307,19 @@ export function drawActor(items: Item[], frame: ActorFrame, room: Room) {
     const sw = image.naturalWidth/ren.columns, sh = h*sw/w;
     pen.drawImage(image, tile%ren.columns*sw, Math.floor(tile/ren.columns)*sh, sw,sh, 0,0,w,h);
   } else {
+    pen.save();
+    if ('tint' in frame) pen.filter = frame.tint;
+    if ('rotated' in frame && frame.rotated) {
+      pen.translate(actor.width,0);
+      pen.scale(-1,1);
+    }
     pen.drawImage(image,0,0);
+    pen.restore();
   }
+  if (!chef) occlude(pen,x,y,left,top);
   pen.save();
   pen.globalCompositeOperation = 'destination-out';
-  for (const item of items) {
+  for (const item of chef ? items : []) {
     const [a,b] = center(item);
     if (a+b <= x+y) continue;
     if (chef && worktopBehind(item,x,y)) continue;
@@ -544,11 +386,11 @@ export function drawActor(items: Item[], frame: ActorFrame, room: Room) {
     pen.restore();
   }
   if ('alpha' in frame) walker.style.opacity = String(frame.alpha);
-  if ('backrest' in frame && frame.backrest) {
-    pen.save();
-    pen.translate(-left,-top);
-    drawBackrest(pen,room,x,y);
-    pen.restore();
+  if (target) {
+    target.save();
+    if ("alpha" in frame) target.globalAlpha *= frame.alpha;
+    target.drawImage(actor,left,top);
+    target.restore();
   }
   return placeLayer(actor,left,top);
 }

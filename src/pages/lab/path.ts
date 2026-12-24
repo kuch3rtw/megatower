@@ -6,9 +6,10 @@ export const direction = (angle: number) => directions[angle/90];
 export const facing = (dx: number, dy: number) => directions.findIndex(([x,y]) => dx === x && dy === y)*90;
 
 
-export function findPath(items: Item[], from: Cell, targets: (Cell & {angle:number})[], room: Room, minY = 0) {
+export function findPath(items: Item[], from: Cell, targets: (Cell & {angle:number})[], room: Room, minY = 0, blocked: Cell[] = []) {
   const id = (p: Cell) => p.y*room.columns+p.x;
   const occupied = new Set(items.flatMap(item => cells(item).map(([x,y]) => id({x,y}))));
+  for (const cell of blocked) occupied.add(id(cell));
   const queue = [{cell:from, path:[] as Cell[]}];
   const visited = new Set([id(from)]);
   for (const {cell,path} of queue) {
