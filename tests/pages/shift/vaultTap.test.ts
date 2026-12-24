@@ -7,7 +7,7 @@ import {
   Game,
   pt,
   type Point,
-} from '../../../src/pages/shift/game';
+} from '../../../src/entities/shift';
 import { project } from '../../../src/pages/shift/projection';
 import { bayReader, doorwayStep, hitsCase, hitsReader, vaultReader, vaultFloor, vaultProp } from '../../../src/pages/shift/vaultTap';
 
@@ -29,8 +29,8 @@ it.each(scales)('keeps all 21 vault cells reachable around K-17 at scale %f', (s
     for (let y = firstCell; y <= 2; y++) if (clear(g, pt(x, y))) cells.push(pt(x, y));
   expect(cells).toHaveLength(21);
   for (const pos of [pt(2, 3), pt(2, 2)]) {
-    g.pos = pos;
-    g.open = pos.y === 3;
+    g.player.pos = pos;
+    g.vault.open = pos.y === 3;
     for (const cell of cells) {
       expect(vaultFloor(g, cell)).toBe(true);
       // The centre of (-1,-2) is behind the lower clasp. Tap beside it.
@@ -41,9 +41,9 @@ it.each(scales)('keeps all 21 vault cells reachable around K-17 at scale %f', (s
       expect(hitsCase(g, tap, screen, scale)).toBe(false);
       expect(vaultProp(g, tap, screen, scale)).toBeUndefined();
       expect(doorwayStep(g, cell, tap, screen, scale, false)).toBeUndefined();
-      expect(g.go(cell)).toBe(true);
-      expect(g.route.at(-1) ?? g.pos).toEqual(cell);
-      expect(g.open).toBe(pos.y === 3);
+      expect(g.player.go(cell)).toBe(true);
+      expect(g.player.route.at(-1) ?? g.player.pos).toEqual(cell);
+      expect(g.vault.open).toBe(pos.y === 3);
     }
     expect(vaultProp(g, screen(fixed.rail, 1.07), screen, scale)).toBe('rail');
   }
@@ -53,7 +53,7 @@ it.each(scales)('picks the lid, handle and lower corners of K-17 over the floor 
   const screen = projection(scale);
   const g = new Game();
   g.started = true;
-  g.pos = pt(3, 1);
+  g.player.pos = pt(3, 1);
   const base = screen(fixed.case);
   for (const [x, y] of [
     [-13, -211],
@@ -70,9 +70,9 @@ it.each(scales)('picks the lid, handle and lower corners of K-17 over the floor 
   }
   const behind = screen(pt(-1, -2));
   expect(hitsCase(g, behind, screen, scale)).toBe(true);
-  g.parcel = { kind: 'ren' };
+  g.cargo.parcel = { kind: 'ren' };
   expect(hitsCase(g, behind, screen, scale)).toBe(false);
-  g.parcel = { kind: 'floor', p: pt(2, 1) };
+  g.cargo.parcel = { kind: 'floor', p: pt(2, 1) };
   expect(hitsCase(g, screen(pt(2, 1), 0.39), screen, scale)).toBe(true);
   expect(hitsCase(g, screen(pt(2, 1), -0.2), screen, scale)).toBe(true);
   expect(hitsCase(g, screen(pt(1, 0)), screen, scale)).toBe(false);
@@ -82,17 +82,17 @@ it.each([.159, ...scales])('uses the same fixed reader to open and close, never 
   const screen = projection(scale);
   const g = new Game();
   g.started = true;
-  g.pos = pt(2, 3);
+  g.player.pos = pt(2, 3);
   const reader = vaultReader(screen, scale);
   expect(vaultFloor(g, pt(2, 2))).toBe(false);
   for (const open of [false, true]) {
-    g.open = open;
-    g.hasCard = open;
+    g.vault.open = open;
+    g.vault.hasCard = open;
     expect(vaultProp(g, reader, screen, scale)).toBe('door');
     expect(vaultProp(g, screen(open ? pt(.82, 2.78) : fixed.door, 1.45), screen, scale)).toBeUndefined();
     expect(vaultProp(g, screen(fixed.door), screen, scale)).toBeUndefined();
   }
-  g.open = false;
+  g.vault.open = false;
   expect(vaultProp(g, reader, screen, scale)).toBe('door');
   const ten = screen(pt(6, .5), 1.2);
   const panel = bayReader(ten, scale);
@@ -103,31 +103,31 @@ it.each([.159, ...scales])('uses the same fixed reader to open and close, never 
 it('aligns the navigable rear recess with its walls and leaves the sensors armed', () => {
   const g = new Game();
   g.started = true;
-  g.pos = pt(0, -2);
-  expect(g.go(pt(0, -3))).toBe(true);
-  expect(g.route).toEqual([pt(0, -3)]);
-  expect(boundaryDistance(g.pos, 0, -1)).toBe(1.5);
+  g.player.pos = pt(0, -2);
+  expect(g.player.go(pt(0, -3))).toBe(true);
+  expect(g.player.route).toEqual([pt(0, -3)]);
+  expect(boundaryDistance(g.player.pos, 0, -1)).toBe(1.5);
   for (const side of [-1, 1]) {
     expect(clear(g, pt(side, -3))).toBe(true);
     expect(clear(g, pt(2 * side, -3))).toBe(false);
     expect(boundaryDistance(pt(0, -3), side, 0)).toBe(1.5);
   }
   g.tick(1 / 60);
-  expect(g.alarm).toBe(true);
+  expect(g.security.alarm).toBe(true);
 });
 
 it('crosses the open sill from the current side or the last planned stop', () => {
   const g = new Game();
-  g.started = g.open = true;
-  g.pos = pt(2, 3);
+  g.started = g.vault.open = true;
+  g.player.pos = pt(2, 3);
   const screen = projection(0.24);
   const step = (paused: boolean) => doorwayStep(g, pt(2, 3), screen(fixed.door), screen, 0.24, paused);
   expect(step(false)).toEqual(pt(2, 2));
   expect(doorwayStep(g, pt(0, 1), screen(fixed.door, 1.55), screen, 0.24, false)).toEqual(pt(2, 2));
-  g.go(pt(2, 1));
+  g.player.go(pt(2, 1));
   expect(step(true)).toEqual(pt(2, 3));
-  g.pos = pt(2, 2);
+  g.player.pos = pt(2, 2);
   expect(step(false)).toEqual(pt(2, 3));
-  g.open = false;
+  g.vault.open = false;
   expect(step(false)).toBeUndefined();
 });

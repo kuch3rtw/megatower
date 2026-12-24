@@ -16,7 +16,7 @@ from shift_scene import (
     timber, warm, white,
 )
 # World-space edges include the non-walkable cabinet row of the vault.
-plan=json.loads(Path('src/pages/shift/architecture.json').read_text())
+plan=json.loads(Path('src/entities/shift/model/architecture.json').read_text())
 bay=plan['rooms']['bay']
 origin=plan['receivingOrigin']
 warehouse=plan['warehouse']

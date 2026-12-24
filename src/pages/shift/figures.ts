@@ -1,6 +1,7 @@
-import type { Guard } from './guard';
+import {
+  type Guard, type Game,
+} from '../../entities/shift';
 import { project, type DepthPass, type Point } from './projection';
-import type { Game } from './game';
 import { Motion } from './motion';
 import runner from '../../../art/shift/runner.bin?url';
 import sentinel from '../../../art/shift/sentinel.bin?url';
@@ -91,20 +92,22 @@ void main(){
   pixel=vec4(col*alpha,alpha);
 }`;
 
-async function load(url: string) {
-  const request = await fetch(url);
+async function load(url: string, signal?: AbortSignal) {
+  const request = await fetch(url, { signal });
   if (!request.ok) throw Error('Missing model: ' + url);
   return request.arrayBuffer();
 }
 
 // One indexed draw per character. The room depth pass stays resident on GPU,
 // so even fingers and the scarf can pass behind the railing without readback.
-export async function createStage(urls: string[], depth?: DepthPass, resolution = 384, ventDepth?: DepthPass, receivingDepth?: DepthPass) {
+export async function createStage(urls: string[], depth?: DepthPass, resolution = 384, ventDepth?: DepthPass, receivingDepth?: DepthPass, signal?: AbortSignal) {
   const surface = document.createElement('canvas');
   surface.width = surface.height = resolution;
   const gl = surface.getContext('webgl2', { alpha: true, antialias: true });
   if (!gl) return;
-  const meshes = await Promise.all(urls.map(load));
+  signal?.addEventListener('abort', () => gl.getExtension('WEBGL_lose_context')?.loseContext(), { once: true });
+  const meshes = await Promise.all(urls.map(url => load(url, signal)));
+  signal?.throwIfAborted();
 
   function setup(g: WebGL2RenderingContext) {
     const program = g.createProgram()!;
@@ -215,15 +218,15 @@ export async function createStage(urls: string[], depth?: DepthPass, resolution 
     };
   }
   let draw = setup(gl);
-  surface.addEventListener('webglcontextlost', (e) => e.preventDefault());
+  surface.addEventListener('webglcontextlost', (e) => e.preventDefault(), { signal });
   surface.addEventListener('webglcontextrestored', () => {
     draw = setup(gl);
-  });
+  }, { signal });
   return (...args: Parameters<typeof draw>) => draw(...args);
 }
 
-export async function makeFigures(depth: DepthPass, ventDepth: DepthPass, receivingDepth?: DepthPass) {
-  const stage = await createStage([runner, sentinel], depth, 384, ventDepth, receivingDepth);
+export async function makeFigures(depth: DepthPass, ventDepth: DepthPass, receivingDepth?: DepthPass, signal?: AbortSignal) {
+  const stage = await createStage([runner, sentinel], depth, 384, ventDepth, receivingDepth, signal);
   if (!stage) return;
   const runnerMotion = new Motion(false);
   const guards = new WeakMap<Guard, Motion>();
@@ -237,7 +240,7 @@ export async function makeFigures(depth: DepthPass, ventDepth: DepthPass, receiv
     previewTime: number,
     reveal = 0,
     obstruction = 1,
-    below: boolean = !npc && game.inRelay,
+    below: boolean = !npc && game.ventilation.inside,
   ) => {
     let motion = runnerMotion;
     if (npc) {
@@ -253,9 +256,9 @@ export async function makeFigures(depth: DepthPass, ventDepth: DepthPass, receiv
       a,
       below,
       standby,
-      npc ? 0 : game.cloakLeft,
+      npc ? 0 : game.equipment.cloakLeft,
       reveal,
-      npc?.inside ?? (!below && (game.inReceiving || game.transit?.id === 'duct') && game.doorProgress === 1),
+      npc?.inside ?? (!below && (game.door10.inside || game.passages.transit?.id === 'duct') && game.door10.progress === 1),
       !!npc && npc === game.watch,
       obstruction,
     );

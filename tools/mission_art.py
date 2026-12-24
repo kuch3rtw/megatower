@@ -32,7 +32,7 @@ carton, pallet, crate = assets.carton, assets.pallet, assets.crate
 assets.extractor('hall')
 """
     text = text[:start] + install + text[end:]
-    plan = json.loads((ROOT / 'src/pages/shift/architecture.json').read_text())
+    plan = json.loads((ROOT / 'src/entities/shift/model/architecture.json').read_text())
     start = text.index('for x,y,n in [', text.index('# Sealed K-series transport containers'))
     end = text.index('light(-1.04,-.77,2.82', start)
     text = text[:start] + f"assets.stock({plan['rooms']['hall']['stock']!r})\n" + text[end:]

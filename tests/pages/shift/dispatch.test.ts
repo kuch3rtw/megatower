@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { Game, pace, pt, receivingDoor } from '../../../src/pages/shift/game';
+import { forecastPatrol, Game, pace, pt, receivingDoor } from '../../../src/entities/shift';
 
 function doorChase(fromBay = false) {
   const g = new Game();
@@ -9,67 +9,67 @@ function doorChase(fromBay = false) {
   w.inside = true;
   w.pos = fromBay ? pt(5, 6) : pt(6, 1);
   w.heading = -Math.PI / 2;
-  w.wait = g.wait = 10;
+  w.wait = g.patrolGuard.wait = 10;
   w.step = fromBay ? 7 : 6;
-  g.hasTen = w.passStolen = true;
-  g.guard = fromBay ? pt(2, 3) : pt(4, 1);
-  g.heading = Math.PI / 2;
-  g.inReceiving = fromBay;
-  g.pos = fromBay ? receivingDoor.room : receivingDoor.hall;
+  g.door10.hasTen = w.passStolen = true;
+  g.patrolGuard.pos = fromBay ? pt(2, 3) : pt(4, 1);
+  g.patrolGuard.heading = Math.PI / 2;
+  g.door10.inside = fromBay;
+  g.player.pos = fromBay ? receivingDoor.room : receivingDoor.hall;
   if (fromBay) w.suspicion = .99;
-  else g.detected = .99;
+  else g.patrolGuard.suspicion = .99;
   g.tick(.02);
-  expect(g.localChase).toBeDefined();
+  expect(g.chase.local).toBeDefined();
   return g;
 }
 
 it.each([false, true])('calls across the door and physically follows, fromBay=%s', fromBay => {
   const g = doorChase(fromBay);
   const w = g.watch!;
-  const lead = fromBay ? w : g;
-  const partner = fromBay ? g : w;
-  g.approachReceiving();
+  const lead = fromBay ? w : g.patrolGuard;
+  const partner = fromBay ? g.patrolGuard : w;
+  g.transfer.approach();
   g.advanceFrame(.35);
-  expect(g.inReceiving).toBe(!fromBay);
-  expect(g.incoming).toBe(true);
+  expect(g.door10.inside).toBe(!fromBay);
+  expect(g.chase.incoming).toBe(true);
   expect(partner.pursuit).toBeUndefined();
-  g.forecast();
-  expect(g.audio).not.toContain('dispatch');
+  forecastPatrol(g);
+  expect(g.events.audio).not.toContain('dispatch');
   g.advanceFrame(.32);
   expect(partner.pursuit?.backup).toBe(true);
   expect(partner.pursuit?.last).toEqual(fromBay ? pt(5, 1) : pt(3, 6));
-  expect(g.audio.filter(s => s === 'dispatch')).toHaveLength(1);
+  expect(g.events.audio.filter(s => s === 'dispatch')).toHaveLength(1);
   g.advanceFrame(.55);
   expect(lead.pursuit?.crossing).toBeGreaterThan(0);
   expect(g.outcome).toBe('');
   g.advanceFrame(1);
-  expect(fromBay ? w.inside : g.guardInside).toBe(!fromBay);
-  expect(g.detained).toBe(true);
-  expect(g.audio.filter(s => s === 'dispatch')).toHaveLength(1);
+  expect(fromBay ? w.inside : g.patrolGuard.inside).toBe(!fromBay);
+  expect(g.chase.detained).toBe(true);
+  expect(g.events.audio.filter(s => s === 'dispatch')).toHaveLength(1);
 });
 
 it('shouts to a nearby guard without using the radio', () => {
   const g = new Game();
   g.started = true;
-  g.pos = pt(4, 3);
+  g.player.pos = pt(4, 3);
   g.tick(.01);
-  expect(g.pursuit).toBeDefined();
+  expect(g.patrolGuard.pursuit).toBeDefined();
   expect(g.watch!.pursuit?.backup).toBe(true);
-  expect(g.audio).not.toContain('dispatch');
+  expect(g.events.audio).not.toContain('dispatch');
 });
 
 it('returns through the reader after losing sight in the receiving room', () => {
   const g = doorChase();
-  g.approachReceiving();
+  g.transfer.approach();
   g.advanceFrame(.4);
   // Isolate both guards' search and return paths from further sightings.
-  g.hidden = true;
+  g.player.hidden = true;
   g.advanceFrame(1.3);
-  expect(g.guardInside).toBe(true);
-  expect(g.pursuit?.last).toEqual(receivingDoor.room);
+  expect(g.patrolGuard.inside).toBe(true);
+  expect(g.patrolGuard.pursuit?.last).toEqual(receivingDoor.room);
   g.advanceFrame(6);
-  expect(g.guardInside).toBe(false);
-  expect(g.pursuit).toBeUndefined();
+  expect(g.patrolGuard.inside).toBe(false);
+  expect(g.patrolGuard.pursuit).toBeUndefined();
   expect(g.watch?.pursuit).toBeUndefined();
   expect(g.outcome).toBe('');
 });
@@ -78,35 +78,35 @@ it('lets Ren lose both guards by hiding after a live pursuit back through 10', (
   const g = new Game();
   g.started = true;
   g.advanceFrame(12 * pace);
-  g.inReceiving = true;
-  g.pos = receivingDoor.room;
-  for (let i = 0; i < 1800 && !g.localChase; i++) g.tick(1 / 60);
+  g.door10.inside = true;
+  g.player.pos = receivingDoor.room;
+  for (let i = 0; i < 1800 && !g.chase.local; i++) g.tick(1 / 60);
   expect(g.watch?.pursuit).toBeDefined();
-  expect(g.inReceiving).toBe(true);
-  g.approachReceiving();
+  expect(g.door10.inside).toBe(true);
+  g.transfer.approach();
   g.advanceFrame(.35);
-  expect(g.incoming).toBe(true);
-  g.advanceFrame(g.doorDuration * (1 - g.doorProgress));
-  g.interact('tunnel');
+  expect(g.chase.incoming).toBe(true);
+  g.advanceFrame(g.door10.duration * (1 - g.door10.progress));
+  g.actions.interact('tunnel');
   g.advanceFrame(1);
-  g.holdTunnel();
+  g.passages.holdTunnel();
   g.advanceFrame(2);
   expect(g.watch?.inside).toBe(false);
-  expect(g.waitingInside).toBe(true);
+  expect(g.passages.waitingInside).toBe(true);
   g.advanceFrame(5);
-  expect(g.localChase).toBeUndefined();
+  expect(g.chase.local).toBeUndefined();
   expect(g.outcome).toBe('');
-  expect(g.leaveTunnel()).toBe(true);
+  expect(g.passages.leaveTunnel()).toBe(true);
 });
 
 it('does not follow a crossing that neither guard could see', () => {
   const g = doorChase();
-  g.heading = -Math.PI / 2;
-  g.approachReceiving();
+  g.patrolGuard.heading = -Math.PI / 2;
+  g.transfer.approach();
   g.advanceFrame(.4);
-  expect(g.inReceiving).toBe(true);
-  expect(g.incoming).toBeFalsy();
+  expect(g.door10.inside).toBe(true);
+  expect(g.chase.incoming).toBeFalsy();
   g.advanceFrame(2);
-  expect(g.guardInside).toBe(false);
-  expect(g.pursuit?.last).toEqual(receivingDoor.hall);
+  expect(g.patrolGuard.inside).toBe(false);
+  expect(g.patrolGuard.pursuit?.last).toEqual(receivingDoor.hall);
 });

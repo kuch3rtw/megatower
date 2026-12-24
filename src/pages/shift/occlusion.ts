@@ -1,4 +1,4 @@
-import type { Game, Point } from './game';
+import type { Game, Point } from '../../entities/shift';
 import { project, roomWidth, type DepthPass } from './projection';
 import origin from '../../../art/shift/behind.json';
 
@@ -7,11 +7,11 @@ const clamp = (x: number) => Math.min(1, Math.max(0, x));
 // The fixed warehouse floor must not clip a rider below it. The moving
 // deck and front railing are composited separately around the character.
 export function riderOnLift(g: Game) {
-  return g.warehouseControls && g.arrival < 1 && g.near('lift');
+  return g.zone.warehouse && g.lift.arrival < 1 && g.targets.near('lift');
 }
 
 export function revealRen(g: Game) {
-  return g.started && !g.hidden && !g.movingLift && !g.departing && !g.changingFloor;
+  return g.started && !g.player.hidden && !g.lift.moving && !g.lift.departing && !g.ventilation.changingFloor;
 }
 
 // Projected overlap in the unscaled render. A prop behind Ren is always opaque.
@@ -52,11 +52,11 @@ export function openPassage(room: DepthPass, sill: Point): DepthPass {
 // Sample the upper body, not the feet. A low pedestal must still hide the
 // legs, even when it occupies a large part of the patch around Ren.
 export function roomReveal(g: Game, depth: Uint8ClampedArray) {
-  if (!revealRen(g) || g.inRelay) return 0;
-  const anchor = project({ ...g.pos, z: 0 });
+  if (!revealRen(g) || g.ventilation.inside) return 0;
+  const anchor = project({ ...g.player.pos, z: 0 });
   let cover = 0;
   for (let j = 0; j < 5; j++) {
-    const rise = (g.quiet ? 90 : 116) + j * (g.quiet ? 15 : 21);
+    const rise = (g.player.quiet ? 90 : 116) + j * (g.player.quiet ? 15 : 21);
     const plane = anchor.depth - rise / 235.15;
     const center = Math.round(anchor.v - rise) * roomWidth + Math.round(anchor.u);
     for (let dx = -36; dx <= 36; dx += 12) {
@@ -85,14 +85,14 @@ export function makeCutaway(depth: Uint8ClampedArray) {
   return (ctx: CanvasRenderingContext2D, g: Game, foot: Point, scale: number, image: HTMLImageElement) => {
     const strength = roomReveal(g, depth);
     if (!strength) return 0;
-    const anchor = project({ ...g.pos, z: 0 });
+    const anchor = project({ ...g.player.pos, z: 0 });
     const left = Math.round(anchor.u) - 144,
       top = Math.round(anchor.v) - 300;
-    const key = [left, top, g.quiet, image.src].join('/');
+    const key = [left, top, g.player.quiet, image.src].join('/');
     if (key !== last) {
       last = key;
       visible = false;
-      const mid = g.quiet ? 76 : 114;
+      const mid = g.player.quiet ? 76 : 114;
       for (let j = 0, k = 3; j < mask.height; j++) {
         const dv = j * step + 2 - 300;
         const plane = anchor.depth + dv / 235.15;

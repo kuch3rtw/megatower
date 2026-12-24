@@ -1,0 +1,49 @@
+import type {
+  EventsCommands, PlayerCommands, PlayerView, ReceivingDoorView, RoutesView, SecurityCommands,
+  StationCommands, TargetsView,
+} from '../ports';
+import { bay, hall } from '../rooms';
+import type { Item, Point } from '../world';
+import type { RouteRules } from '../ports/commands';
+import { SessionSystem } from './mission-system';
+
+type Dependencies = {
+  readonly bay: Pick<StationCommands, 'cancelPickupAndOrder'>;
+  readonly door10: Pick<ReceivingDoorView, 'inside'>;
+  readonly routes: Pick<RoutesView, 'prefix' | 'walkRoute'>;
+  readonly events: Pick<EventsCommands, 'clearMessage'>;
+  readonly locked: boolean;
+  readonly player: Pick<PlayerView, 'pos' | 'queued' | 'route'> & Pick<PlayerCommands, 'approachItem' | 'select'>;
+  readonly security: Pick<SecurityCommands, 'explainEntry'>;
+  readonly targets: Pick<TargetsView, 'canInteract' | 'near'>;
+};
+
+export class ItemRoute extends SessionSystem<Dependencies> {
+  canUseFrom(id: Item, command: RouteRules, from: Point, requested: number) {
+    return this.context.targets.near(id, from) && (!command.direction || !!command.direction(from, requested));
+  }
+
+  approach(id: Item, command: RouteRules, append = false, requested = 0) {
+    const { bay: station, door10, routes, events, locked, player, security, targets } = this.context;
+    station.cancelPickupAndOrder();
+    if (!targets.canInteract(id) || locked || command.canApproach?.() === false) return false;
+
+    const keep = routes.prefix(append);
+    const from = keep.at(-1) ?? player.pos;
+    const layout = door10.inside ? bay : hall;
+    let best: Point[] | undefined;
+    for (const p of layout.tiles) {
+      if (!this.canUseFrom(id, command, p, requested)) continue;
+      const steps = routes.walkRoute(from, p);
+      if (steps && (!best || steps.length < best.length)) best = steps;
+    }
+    if (!best) {
+      if (!player.route.length && !player.queued) player.select(id);
+      if (!command.blocked?.()) security.explainEntry();
+      return false;
+    }
+    player.approachItem(id, [...keep, ...best]);
+    events.clearMessage();
+    return true;
+  }
+}

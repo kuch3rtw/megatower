@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { Game, fixed, pt, receivingDoor, receivingOrigin, seconds } from '../../../src/pages/shift/game';
+import { forecastPatrol, Game, fixed, pt, receivingDoor, receivingOrigin, seconds } from '../../../src/entities/shift';
 
 function start(setup: { capture?: boolean; radio?: boolean } = {}) {
   const g = new Game([], false, setup);
@@ -13,22 +13,22 @@ function until(g: Game, time: number) {
 }
 
 function finish(g: Game) {
-  const crossing = g.crossingRequested;
+  const crossing = g.door10.crossingRequested;
   for (let i = 0; i < 800 && !g.outcome &&
-    (g.route.length || g.crossingRequested || g.doorProgress < 1 || g.transit || g.queued || g.cabinet.collecting); i++)
+    (g.player.route.length || g.door10.crossingRequested || g.door10.progress < 1 || g.passages.transit || g.player.queued || g.bay.cabinet.collecting); i++)
     g.tick(1 / 60);
   if (!crossing) g.advanceFrame(.51);
   expect(g.outcome).not.toBe('lost');
-  expect(g.route).toHaveLength(0);
+  expect(g.player.route).toHaveLength(0);
 }
 
 it('keeps the conversation and the repeated circuit independent of optics and staffing changes', () => {
   const g = start(), w = g.watch!;
   expect(new Game([], false, { staffed: false }).watch).toBeUndefined();
-  expect(g.at('case')).toEqual(fixed.case);
+  expect(g.targets.at('case')).toEqual(fixed.case);
   until(g, 3);
   expect(w.speech(g.time)?.second).toBe(true);
-  g.forecast();
+  forecastPatrol(g);
   expect(w.talking).toBe(true);
   until(g, 4.1);
   expect(w.talking).toBe(false);
@@ -65,30 +65,30 @@ it('walks at patrol speed through the door in both directions, including the gri
 
 function stealTen(g: Game) {
   const w = g.watch!;
-  g.quiet = true;
-  g.interact('tunnel');
+  g.player.quiet = true;
+  g.actions.interact('tunnel');
   finish(g);
-  expect(g.pos).toEqual(pt(7, 2));
+  expect(g.player.pos).toEqual(pt(7, 2));
   expect(w.canSteal(g)).toBe(true);
   w.steal(g);
-  expect(g.hasTen).toBe(true);
+  expect(g.door10.hasTen).toBe(true);
   expect(w.passStolen).toBe(true);
   expect(w.badge()).toBeUndefined();
-  expect(g.hasCard).toBe(false);
-  g.go(pt(7, 2));
+  expect(g.vault.hasCard).toBe(false);
+  g.player.go(pt(7, 2));
   finish(g);
   for (let i = 0; i < 180 && !w.missing; i++) g.tick(1 / 60);
   expect(w.missing).toBe(true);
   expect(w.inside).toBe(false);
-  g.approachReceiving();
+  g.transfer.approach();
   finish(g);
-  expect(g.inReceiving).toBe(true);
-  expect(g.sensorsArmed).toBe(true);
+  expect(g.door10.inside).toBe(true);
+  expect(g.security.sensorsArmed).toBe(true);
 }
 
 it('steals 10 from behind via the tunnel and leaves 09 armed', () => {
   stealTen(start());
-  expect(start().hasTen).toBe(false);
+  expect(start().door10.hasTen).toBe(false);
 });
 
 it('uses the same low and high cover for both guards in receiving', () => {
@@ -99,52 +99,52 @@ it('uses the same low and high cover for both guards in receiving', () => {
   expect(w.line(g, pt(5, 1))).toBe(true);
   w.pos = pt(5, 3);
   expect(w.line(g, pt(2, 3))).toBe(true);
-  g.guardInside = true;
+  g.patrolGuard.inside = true;
   w.talking = false;
-  g.guard = w.pos;
-  g.heading = w.heading = -Math.PI/2;
+  g.patrolGuard.pos = w.pos;
+  g.patrolGuard.heading = w.heading = -Math.PI/2;
   for (const quiet of [false, true]) {
-    g.quiet = quiet;
+    g.player.quiet = quiet;
     expect(w.sees(g, pt(2,3))).toBe(!quiet);
-    expect(g.seesInBay(pt(2,3))).toBe(!quiet);
+    expect(g.vision.seesInBay(pt(2,3))).toBe(!quiet);
   }
   expect(w.line(g, pt(5,1))).toBe(true);
 });
 
 function collectSpareAndReturn(g: Game) {
-  expect(g.canPickUp).toBe(false);
-  g.interact('rail');
+  expect(g.cargo.canPickUp).toBe(false);
+  g.actions.interact('rail');
   finish(g);
-  g.collectSpare();
+  g.bay.collectSpare();
   finish(g);
-  expect(g.hasCard && g.guardHasCard && g.sensorsArmed).toBe(true);
-  g.go(receivingDoor.room);
-  expect(g.route).toContainEqual(pt(0, 3));
+  expect(g.vault.hasCard && g.vault.guardHasCard && g.security.sensorsArmed).toBe(true);
+  g.player.go(receivingDoor.room);
+  expect(g.player.route).toContainEqual(pt(0, 3));
   finish(g);
   until(g, 27);
-  g.approachReceiving();
+  g.transfer.approach();
   finish(g);
-  expect(g.inReceiving).toBe(false);
+  expect(g.door10.inside).toBe(false);
 }
 
 function collectCargo(g: Game) {
-  g.interact('door');
+  g.actions.interact('door');
   finish(g);
-  expect(g.security).toBe('off');
-  g.interact('case');
+  expect(g.security.state).toBe('off');
+  g.actions.interact('case');
   finish(g);
-  expect(g.cargo).toBe(true);
-  g.quiet = false;
+  expect(g.cargo.carried).toBe(true);
+  g.player.quiet = false;
 }
 
 function escapeThroughTunnel(g: Game) {
-  g.interact('tunnel');
-  for (let i = 0; i < 240 && !g.transit; i++) g.tick(1 / 60);
-  g.holdTunnel();
+  g.actions.interact('tunnel');
+  for (let i = 0; i < 240 && !g.passages.transit; i++) g.tick(1 / 60);
+  g.passages.holdTunnel();
   g.advanceFrame(8);
-  expect(g.leaveTunnel()).toBe(true);
+  expect(g.passages.leaveTunnel()).toBe(true);
   finish(g);
-  g.interact('lift');
+  g.actions.interact('lift');
   finish(g);
   g.advanceFrame(2);
   expect(g.outcome).toBe('won');
@@ -153,26 +153,26 @@ function escapeThroughTunnel(g: Game) {
 it('extracts K-17 with a stolen 10 and the spare 09 without implants', () => {
   const g = start();
   stealTen(g);
-  g.quiet = false;
+  g.player.quiet = false;
   collectSpareAndReturn(g);
-  expect(g.hasTen).toBe(true);
-  g.quiet = true;
-  g.go(pt(6, 2));
+  expect(g.door10.hasTen).toBe(true);
+  g.player.quiet = true;
+  g.player.go(pt(6, 2));
   finish(g);
-  g.go(pt(5, 2));
+  g.player.go(pt(5, 2));
   finish(g);
   // Draw his attention back to the reader to cross the aisle to 09.
   until(g, 33);
-  expect(g.throwBolt(pt(7, 1))).toBe(true);
+  expect(g.equipment.throwBolt(pt(7, 1))).toBe(true);
   until(g, 35);
   collectCargo(g);
-  expect(g.seen).toBe(0);
+  expect(g.vision.seen).toBe(0);
   // Step out of the patrol's sight until he finishes inspecting the vault.
-  g.go(pt(-1, 0));
+  g.player.go(pt(-1, 0));
   g.advanceFrame(7);
-  g.interact('rail');
-  for (let i = 0; i < 800 && g.route.length && !g.outcome; i++) g.tick(1 / 60);
-  expect(g.cargo).toBe(true);
+  g.actions.interact('rail');
+  for (let i = 0; i < 800 && g.player.route.length && !g.outcome; i++) g.tick(1 / 60);
+  expect(g.cargo.carried).toBe(true);
   escapeThroughTunnel(g);
 });
 
@@ -180,30 +180,30 @@ function takeCargo(setup: { capture?: boolean; radio?: boolean }) {
   // Start on the receiving landing with the regular circuit in progress.
   const g = start(setup);
   until(g, 12);
-  g.inReceiving = true;
-  g.pos = receivingDoor.room;
+  g.door10.inside = true;
+  g.player.pos = receivingDoor.room;
   collectSpareAndReturn(g);
-  expect(g.hasTen).toBe(false);
-  g.quiet = true;
-  g.go(pt(5, 2));
+  expect(g.door10.hasTen).toBe(false);
+  g.player.quiet = true;
+  g.player.go(pt(5, 2));
   finish(g);
   until(g, 35);
   collectCargo(g);
   // The returning watch now sees the case from the aisle. Step back until he turns.
-  g.go(pt(-1, 0));
+  g.player.go(pt(-1, 0));
   g.advanceFrame(3.1);
-  expect(g.pos).toEqual(pt(-1, 0));
+  expect(g.player.pos).toEqual(pt(-1, 0));
   // Slip behind the crates as the patrol leaves the vault.
-  g.go(pt(2, 0));
+  g.player.go(pt(2, 0));
   g.advanceFrame(1.15);
-  g.quiet = true;
-  g.go(pt(3, -2));
+  g.player.quiet = true;
+  g.player.go(pt(3, -2));
   g.advanceFrame(2);
-  expect(g.open).toBe(true);
-  expect(g.sensorsArmed).toBe(false);
-  expect(g.alarm).toBe(false);
-  expect(g.seen).toBe(0);
-  g.quiet = false;
+  expect(g.vault.open).toBe(true);
+  expect(g.security.sensorsArmed).toBe(false);
+  expect(g.security.alarm).toBe(false);
+  expect(g.vision.seen).toBe(0);
+  g.player.quiet = false;
   return g;
 }
 
@@ -211,7 +211,7 @@ it.each([{}, { radio: false }, { capture: false }])('extracts K-17 without impla
   const g = takeCargo(setup);
   // With the legacy ranged response, let the next patrol pass the open doorway.
   g.advanceFrame(setup.capture === false ? 19.9 : 4.2);
-  g.interact('rail');
+  g.actions.interact('rail');
   finish(g);
   // The landing is audible to both guards. Break sight in the tunnel.
   escapeThroughTunnel(g);
@@ -226,80 +226,80 @@ it('denies tailgating after the attendant has cleared the open door', () => {
   expect(w.aperture(g.time)).toBe(0);
   w.open(g.time - .2, 1);
   expect(w.aperture(g.time)).toBe(1);
-  g.pos = receivingDoor.hall;
-  g.approachReceiving();
+  g.player.pos = receivingDoor.hall;
+  g.transfer.approach();
   g.tick(1 / 60);
-  expect(g.inReceiving).toBe(false);
-  expect(g.doorProgress).toBe(1);
-  expect(g.msg).toContain('пропуск №10');
+  expect(g.door10.inside).toBe(false);
+  expect(g.door10.progress).toBe(1);
+  expect(g.events.msg).toContain('пропуск №10');
 });
 
 it('allows exit without a pass, but the same opening cannot be used to re-enter', () => {
   const g = new Game();
   g.startBayPractice();
-  g.hasTen = false;
-  g.approachReceiving();
+  g.door10.hasTen = false;
+  g.transfer.approach();
   finish(g);
-  expect(g.inReceiving).toBe(false);
+  expect(g.door10.inside).toBe(false);
   expect(g.watch!.aperture(g.time)).toBeGreaterThan(0);
-  g.approachReceiving();
+  g.transfer.approach();
   g.tick(1 / 60);
-  expect(g.inReceiving).toBe(false);
-  expect(g.msg).toContain('пропуск №10');
+  expect(g.door10.inside).toBe(false);
+  expect(g.events.msg).toContain('пропуск №10');
 });
 
 it('grants only 10 in receiving practice, without stealing the original, and allows a quick return', () => {
   const g = new Game();
   g.startBayPractice();
-  expect(g.hasTen).toBe(true);
-  expect(g.hasCard).toBe(false);
+  expect(g.door10.hasTen).toBe(true);
+  expect(g.vault.hasCard).toBe(false);
   expect(g.watch!.passStolen).toBe(false);
   expect(g.watch!.badge()).toBe('10');
-  g.approachReceiving();
+  g.transfer.approach();
   finish(g);
-  expect(g.inReceiving).toBe(false);
+  expect(g.door10.inside).toBe(false);
   g.advanceFrame(.08);
   const gap = g.watch!.aperture(g.time);
   expect(gap).toBeGreaterThan(0);
   expect(gap).toBeLessThan(1);
-  g.approachReceiving();
+  g.transfer.approach();
   g.tick(.001);
   expect(g.watch!.aperture(g.time)).toBeCloseTo(gap, 1);
   finish(g);
-  expect(g.inReceiving).toBe(true);
+  expect(g.door10.inside).toBe(true);
   g.advanceFrame(.2);
   expect(g.watch!.aperture(g.time)).toBe(0);
-  expect(start().hasTen).toBe(false);
+  expect(start().door10.hasTen).toBe(false);
 });
 
 it('keeps 10 locked for the holder of 09', () => {
   const g = start();
-  g.hasCard = true;
-  g.pos = receivingDoor.hall;
-  g.approachReceiving();
+  g.vault.hasCard = true;
+  g.player.pos = receivingDoor.hall;
+  g.transfer.approach();
   finish(g);
-  expect(g.inReceiving).toBe(false);
-  expect(g.msg).toContain('пропуск');
+  expect(g.door10.inside).toBe(false);
+  expect(g.events.msg).toContain('пропуск');
 });
 
 it.each([false, true])('intercepts a witnessed crawl with cargo, hiding=%s', hide => {
   const g = takeCargo({ radio: false });
   g.advanceFrame(3.8);
-  g.interact('rail');
+  g.actions.interact('rail');
   finish(g);
-  g.interact('tunnel');
-  for (let i = 0; i < 240 && !g.transit; i++) g.tick(1 / 60);
+  g.actions.interact('tunnel');
+  for (let i = 0; i < 240 && !g.passages.transit; i++) g.tick(1 / 60);
   g.advanceFrame(.8);
-  expect(g.pursuit?.tunnelExit).toEqual(pt(7, 4));
-  if (hide) g.holdTunnel();
+  expect(g.patrolGuard.pursuit?.tunnelExit).toEqual(pt(7, 4));
+  if (hide) g.passages.holdTunnel();
   g.advanceFrame(3);
-  expect(g.detained).toBe(!hide);
+  expect(g.chase.detained).toBe(!hide);
   if (hide) {
-    expect(g.waitingInside).toBe(true);
-    expect(g.guard).toEqual(pt(7, 4));
-    expect(g.leaveTunnel(true)).toBe(true);
+    expect(g.passages.waitingInside).toBe(true);
+    expect(g.patrolGuard.pos).toEqual(pt(7, 4));
+    expect(g.passages.leaveTunnel(true)).toBe(true);
     g.advanceFrame(1.7);
-    expect(g.pos).toEqual(pt(7, 2));
+    expect(g.player.pos).toEqual(pt(7, 2));
     expect(g.outcome).toBe('');
   }
 });

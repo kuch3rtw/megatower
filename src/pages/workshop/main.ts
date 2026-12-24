@@ -1,5 +1,6 @@
-import { Game, gear, mods } from '../shift/game';
-import { hints, svg } from '../shift/icons';
+import {
+  Game, gear, mods, hints, svg,
+} from '../../entities/shift';
 import { installed, readKit, saveKit, togglePart, type Part } from '../shift/kit';
 import { createStage } from '../shift/figures';
 import { Motion } from '../shift/motion';
@@ -20,7 +21,7 @@ let yaw = 0.55,
   close = false;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 function sync() {
-  actor.armor = actor.armored;
+  actor.equipment.armor = actor.armored;
   for (const [id, b] of buttons) {
     b.setAttribute('aria-pressed', String(installed(actor, id)));
     b.classList.toggle('selected', selected === id);
@@ -119,7 +120,7 @@ async function preview() {
     if (dt < 0.015) return;
     last = now;
     yaw += (target - yaw) * (reduced ? 1 : 1 - Math.exp(-dt * 15));
-    actor.facing = yaw;
+    actor.player.facing = yaw;
     motion.update(actor, reduced ? 0 : now / 1000);
     ctx.clearRect(0, 0, size, size);
     ctx.drawImage(stage!(0, motion.bones, yaw), 0, 0);

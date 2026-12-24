@@ -1,4 +1,4 @@
-import type { Sound } from './game';
+import type { Sound } from '../../entities/shift';
 type Cue = Exclude<Sound, 'step'>;
 
 // One filtered noise loop for rain, reused in short envelopes for footsteps.
@@ -196,27 +196,36 @@ class Ambience {
     gain.gain.exponentialRampToValueAtTime(0.001, time + (metal ? 0.21 : 0.14));
     source.start(time, Math.random() * 4, 0.24);
   }
-}
-let ambience: Ambience | undefined;
-let enabled = false;
-export async function toggleSound() {
-  ambience ??= new Ambience();
-  await ambience.set(!enabled);
-  enabled = !enabled;
-  return enabled;
-}
-export function step(metal: boolean, quiet = false) {
-  ambience?.step(metal, quiet);
-}
-document.addEventListener('visibilitychange', () => {
-  if (enabled) {
-    void ambience?.set(!document.hidden);
+  close() {
+    return this.ctx.close();
   }
-});
-export function cue(event: Cue, beat = 0) {
-  ambience?.cue(event, beat);
 }
 
-export function motor(on: boolean) {
-  ambience?.motor(on);
+export function createSound(signal: AbortSignal) {
+  let ambience: Ambience | undefined;
+  let enabled = false;
+  document.addEventListener('visibilitychange', () => {
+    if (enabled) void ambience?.set(!document.hidden);
+  }, { signal });
+  signal.addEventListener('abort', () => {
+    enabled = false;
+    void ambience?.close();
+    ambience = undefined;
+  }, { once: true });
+
+  return {
+    async toggle() {
+      if (signal.aborted) return false;
+      ambience ??= new Ambience();
+      const next = !enabled;
+      await ambience.set(next);
+      enabled = next && !signal.aborted;
+      return enabled;
+    },
+    step(metal: boolean, quiet: boolean) { ambience?.step(metal, quiet); },
+    cue(event: Cue) { ambience?.cue(event); },
+    motor(on: boolean) { ambience?.motor(on); },
+  };
 }
+
+export type SessionSound = ReturnType<typeof createSound>;

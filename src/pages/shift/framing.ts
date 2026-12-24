@@ -1,11 +1,12 @@
+import {
+  architecture, fixed, type Room,
+} from '../../entities/shift';
 import hall from '../../../art/shift/room.bounds.json';
 import bay from '../../../art/shift/receivingWatch.bounds.json';
 import platform from '../../../art/shift/platform.bounds.json';
-import { rooms } from './architecture.json';
+const { rooms } = architecture;
 import type { Bounds } from './camera';
-import { fixed } from './game';
 import { project } from './projection';
-import type { Room } from './rooms';
 
 // The artist's room render and the separately drawn platform have different
 // pivots. Clip the empty shaft at the lower edge of the raised platform.

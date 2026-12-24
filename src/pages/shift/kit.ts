@@ -1,4 +1,4 @@
-import { mods, type Mod } from './game';
+import { mods, type Mod } from '../../entities/shift';
 
 export type Kit = { loadout: Mod[]; armored: boolean };
 export type Part = Mod | 'armor';

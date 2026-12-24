@@ -16,6 +16,9 @@ export default defineConfig({
   plugins: [VitePWA({
     registerType: 'autoUpdate',
     manifest: {
+      // Keep the original app identity when changing the launch page.
+      id: './',
+      start_url: './lab.html',
       name: 'MEGATOWER 2099',
       short_name: 'MEGATOWER',
       lang: 'ru',

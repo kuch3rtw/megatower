@@ -1,12 +1,12 @@
-import { clear, dist, fixed, pt, vault, type Game, type Point } from './game';
+import { clear, dist, fixed, pt, vault, type Game, type Point } from '../../entities/shift';
 
 export const readerPost = pt(2.57, 2.69);
 type Screen = (p: Point, z?: number) => Point;
 
 export function vaultFloor(g: Game, cell: Point) {
-  if (!g.started || !g.warehouseControls) return false;
-  if (g.open && cell.x === 2 && cell.y === 3) return true;
-  return vault(cell) && clear(g, cell) && (g.open || vault(g.pos) || vault(g.route.at(-1) ?? g.pos));
+  if (!g.started || !g.zone.warehouse) return false;
+  if (g.vault.open && cell.x === 2 && cell.y === 3) return true;
+  return vault(cell) && clear(g, cell) && (g.vault.open || vault(g.player.pos) || vault(g.player.route.at(-1) ?? g.player.pos));
 }
 
 // A tap right on the sill straddles both rows. Higher up the empty
@@ -19,14 +19,14 @@ export function doorwayStep(
   scale: number,
   paused: boolean,
 ) {
-  if (!g.open) return;
+  if (!g.vault.open) return;
   const sill = screen(fixed.door);
   const u = Math.abs(tap.x - sill.x) / scale;
   const v = (sill.y - tap.y) / scale;
   const sillTap = u + 2 * Math.abs(v) <= 31;
   const gap = cell.x === 0 && cell.y === 1 && u < 48 && v > 0 && v < 268;
   if (!sillTap && !gap) return;
-  const from = paused ? g.route.at(-1) ?? g.pos : g.pos;
+  const from = paused ? g.player.route.at(-1) ?? g.player.pos : g.player.pos;
   return pt(2, from.x <= 3 && from.y < fixed.door.y ? 3 : 2);
 }
 
@@ -34,10 +34,10 @@ export function doorwayStep(
 // the body centre. Include the lower latches above (-1,-2) and leave
 // the sides of that floor tile free. Padding is in room render pixels.
 export function hitsCase(g: Game, tap: Point, screen: Screen, scale: number) {
-  if (!g.canPickUp) return false;
-  const home = g.parcel.kind === 'home';
+  if (!g.cargo.canPickUp) return false;
+  const home = g.cargo.parcel.kind === 'home';
   const size = home ? 1 : 0.69;
-  const center = screen(g.at('case'), (home ? 0.99 : 0) + 0.255 * size);
+  const center = screen(g.targets.at('case'), (home ? 0.99 : 0) + 0.255 * size);
   const u = Math.abs(tap.x - center.x) / scale;
   const v = Math.abs(tap.y - center.y) / scale;
   return u <= 73 * size + 9 && v + u * 0.45 <= 71 * size + 8;
@@ -73,5 +73,5 @@ export function hitsReader(tap: Point, center: Point, scale: number) {
 export function vaultProp(g: Game, tap: Point, screen: Screen, scale: number) {
   // The yellow rail sits between the centres of (2, 0) and (3, 0).
   if (dist(tap, screen(fixed.rail, 1.07)) < 30 * scale) return 'rail';
-  if (g.warehouseControls && hitsReader(tap, vaultReader(screen, scale), scale)) return 'door';
+  if (g.zone.warehouse && hitsReader(tap, vaultReader(screen, scale), scale)) return 'door';
 }

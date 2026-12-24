@@ -1,11 +1,10 @@
+import {
+  architecture, machines, pt, receivingDoor, spareCard, Guard, PatrolRoute, RoomLayout, bay, hall,
+} from '../../../src/entities/shift';
 import { expect, it } from 'vitest';
-import { rooms } from '../../../src/pages/shift/architecture.json';
+const { rooms } = architecture;
 import { RoomCamera } from '../../../src/pages/shift/camera';
-import { machines, pt, receivingDoor, spareCard } from '../../../src/pages/shift/game';
-import { Guard } from '../../../src/pages/shift/guard';
-import { PatrolRoute } from '../../../src/pages/shift/patrol';
 import { project } from '../../../src/pages/shift/projection';
-import { RoomLayout, bay, hall } from '../../../src/pages/shift/rooms';
 
 it('removes interior seams and clips vision at the first exposed edge of a recessed floor', () => {
   const room = new RoomLayout({

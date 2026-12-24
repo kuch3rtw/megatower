@@ -1,5 +1,5 @@
 import { extractor as fan } from './warehouseKit.json';
-import { fixed, pt, seconds, type Game, type Point } from './game';
+import { fixed, pt, seconds, type Game, type Point } from '../../entities/shift';
 import { PropMotion } from './props';
 
 export function edgePhase(time: number, cue = 0) {
@@ -55,8 +55,7 @@ export function makeWorkshop(
 ) {
   let standby = false;
   const mint = '#7ff5dc',
-    amber = '#ffca76',
-    red = '#ff765d';
+    amber = '#ffca76';
   const motion = new PropMotion();
   const at = (x: number, y: number, z: number) => screen(pt(x, y), z);
 
@@ -166,7 +165,7 @@ export function makeWorkshop(
     line(handle(0.99), handle(1.33), '#060f1b', 12 * s);
     line(handle(0.99), handle(1.33), '#adbdba', 7 * s);
     panel(.18, .70, 1.42, 1.51, '#0b1927');
-    panel(.22, .66, 1.45, 1.48, g.hidden ? amber : mint);
+    panel(.22, .66, 1.45, 1.48, g.player.hidden ? amber : mint);
     if (a >= .7) return;
     const source = lockerSource();
     c.save();
@@ -174,11 +173,11 @@ export function makeWorkshop(
     c.translate(source.x, source.y);
     c.transform(s, -.5 * s, 0, s, 0, 0);
     c.translate(lockerOffset.x, lockerOffset.y);
-    hologram(g.hidden ? amber : mint, -lockerOffset.x, -lockerOffset.y);
-    if (!g.hidden) activeEdges('locker', 54, 18);
+    hologram(g.player.hidden ? amber : mint, -lockerOffset.x, -lockerOffset.y);
+    if (!g.player.hidden) activeEdges('locker', 54, 18);
     c.scale(1.18, 1);
-    c.fillStyle = g.hidden ? amber : '#b7ffea';
-    const word = g.hidden ? 'ЗАНЯТ' : 'ПУСТО';
+    c.fillStyle = g.player.hidden ? amber : '#b7ffea';
+    const word = g.player.hidden ? 'ЗАНЯТ' : 'ПУСТО';
     for (let i = 0; i < word.length; i++) {
       const glyph = lockerGlyphs[word[i] as keyof typeof lockerGlyphs];
       glyph.forEach((bits, row) => {
@@ -209,8 +208,8 @@ export function makeWorkshop(
     const c = context();
     const s = camera.s;
     const center = dialCenter();
-    const remaining = Math.min(4, Math.max(0, Math.ceil(seconds(g.radioAt - g.time))));
-    const playing = g.time - g.rangAt < 2.1;
+    const remaining = Math.min(4, Math.max(0, Math.ceil(seconds(g.props.radioAt - g.time))));
+    const playing = g.time - g.props.rangAt < 2.1;
     c.save();
     c.translate(center.x, center.y);
     c.transform(s, -.5 * s, 0, s, 0, 0);
@@ -262,8 +261,8 @@ export function makeWorkshop(
 
   function tuning(g: Game) {
     const c = context();
-    const age = g.time - g.rangAt;
-    const volume = age < 2.1 ? 1 : g.radioAt ? 0.52 : motion.cue('radio') * 0.72;
+    const age = g.time - g.props.rangAt;
+    const volume = age < 2.1 ? 1 : g.props.radioAt ? 0.52 : motion.cue('radio') * 0.72;
     if (volume < 0.01) return;
     const s = camera.s,
       t = g.time;
@@ -323,10 +322,10 @@ export function makeWorkshop(
   function dispatch(g: Game, backup: boolean) {
     const c = context();
     const s = camera.s;
-    const age = g.effect?.item === 'computer' ? g.time - g.effect.t : Infinity;
-    const countdown = g.diagnosticSeconds;
-    const reading = !!countdown || (age > 0.13 && (age < 1.2 || g.readingDispatch));
-    const armed = g.sensorsArmed || g.alarm;
+    const age = g.events.effect?.item === 'computer' ? g.time - g.events.effect.t : Infinity;
+    const countdown = g.security.diagnosticSeconds;
+    const reading = !!countdown || (age > 0.13 && (age < 1.2 || g.security.readingDispatch));
+    const armed = g.security.sensorsArmed || g.security.alarm;
     if (!countdown) {
       const key = at(4.52, .23, 1.19);
       c.save();
@@ -376,8 +375,8 @@ export function makeWorkshop(
 
   function airAndPower(g: Game) {
     const c = context();
-    standby = !g.power;
-    const t = motion.rotor + g.rideTime + (g.departing ? 2 * g.rideRemaining : 0),
+    standby = !g.props.power;
+    const t = motion.rotor + g.lift.rideTime + (g.lift.departing ? 2 * g.lift.rideRemaining : 0),
       s = camera.s;
     extractor('hall', t, standby);
     for (const mirror of [false, true]) {
@@ -412,7 +411,7 @@ export function makeWorkshop(
     for (const tunnel of [true, false]) {
       const q = motion.cue(tunnel ? 'tunnel' : 'rail');
       const passing =
-        g.transit?.id === (tunnel ? 'tunnel' : 'rail') ? Math.sin(Math.PI * g.crossingProgress) : 0;
+        g.passages.transit?.id === (tunnel ? 'tunnel' : 'rail') ? Math.sin(Math.PI * g.passages.progress) : 0;
       const wave = Math.sin(t * 4.9 + (tunnel ? 1 : 0));
       const dx = 0.06 * wave + q * (0.15 + 0.09 * wave) + passing * 0.24;
       const knot = (f: number) =>
@@ -431,8 +430,7 @@ export function makeWorkshop(
   }
 
   function latch(g: Game) {
-    const c = context();
-    if (g.open) return;
+    if (g.vault.open) return;
     const slide = motion.cue('door');
     const s = camera.s;
     for (const side of [-1, 1]) {
@@ -447,14 +445,14 @@ export function makeWorkshop(
   function cartTracks(g: Game) {
     const c = context();
     const nudge = motion.cue('cart');
-    if (!nudge || g.cartMoved) return;
+    if (!nudge || g.props.cartMoved) return;
     const s = camera.s;
     c.save();
     for (const side of [-1, 1]) {
-      if (!g.canRoll(side)) continue;
+      if (!g.props.canRoll(side)) continue;
       for (const y of [4.68, 5.32]) {
         for (let j = 0; j < 4; j++) {
-          const x = g.cart.x + side * (0.69 + j * 0.227);
+          const x = g.props.cart.x + side * (0.69 + j * 0.227);
           c.globalAlpha = nudge * (0.55 + 0.45 * Math.sin(g.time * 10 - j * 1.6));
           line(at(x - 0.07, y, 0.062), at(x + 0.07, y, 0.062), '#8dfae6', Math.max(1.7, 6 * s));
         }
@@ -476,7 +474,7 @@ export function makeWorkshop(
   function mechanisms(g: Game, lever: number) {
     const c = context();
     const s = camera.s,
-      e = g.effect,
+      e = g.events.effect,
       age = e ? g.time - e.t : 10;
     c.save();
     c.lineCap = 'round';
@@ -486,7 +484,7 @@ export function makeWorkshop(
     line(pivot, handle, '#a8b5bd', 8 * s);
     line(tip, base, '#3b2112', 19 * s);
     line(tip, base, '#ffb239', 12 * s);
-    if (g.power && motion.rattle > 0.16) {
+    if (g.props.power && motion.rattle > 0.16) {
       const charge = (motion.rattle - 0.16) / 0.14;
       const fuse = at(6.83, 0.56, 1.46);
       glow(fuse, charge * 78 * s, '#7dfdffba');
@@ -511,8 +509,8 @@ export function makeWorkshop(
     }
     lockerDoor(g);
     tuning(g);
-    const music = g.time - g.rangAt;
-    if (g.radioAt || music < 2.1) {
+    const music = g.time - g.props.rangAt;
+    if (g.props.radioAt || music < 2.1) {
       const k = music < 2.1 ? music * 3 : g.time * 1.6;
       const lamp = screen(pt(0.4, 6), 1.39);
       glow(lamp, (36 + 23 * Math.sin(k * 6)) * s, '#ffca7640');
@@ -534,14 +532,14 @@ export function makeWorkshop(
       }
     }
     radioDial(g);
-    if (g.cargo || (e?.item === 'lift' && age < 1.6)) {
+    if (g.cargo.carried || (e?.item === 'lift' && age < 1.6)) {
       for (const [x, y] of [
         [5.61, 8.44],
         [8.44, 5.61],
       ]) {
-        const theta = g.animationTime * 7.5;
-        const center = at(x, y, 1.726 + g.platformHeight);
-        const ray = at(x + 0.23 * Math.cos(theta), y + 0.23 * Math.sin(theta), 1.726 + g.platformHeight);
+        const theta = g.lift.animationTime * 7.5;
+        const center = at(x, y, 1.726 + g.lift.platformHeight);
+        const ray = at(x + 0.23 * Math.cos(theta), y + 0.23 * Math.sin(theta), 1.726 + g.lift.platformHeight);
         line(center, ray, '#ffb04165', 10 * s);
         glow(ray, 42 * s, '#ffb433a8');
       }
@@ -550,7 +548,7 @@ export function makeWorkshop(
       for (let i = 0; i < 3; i++) {
         const pulse = ease((age - i * 0.18) / 0.9);
         c.globalAlpha = 1 - pulse;
-        ring(screen(fixed.lift, g.platformHeight + 0.1 + pulse * 0.5), s * (50 + pulse * 110), amber, 2.4);
+        ring(screen(fixed.lift, g.lift.platformHeight + 0.1 + pulse * 0.5), s * (50 + pulse * 110), amber, 2.4);
       }
     }
     c.restore();

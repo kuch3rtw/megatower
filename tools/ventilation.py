@@ -12,7 +12,7 @@ from shift_scene import (
 )
 
 out=Path('art/shift').resolve()
-plan=json.loads(Path('src/pages/shift/architecture.json').read_text())
+plan=json.loads(Path('src/entities/shift/model/architecture.json').read_text())
 duct=plan['duct']
 bay=tuple(duct['bay'][k]+plan['receivingOrigin'][k] for k in 'xy')
 bx,by=(duct['bend'][k] for k in 'xy')

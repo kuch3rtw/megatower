@@ -1,10 +1,12 @@
+import {
+  architecture, Game, fixed, liftDrop, relay, relayDepth, ductPosition, ventilation,
+} from '../../../src/entities/shift';
 import { expect, it } from 'vitest';
 import platform from '../../../art/shift/platform.bounds.json';
 import { roomFrames, shaftFrame } from '../../../src/pages/shift/framing';
-import { rooms } from '../../../src/pages/shift/architecture.json';
+const { rooms } = architecture;
 import { RoomCamera, type Bounds } from '../../../src/pages/shift/camera';
 import { ventFrame, ventHit, ventBounds } from '../../../src/pages/shift/ventilation';
-import { Game, fixed, liftDrop, relay, relayDepth, ductPosition, ventilation } from '../../../src/pages/shift/game';
 import { propOpacity, revealRen, riderOnLift, roomReveal } from '../../../src/pages/shift/occlusion';
 import {
   project,
@@ -144,16 +146,16 @@ it('fades only foreground objects overlapping Ren in the camera projection', () 
 it('keeps low cover opaque until it obscures the upper body', () => {
   const g = new Game();
   g.started = true;
-  const { v } = project({ ...g.pos, z: 0 });
+  const { v } = project({ ...g.player.pos, z: 0 });
   const depth = new Uint8ClampedArray(roomWidth * roomHeight).fill(255);
   const cover = (height: number) => depth.fill(0, Math.round(v - height) * roomWidth);
   cover(85);
   expect(roomReveal(g, depth)).toBe(0);
-  g.quiet = true;
+  g.player.quiet = true;
   expect(roomReveal(g, depth)).toBe(0);
   cover(110);
   expect(roomReveal(g, depth)).toBeGreaterThan(0);
-  g.quiet = false;
+  g.player.quiet = false;
   expect(roomReveal(g, depth)).toBe(0);
   cover(250);
   expect(roomReveal(g, depth)).toBe(1);
@@ -164,10 +166,10 @@ it('keeps the room intact before play, inside a locker and during extraction', (
   expect(revealRen(g)).toBe(false);
   g.started = true;
   expect(revealRen(g)).toBe(true);
-  g.hidden = true;
+  g.player.hidden = true;
   expect(revealRen(g)).toBe(false);
-  g.hidden = false;
-  g.departing = true;
+  g.player.hidden = false;
+  g.lift.departing = true;
   expect(revealRen(g)).toBe(false);
 });
 
@@ -308,20 +310,20 @@ it.each([[320, 296], [375, 396], [390, 530], [508, 379]])(
     const near = camera.s;
     expect(near).toBeGreaterThanOrEqual(far);
     const game = new Game();
-    game.boardLift();
+    game.lift.board();
     for (let i = 0; i < 120; i++) {
       game.advanceFrame(.012);
-      const lower = Math.max(0, -game.platformHeight / liftDrop);
+      const lower = Math.max(0, -game.lift.platformHeight / liftDrop);
       camera.focus(warehouse, shaft, lower);
       const box = edges(camera, warehouse);
       expect(camera.s).toBeCloseTo(near + (far - near) * lower, 9);
       expect(box.top).toBeCloseTo(end.top + (start.top - end.top) * lower, 8);
       expect(box.bottom).toBeCloseTo(end.bottom + (start.bottom - end.bottom) * lower, 8);
       expect(box.top).toBeGreaterThanOrEqual(9.99);
-      const deck = project({ ...fixed.lift, z: game.platformHeight });
+      const deck = project({ ...fixed.lift, z: game.lift.platformHeight });
       expect(height / 2 + camera.y + (deck.v + platform.bottom - centerV) * camera.s).toBeLessThan(height - 9.9);
     }
-    expect(game.ascending).toBe(false);
+    expect(game.lift.ascending).toBe(false);
   },
 );
 
@@ -361,7 +363,7 @@ it.each([portrait, { ...portrait, height: 530 }, landscape, { x: 0, y: 110, widt
       expect(Math.abs(u - centerU) * camera.s + 23).toBeLessThan(frame.width / 2);
     }
     const g = new Game();
-    g.inRelay = true;
+    g.ventilation.inside = true;
     camera.focus(ventBounds);
     const f = ventFrame(camera);
     const limits = edges(camera, ventBounds);
@@ -430,15 +432,15 @@ it.each([
 it('bypasses the static floor only while Ren rides the lift below the warehouse', () => {
   const g = new Game();
   expect(riderOnLift(g)).toBe(true);
-  g.boardLift();
+  g.lift.board();
   g.advanceFrame(.4);
   expect(riderOnLift(g)).toBe(true);
   g.advanceFrame(3);
   expect(riderOnLift(g)).toBe(false);
-  g.departing = true;
+  g.lift.departing = true;
   g.advanceFrame(.4);
   expect(riderOnLift(g)).toBe(true);
-  g.pos = fixed.service;
+  g.player.pos = fixed.service;
   expect(riderOnLift(g)).toBe(false);
 });
 

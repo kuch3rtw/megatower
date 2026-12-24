@@ -1,8 +1,11 @@
-import { dist, pt, seconds, relay, relayDepth, ductPosition, ventilation, type Game, type Point, type RelayAction } from './game';
+import {
+  dist, pt, seconds, relay, relayDepth, ductPosition, ventilation, type Game, type Point,
+  type RelayAction, architecture,
+} from '../../entities/shift';
 import type { RoomCamera } from './camera';
 import { centerU, project } from './projection';
 import { drawExtractor, edgePulse } from './workshop';
-import { duct } from './architecture.json';
+const { duct } = architecture;
 import bounds from '../../../art/shift/ventilation.bounds.json';
 
 // Blade hubs, working parts, touch targets and floor share the Blender camera.
@@ -43,7 +46,7 @@ export function ventHit(camera: RoomCamera, g: Game, p: Point): Point | RelayAct
   const v = local.y - terminals.y - u * .5;
   if (Math.abs(u) < 70 && v >= -95 && v <= 65) return 'wires';
   for (const {id, p: stop, face} of fixtures) {
-    if (id === 'duct' && !g.ductEnabled) continue;
+    if (id === 'duct' && !g.ventilation.ductEnabled) continue;
     if (id === 'exit' || id === 'duct') {
       const foot = at(stop), dx = local.x-foot.x, dy = local.y-foot.y + dx*.5;
       if (dx >= -112 && dx <= 14 && dy >= -397 && dy <= -42) return id;
@@ -88,8 +91,8 @@ const terminals = at(pt(duct.panel.x, duct.panel.y+.158), duct.panel.z-.062);
 function junction(c: Context, g: Game) {
   c.save();
   c.transform(.9,.45,0,.93,terminals.x,terminals.y);
-  const cut = g.circuit === 'off';
-  const t = cut ? Math.min(1, Math.max(0, (g.time - g.wireCutAt) / .32)) : 0;
+  const cut = g.security.circuit === 'off';
+  const t = cut ? Math.min(1, Math.max(0, (g.time - g.devices.wireCutAt) / .32)) : 0;
   const pulse = .68 + .28 * Math.sin(g.time * 4);
   for(const [i,color] of ['#ff4a26','#ffc450','#56dacf'].entries()) {
     const x = (i-1)*28;
@@ -107,15 +110,15 @@ function junction(c: Context, g: Game) {
       if (cut) rect(c,end-2,dir*12*t-3,4,6,'#edbe78');
     }
   }
-  if (g.circuit === 'armed' && !g.cutting && !g.changingFloor)
-    edgePulse(c, seconds(g.time), 48, 34, '#7ff5dc', Number(g.relayOrder === 'wires'));
+  if (g.security.circuit === 'armed' && !g.devices.cutting && !g.ventilation.changingFloor)
+    edgePulse(c, seconds(g.time), 48, 34, '#7ff5dc', Number(g.ventilation.order === 'wires'));
   const lamp = cut ? '#314254' : '#ff5939';
   const indicatorY = -72;
   rect(c,41,indicatorY,12,7,lamp);
   if (!cut) {
     c.globalAlpha *= pulse;
     pool(c,47,indicatorY+4,42,'#ff5325bc');
-    if(dist(g.pos,relay.wires)<=2 || g.relayOrder==='wires') {
+    if(dist(g.player.pos,relay.wires)<=2 || g.ventilation.order==='wires') {
       pool(c,0,0,86,'#72ffed39');
     }
   } else if (t<1) {
@@ -128,15 +131,15 @@ function junction(c: Context, g: Game) {
 // The cabinets, wheel and terminals cast shadows in the room render.
 // Only changing parts and indicator lights are composited at runtime.
 function controls(c: Context, g: Game) {
-  const danger = g.monitorOn ? g.hatchThreats : undefined;
+  const danger = g.devices.monitorOn ? g.devices.hatchThreats : undefined;
   for (const [index, {id, p, face}] of fixtures.entries()) {
     c.save();
     c.transform(1,-.5,0,1,face.x,face.y);
-    const nearby = dist(g.pos,p)<1.6 || g.relayOrder===id;
+    const nearby = dist(g.player.pos,p)<1.6 || g.ventilation.order===id;
     const pulse = .66 + .3*Math.sin(g.time*4);
-    const ready = id === 'tools' ? !g.toolsEmpty : id === 'duct' ? g.ductEnabled && !g.cargo :
-      id === 'monitor' ? !g.monitorOn : id === 'valve' ? !g.machineDelay('purge') : true;
-    if (ready && !g.changingFloor) {
+    const ready = id === 'tools' ? !g.devices.toolsEmpty : id === 'duct' ? g.ventilation.ductEnabled && !g.cargo.carried :
+      id === 'monitor' ? !g.devices.monitorOn : id === 'valve' ? !g.bay.machineDelay('purge') : true;
+    if (ready && !g.ventilation.changingFloor) {
       const ladder = id === 'exit' || id === 'duct';
       edgePulse(c, seconds(g.time) + .64 * (index + 1), ladder ? 27 : 34, ladder ? 11 : 24, '#7ff5dc', Number(nearby));
     }
@@ -144,7 +147,7 @@ function controls(c: Context, g: Game) {
       const color = danger ? danger[id] ? '#ff5037' : '#53ffe8' : '#ffc368';
       rect(c,-23,-3,46,6,color);
       if (danger) pool(c,0,0,52,color+'99');
-    } else if (id === 'tools' && !g.toolsEmpty) {
+    } else if (id === 'tools' && !g.devices.toolsEmpty) {
       // Hexagonal hardware resting on the open work tray.
       c.transform(1,0,1,1,0,-6);
       for (let k=5; k>=0; k--) {
@@ -168,14 +171,14 @@ function controls(c: Context, g: Game) {
       rect(c,-31,Math.sin(g.time*2)*24,62,2,'#acffff77');
       pool(c,0,0,63,'#57ffe838');
     } else if (id==='valve') {
-      const col=g.steamPrimed?'#66ffdf':'#ffb060';
+      const col=g.devices.steamPrimed?'#66ffdf':'#ffb060';
       c.beginPath();
       c.arc(0,0,6,0,Math.PI*2);
       c.fillStyle=col;
       c.fill();
-      if (g.steamPrimed) pool(c,0,0,57,'#66ffdfac');
+      if (g.devices.steamPrimed) pool(c,0,0,57,'#66ffdfac');
     }
-    if (nearby && !g.changingFloor) {
+    if (nearby && !g.ventilation.changingFloor) {
       c.globalAlpha *= pulse;
       pool(c,0,0,82,'#79ffed63');
     }
@@ -187,12 +190,12 @@ function elbow(c: Context, g: Game, rotor: number) {
   const { radius } = duct.bend;
   const offset = radius - (radius+.715)/Math.SQRT2;
   const hub = at(pt(duct.bend.x+offset,duct.bend.y+offset), .984);
-  drawExtractor(c,hub,.8,rotor,!g.power,true);
+  drawExtractor(c,hub,.8,rotor,!g.props.power,true);
   junction(c,g);
   const led = at(pt(1.217,5.29),1.528);
   pool(c,led.x,led.y,123,'#4de9ff36');
   pool(c,-20,-232,98,'#ffb25b2c');
-  if (!g.power) return;
+  if (!g.props.power) return;
   // Backlit dust follows the intake. Stop with the extractor.
   for (let i=0; i<31; i++) {
     const t=(rotor*.33+i*.618)%1, r=16+83*t;
@@ -211,20 +214,20 @@ export function drawVentilation(c: Context, camera: RoomCamera, g: Game, rotor: 
   c.scale(f.s,f.s);
   c.drawImage(shell,pivot.u-origin.u-shell.width/2,pivot.v-origin.v-shell.height/2);
   elbow(c,g,rotor);
-  for(const a of fans) drawExtractor(c,a,duct.radius,rotor,!g.power);
+  for(const a of fans) drawExtractor(c,a,duct.radius,rotor,!g.props.power);
   controls(c,g);
   const place = (p: Point) => at(ductPosition(p));
-  const ren = place(g.changingFloor ? g.transit?.id==='duct'?relay.duct:relay.exit : g.pos);
-  if (!g.changingFloor) {
+  const ren = place(g.ventilation.changingFloor ? g.passages.transit?.id==='duct'?relay.duct:relay.exit : g.player.pos);
+  if (!g.ventilation.changingFloor) {
     c.save();
     c.setLineDash([9,13]);
     c.lineWidth=5;
     c.strokeStyle='#8cffe6cc';
     c.beginPath(); c.moveTo(ren.x,ren.y);
-    for(const q of g.route) { const a=place(q); c.lineTo(a.x,a.y); }
+    for(const q of g.player.route) { const a=place(q); c.lineTo(a.x,a.y); }
     c.stroke();
     c.restore();
-    const end = g.route.at(-1);
+    const end = g.player.route.at(-1);
     if(end) {
       c.save(); floor(c,place(end));
       c.beginPath(); c.arc(0,0,29,0,2*Math.PI);
@@ -232,13 +235,13 @@ export function drawVentilation(c: Context, camera: RoomCamera, g: Game, rotor: 
       c.restore();
     }
   }
-  if(g.flashlight && g.hatchOpen) {
-    const a=at(g.flashlight);
+  if(g.hatch.flashlight && g.hatch.hatchOpen) {
+    const a=at(g.hatch.flashlight);
     pool(c,a.x,a.y,95,'#ffec93ee');
   }
   c.save();
   floor(c,ren);
-  c.globalAlpha = Math.max(0,1-(relayDepth+g.ladderHeight)*1.6);
+  c.globalAlpha = Math.max(0,1-(relayDepth+g.ventilation.ladderHeight)*1.6);
   pool(c,0,0,54,'#020913f5');
   c.restore();
   c.translate(ren.x,ren.y);

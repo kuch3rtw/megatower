@@ -1,0 +1,57 @@
+import { pace, shows, type Point, type Item } from '../../../entities/shift';
+import type { SessionSound } from '../sound';
+import type { ShiftSession, View, Sync, Zoom } from './session';
+
+const receivingSounds = new Set(['step', 'alarm', 'siren', 'dispatch', 'coin', 'impact', 'vent', 'terminal', 'cart', 'power']);
+
+type Gestures = { zoomTo: Zoom; cancel(): void; readonly throwAt?: Point; readonly pressed?: Item };
+
+export function createFrame(state: ShiftSession, { camera, draw }: Pick<View, 'camera' | 'draw'>,
+  gestures: Gestures, dialog: Pick<HTMLDialogElement, 'open'>, sync: Sync, finish: () => void,
+  audio: Pick<SessionSound, 'motor' | 'step' | 'cue'>, sample?: (now: number, continuous: boolean) => void) {
+  return function frame(now: number, dt: number) {
+    const { game: g, paused, previous, lesson, hintMode, history: { guide } } = state;
+    if (g.started && !paused && !g.outcome && !dialog.open && !document.hidden) {
+      const inside = g.door10.inside, below = g.ventilation.inside;
+      const progress = g.door10.blend;
+      g.advanceFrame(dt * pace);
+      if (camera.zoom > 1 && (inside !== g.door10.inside || progress < 1)) {
+        const remaining = inside === g.door10.inside ? 1 - progress : 1;
+        gestures.zoomTo(1 + (camera.zoom - 1) * (1 - g.door10.blend) / remaining);
+      }
+      if (inside !== g.door10.inside || below !== g.ventilation.inside) {
+        state.aim = '';
+        gestures.cancel();
+      }
+      if (g.outcome) finish();
+    }
+    audio.motor(g.lift.moving && !paused && !dialog.open);
+    for (const sound of g.events.audio) {
+      if (g.door10.inside && !receivingSounds.has(sound)) continue;
+      if (sound === 'step') {
+        const { changingFloor, inside } = g.ventilation;
+        audio.step(changingFloor || inside || g.player.pos.y === 5, !changingFloor && (g.player.quiet || inside));
+      } else audio.cue(sound);
+    }
+    g.events.clearAudio();
+    if ((g.lift.departing || g.ventilation.changingFloor) && camera.zoom > 1 && !paused)
+      gestures.zoomTo(Math.max(1, camera.zoom - dt * 2.35));
+    const { aim } = state;
+    const { throwAt, pressed } = gestures;
+    const hint = lesson.update(
+      g,
+      guide && !g.chase.local && g.zone.warehouse && !g.locked && !g.security.alarm && !paused && !aim && !throwAt,
+    );
+    sync(hint, true);
+    const showAdvice = shows(hintMode, 'advice');
+    draw(g, now, {
+      selected: pressed === 'rail' || pressed === 'tunnel' ? pressed : g.player.focus,
+      aim, trail: previous, throwAt, showAdvice,
+      hint: showAdvice ? hint : undefined,
+      feedback: shows(hintMode, 'feedback'),
+    });
+    const continuous = !paused && !dialog.open && !g.outcome;
+    sample?.(now, continuous);
+    return continuous;
+  };
+}

@@ -1,5 +1,6 @@
-import type { Guard } from './guard';
-import { angle, dist, fixed, ductPosition, tunnelCover, type Game, type Point } from './game';
+import {
+  type Guard, angle, dist, fixed, ductPosition, tunnelCover, type Game, type Point,
+} from '../../entities/shift';
 import { add, cross, mul, unit, type Vec } from './vectors';
 
 const { sin, cos, PI } = Math;
@@ -85,8 +86,8 @@ export class Motion {
     const pursuit = npc?.pursuit;
     const card = npc?.badgeLift(g) ?? 0;
     const guard = this.watch,
-      t = g.started ? g.animationTime : previewTime,
-      p = npc?.pos ?? (g.inRelay ? ductPosition(g.pos) : g.doorwayPosition);
+      t = g.started ? g.lift.animationTime : previewTime,
+      p = npc?.pos ?? (g.ventilation.inside ? ductPosition(g.player.pos) : g.door10.doorwayPosition);
     const init = this.owner !== g || t < this.last || t - this.last > 0.45;
     const dt = init ? 0 : t - this.last;
     const damping = (speed: number) => (init ? 1 : 1 - Math.exp(-dt * speed));
@@ -94,13 +95,13 @@ export class Motion {
     this.owner = g;
     this.last = t;
     this.lastPoint = p;
-    const mode = isPatrol ? g.mode : npc?.sound ? 'investigate' : npc ? 'duty' : '';
+    const mode = isPatrol ? g.patrol.mode : npc?.sound ? 'investigate' : npc ? 'duty' : '';
     const wait = !!npc && (npc.wait > 0 || (attendant && g.watch!.talking));
     const aim = mode === 'aim',
       report = mode === 'report';
     const walking = guard
-      ? !g.departing && !wait && !aim && !report && ((isPatrol && !!g.next) || d > 0)
-      : !g.ascending && (!!g.route.length || g.doorProgress < 1) && !g.transit;
+      ? !g.lift.departing && !wait && !aim && !report && ((isPatrol && !!g.patrol.next) || d > 0)
+      : !g.lift.ascending && (!!g.player.route.length || g.door10.progress < 1) && !g.passages.transit;
     const state = guard ? mode + npc!.step + (wait ? 'stop' : 'walk') : '';
     if (init) this.lap = 0;
     else if (npc && npc.step === 0 && wait && this.state !== state) this.lap++;
@@ -109,39 +110,39 @@ export class Motion {
       this.changed = init ? 0 : t;
     }
     const elapsed = t - this.changed;
-    if (init || walking || (!guard && (g.transit || g.hidden))) this.idleSince = t;
+    if (init || walking || (!guard && (g.passages.transit || g.player.hidden))) this.idleSince = t;
     if (init) {
       this.phase = 0;
       this.flash = -10;
     }
-    if (!init && this.lastPower !== g.power) this.flash = t;
-    this.lastPower = g.power;
+    if (!init && this.lastPower !== g.props.power) this.flash = t;
+    this.lastPower = g.props.power;
     const startled = beat(t - this.flash, 0, 0.91, 0.14);
-    const e = g.effect,
+    const e = g.events.effect,
       age = e ? t - e.t : 100;
-    const repair = e?.item === 'service' && g.inRelay;
+    const repair = e?.item === 'service' && g.ventilation.inside;
     const using = !guard && e && e.kind !== 'blink' ? beat(age, 0, repair ? .88 : .61, .22) : 0;
     const lifting = e?.item === 'case' && age < (e.kind === 'magnet' ? 0.46 : 0.49);
-    const carried = guard ? isPatrol && g.parcel.kind === 'guard' : g.cargo && !lifting;
-    const crossing = !guard && g.transit && !g.beforeVault;
-    const f = g.crossingProgress;
-    const vault = crossing && g.transit?.id === 'rail' ? sin(PI * f) : 0;
-    const climb = crossing && g.changingFloor ? beat(g.descent, 0, 1, 0.135) : 0;
-    const rung = g.ladderHeight / 0.309;
+    const carried = guard ? isPatrol && g.cargo.parcel.kind === 'guard' : g.cargo.carried && !lifting;
+    const crossing = !guard && g.passages.transit && !g.passages.beforeVault;
+    const f = g.passages.progress;
+    const vault = crossing && g.passages.transit?.id === 'rail' ? sin(PI * f) : 0;
+    const climb = crossing && g.ventilation.changingFloor ? beat(g.ventilation.descent, 0, 1, 0.135) : 0;
+    const rung = g.ventilation.ladderHeight / 0.309;
     // Drop the hips before extending the legs. Reverse the transfer at the
     // exit, keeping the chest low until Ren clears the far edge of cover.
-    const tunnel = crossing && g.transit?.id === 'tunnel';
+    const tunnel = crossing && g.passages.transit?.id === 'tunnel';
     const edge = tunnel ? Math.min(f / tunnelCover.start, (1 - f) / (1 - tunnelCover.end)) : 0;
     const duck = ease(edge / 0.64);
     const crawl = ease((edge - 0.24) / 0.76);
     const brace = ease(edge / 0.55);
-    const toss = !guard && g.parcel.kind === 'flight' ? beat(t - g.parcel.start, 0, 0.58, 0.16) : 0;
-    const bolt = !guard && g.bolt ? beat(t - g.bolt.launched, 0, 0.46, 0.15) : 0;
-    const fired = g.fired ? beat(t - g.fired.t, 0, 0.34, 0.06) : 0;
-    const quiet = !guard && (g.changingFloor
-      ? g.descent > .8 || (g.quiet && g.descent < .12)
-      : g.quiet || g.inRelay);
-    const turn = npc?.heading ?? g.facing;
+    const toss = !guard && g.cargo.parcel.kind === 'flight' ? beat(t - g.cargo.parcel.start, 0, 0.58, 0.16) : 0;
+    const bolt = !guard && g.equipment.bolt ? beat(t - g.equipment.bolt.launched, 0, 0.46, 0.15) : 0;
+    const fired = g.aim.fired ? beat(t - g.aim.fired.t, 0, 0.34, 0.06) : 0;
+    const quiet = !guard && (g.ventilation.changingFloor
+      ? g.ventilation.descent > .8 || (g.player.quiet && g.ventilation.descent < .12)
+      : g.player.quiet || g.ventilation.inside);
+    const turn = npc?.heading ?? g.player.facing;
     const delta = diff(turn, this.yaw);
     this.yaw = init ? turn : this.yaw + delta * damping(guard && !aim ? 11 : 21);
     const yawLag = diff(turn, this.yaw);
@@ -161,7 +162,7 @@ export class Motion {
     const idle = (t - this.idleSince) % 14.7;
     const second = Math.floor((t - this.idleSince) / 14.7) % 2 === 1;
     const rest = (1 - move) * (1 - crawl) * (1 - vault) * (1 - using);
-    const wary = npc ? ease(npc.suspicion * 2) : Number(g.inSight);
+    const wary = npc ? ease(npc.suspicion * 2) : Number(g.patrolGuard.visible);
     // Guard duties follow patrol stops. Gesture envelopes release before departure.
     const duty = wait ? ease(elapsed / 0.34) * ease((npc?.wait ?? 0) / 0.38) : 0;
     const activity = npc && (mode === 'patrol' || mode === 'duty') && !npc.pursuit ? npc.stop.activity : undefined;
@@ -169,11 +170,11 @@ export class Motion {
     this.scanner = lerp(this.scanner, tablet, damping(17));
     const check = activity === 'inspect' || mode === 'inspect' || mode === 'checkDoor' ? duty : 0;
     const panel = mode === 'repair' || mode === 'seal' ? duty : 0;
-    const scan = (mode === 'search' && !g.checkingHatch) || mode === 'investigate';
+    const scan = (mode === 'search' && !g.hatch.checkingHatch) || mode === 'investigate';
     const guarding = mode === 'watchLift' ? duty : 0;
     const heard = mode === 'investigate' ? beat(t - npc!.heardAt, 0, 0.58, 0.12) : 0;
     // A short dispatch still needs a distinct contact and release at the headset.
-    const radio = isPatrol && g.onRadio ? ease(elapsed / 0.13) * ease(g.wait / 0.14) : 0;
+    const radio = isPatrol && g.patrol.onRadio ? ease(elapsed / 0.13) * ease(g.patrolGuard.wait / 0.14) : 0;
     const alternate = this.lap % 2 === 1;
     const visor =
       activity === (alternate ? 'strap' : 'visor')
@@ -181,18 +182,18 @@ export class Motion {
         : 0;
     const strap = activity === (alternate ? 'visor' : 'strap') ? beat(elapsed, 0.1, 2.3, 0.46) * duty : 0;
     const stretch = activity === 'stretch' ? beat(elapsed, 0.14, 2.96, 0.6) * duty : 0;
-    const sweep = mode === 'sweep' ? duty : aim && g.searchingBelow ? 1 : 0;
+    const sweep = mode === 'sweep' ? duty : aim && g.hatch.searchingBelow ? 1 : 0;
     const stoop = mode === 'recover' ? duty : sweep * 0.92;
     const place = mode === 'returnCase' ? duty : 0;
     const safe =
-      !guard && !g.danger && !g.transit && (!g.bolt || t > g.bolt.lands + 1) && age > 1 && !g.hidden;
+      !guard && !g.vision.danger && !g.passages.transit && (!g.equipment.bolt || t > g.equipment.bolt.lands + 1) && age > 1 && !g.player.hidden;
     const wrist =
       safe && !carried ? rest * (second ? beat(idle, 9.95, 12.25, 0.62) : beat(idle, 3.8, 6.45, 0.65)) : 0;
     const collar = safe ? rest * (second ? beat(idle, 4.1, 5.9, 0.52) : beat(idle, 10, 11.9, 0.52)) : 0;
     const glance = safe ? rest * (beat(idle, 1.05, 3, 0.54) + beat(idle, 7.3, 9.3, 0.51)) : 0;
     if (!guard) {
       const lookAround =
-        limit(diff(angle(p, g.guard), this.yaw), 0.88) * glance +
+        limit(diff(angle(p, g.patrolGuard.pos), this.yaw), 0.88) * glance +
         0.17 * sin(t * 1.6) * rest -
         0.31 * wrist -
         0.45 * startled;
@@ -253,7 +254,7 @@ export class Motion {
       rest * (guard ? 0.1 : 0.18);
     const spine = unit([sway * -0.009, sin(lean), cos(lean)]);
 
-    const stepLift = !guard && !g.transit && g.time < 0.32 && g.started ? beat(t, -0.21, 0.29, 0.21) : 0;
+    const stepLift = !guard && !g.passages.transit && g.time < 0.32 && g.started ? beat(t, -0.21, 0.29, 0.21) : 0;
     this.stepLift = lerp(this.stepLift, stepLift, damping(22));
     hip[2] -= this.stepLift * 5 * (1 - move);
     const shoulder = add(hip, mul(spine, guard ? 49 : 47));
@@ -376,13 +377,13 @@ export class Motion {
         if (i) reachTo(radio, add(ear, [24, 14, 2]));
         else reachTo(radio, [-24, 33, 99]);
         if (pursuit) {
-          if (i && g.time < g.reportUntil && g.radioSender === attendant)
+          if (i && g.time < g.radio.reportUntil && g.radio.radioSender === attendant)
             reachTo(1, add(ear, [24, 14, 2]));
           else if (pursuit.reaction && i) reachTo(1, [24, 58, 145]);
-          else if (pursuit.grip) reachTo(1, [side * 19, 68, g.quiet ? 96 : 122]);
+          else if (pursuit.grip) reachTo(1, [side * 19, 68, g.player.quiet ? 96 : 122]);
           else reachTo(move, [side * 28, 29 + drive * 31, 102 + drive * 19]);
         }
-        if (aim && !g.searchingBelow) hand = [i ? 3 : -4, 63 - 13 * fired, 133 + fired * 13];
+        if (aim && !g.hatch.searchingBelow) hand = [i ? 3 : -4, 63 - 13 * fired, 133 + fired * 13];
       } else {
         reachTo(startled, [side * 31, 27, 115]);
         reachTo(wrist, [i ? 2 : -4, i ? 39 : 37, 122 + (i ? 6 + sin(t * 6) * 2 : 0)]);
@@ -393,7 +394,7 @@ export class Motion {
             if (!i) reachTo(using, [-16, 61, e.kind === 'steal' ? 100 : 126]);
           } else if (e.item === 'case')
             reachTo(using, [side * 15, 56 - age * 23, pickup ? 31 : 105 + 36 * age]);
-          else if (e.item === 'service' && g.inRelay)
+          else if (e.item === 'service' && g.ventilation.inside)
             reachTo(using, repair
               ? [side * (18 - using * 12), 62 + 4 * sin(age * 21), 80 + side * 7]
               : [side * (19 - using * 10), 62, 91 + side * 6]);
@@ -404,7 +405,7 @@ export class Motion {
           else if (i === Number(carried))
             reachTo(using, [side * 9, 64, e.item === 'light' ? 148 - age * 76 : 116 + 7 * cos(age * 9)]);
         }
-        if (i) reachTo(bolt, [-8, 10 + 57 * sin((PI * (t - (g.bolt?.launched ?? 0))) / 0.4), 155]);
+        if (i) reachTo(bolt, [-8, 10 + 57 * sin((PI * (t - (g.equipment.bolt?.launched ?? 0))) / 0.4), 155]);
         reachTo(climb, [side * 21, 30 - 8 * Math.max(0, -release), 151 + 16 * rungOffset]);
         reachTo(toss, [side * 16, 58, 140]);
         reachTo(vault, [side * 24, 45 - 96 * f, 47]);
@@ -444,8 +445,8 @@ export class Motion {
         fit(22, 7);
       }
       if (g.loadout.includes('optic')) fit(23, 2);
-      if (g.chanceReady) fit(24, 1);
-      if (g.armor) fit(25, 1);
+      if (g.equipment.chanceReady) fit(24, 1);
+      if (g.equipment.armor) fit(25, 1);
     }
     if (this.scanner > 0.09) this.bind(18, scanner, tilt(-1.5 + this.scanner * 1.15), facing(-0.22));
   }

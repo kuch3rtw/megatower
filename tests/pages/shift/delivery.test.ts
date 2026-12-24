@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { Game, fixed, pt, receivingCase, receivingDoor, type Mod } from '../../../src/pages/shift/game';
+import { Game, fixed, pt, receivingCase, receivingDoor, type Mod } from '../../../src/entities/shift';
 import { hitsCase } from '../../../src/pages/shift/vaultTap';
 
 function mission(kit: Mod[] = []) {
@@ -9,32 +9,32 @@ function mission(kit: Mod[] = []) {
 }
 
 function finishWalk(g: Game) {
-  for (let i = 0; i < 1200 && (g.route.length || g.crossingRequested) && !g.outcome; i++)
+  for (let i = 0; i < 1200 && (g.player.route.length || g.door10.crossingRequested) && !g.outcome; i++)
     g.tick(1 / 60);
-  expect(g.route).toHaveLength(0);
+  expect(g.player.route).toHaveLength(0);
   expect(g.outcome).toBe('');
 }
 
 function enter(kit: Mod[] = []) {
   const g = mission(kit);
   g.advanceFrame(4);
-  g.approachReceiving();
+  g.transfer.approach();
   finishWalk(g);
-  g.advanceFrame(g.doorDuration);
-  expect(g.inReceiving).toBe(true);
+  g.advanceFrame(g.door10.duration);
+  expect(g.door10.inside).toBe(true);
   return g;
 }
 
 function pickup(g: Game, shortcut: boolean) {
   if (shortcut) {
-    g.interact('rail');
+    g.actions.interact('rail');
     finishWalk(g);
-    expect(g.pos).toEqual(pt(2, 3));
+    expect(g.player.pos).toEqual(pt(2, 3));
   }
-  g.interact('case');
-  expect(g.route.some(p => p.x === 0)).toBe(!shortcut);
+  g.actions.interact('case');
+  expect(g.player.route.some(p => p.x === 0)).toBe(!shortcut);
   finishWalk(g);
-  expect(g.cargo).toBe(true);
+  expect(g.cargo.carried).toBe(true);
   g.advanceFrame(0.55);
 }
 
@@ -46,126 +46,126 @@ it.each([
   const g = enter();
   pickup(g, shortcut);
   if (shortcut) {
-    g.interact('rail');
+    g.actions.interact('rail');
     finishWalk(g);
-    expect(g.pos).toEqual(pt(2, 4));
-    expect(g.cargo).toBe(true);
+    expect(g.player.pos).toEqual(pt(2, 4));
+    expect(g.cargo.carried).toBe(true);
   }
   g.advanceFrame(0.6);
-  g.quiet = true;
-  g.go(receivingDoor.room);
-  expect(g.route.some(p => p.x === 0)).toBe(!shortcut);
+  g.player.quiet = true;
+  g.player.go(receivingDoor.room);
+  expect(g.player.route.some(p => p.x === 0)).toBe(!shortcut);
   finishWalk(g);
   g.advanceFrame(delay);
-  expect(g.thresholdWatched).toBe(false);
-  g.approachReceiving();
+  expect(g.door10.thresholdWatched).toBe(false);
+  g.transfer.approach();
   finishWalk(g);
-  expect(g.inReceiving).toBe(false);
-  expect(g.cargo).toBe(true);
+  expect(g.door10.inside).toBe(false);
+  expect(g.cargo.carried).toBe(true);
   g.advanceFrame(0.45);
-  g.interact('lift');
+  g.actions.interact('lift');
   finishWalk(g);
-  expect(g.departing).toBe(true);
+  expect(g.lift.departing).toBe(true);
   g.advanceFrame(2);
   expect(g.outcome).toBe('won');
-  expect(g.seen).toBe(0);
-  expect(g.use('lift')).toBe(false);
+  expect(g.vision.seen).toBe(0);
+  expect(g.actions.use('lift')).toBe(false);
 });
 
 it('isolates the empty cradle, the staffed warehouse and the lift without cargo', () => {
   const g = mission(['magnet']);
-  expect(g.canPickUp).toBe(false);
-  expect(g.sensorsArmed).toBe(false);
+  expect(g.cargo.canPickUp).toBe(false);
+  expect(g.security.sensorsArmed).toBe(false);
   expect(hitsCase(g, fixed.case, p => p, 1)).toBe(false);
-  g.pos = pt(1, -1);
-  expect(g.use('case', true)).toBe(false);
+  g.player.pos = pt(1, -1);
+  expect(g.actions.use('case', true)).toBe(false);
   g.advanceFrame(0.5);
-  expect(g.alarm).toBe(false);
+  expect(g.security.alarm).toBe(false);
   const warehouse = new Game();
-  expect(warehouse.parcel.kind).toBe('home');
-  expect(warehouse.sensorsArmed).toBe(true);
+  expect(warehouse.cargo.parcel.kind).toBe('home');
+  expect(warehouse.security.sensorsArmed).toBe(true);
   const empty = mission();
-  expect(empty.use('lift')).toBe(true);
-  expect(empty.departing).toBe(false);
+  expect(empty.actions.use('lift')).toBe(true);
+  expect(empty.lift.departing).toBe(false);
 });
 
 it('keeps the only case where dropped, including at the threshold, and resets cleanly', () => {
   const g = enter(['magnet']);
   pickup(g, false);
-  g.go(receivingDoor.room);
+  g.player.go(receivingDoor.room);
   finishWalk(g);
-  expect(g.dropCase()).toBe(true);
+  expect(g.cargo.drop()).toBe(true);
   g.advanceFrame(12);
-  expect(g.parcel).toEqual({ kind: 'floor', receiving: true, p: receivingDoor.room });
-  expect(g.mode).toBe('patrol');
-  g.approachReceiving();
+  expect(g.cargo.parcel).toEqual({ kind: 'floor', receiving: true, p: receivingDoor.room });
+  expect(g.patrol.mode).toBe('patrol');
+  g.transfer.approach();
   finishWalk(g);
-  expect(g.inReceiving).toBe(false);
-  expect(g.canPickUp).toBe(false);
-  expect(g.use('case', true)).toBe(false);
-  g.advanceFrame(g.doorDuration);
-  g.approachReceiving();
+  expect(g.door10.inside).toBe(false);
+  expect(g.cargo.canPickUp).toBe(false);
+  expect(g.actions.use('case', true)).toBe(false);
+  g.advanceFrame(g.door10.duration);
+  g.transfer.approach();
   finishWalk(g);
-  g.advanceFrame(g.doorDuration);
-  expect(g.use('case')).toBe(true);
+  g.advanceFrame(g.door10.duration);
+  expect(g.actions.use('case')).toBe(true);
   g.advanceFrame(0.6);
-  g.approachReceiving();
+  g.transfer.approach();
   finishWalk(g);
-  expect(g.inReceiving).toBe(false);
-  expect(g.dropCase()).toBe(false);
-  g.advanceFrame(g.doorDuration);
-  expect(g.dropCase()).toBe(true);
-  expect(g.parcel).toEqual({ kind: 'floor', p: receivingDoor.hall });
-  expect(g.use('case')).toBe(true);
+  expect(g.door10.inside).toBe(false);
+  expect(g.cargo.drop()).toBe(false);
+  g.advanceFrame(g.door10.duration);
+  expect(g.cargo.drop()).toBe(true);
+  expect(g.cargo.parcel).toEqual({ kind: 'floor', p: receivingDoor.hall });
+  expect(g.actions.use('case')).toBe(true);
   const retry = mission();
-  expect(retry.parcel).toEqual({ kind: 'floor', receiving: true, p: receivingCase });
-  expect(retry.inReceiving).toBe(false);
+  expect(retry.cargo.parcel).toEqual({ kind: 'floor', receiving: true, p: receivingCase });
+  expect(retry.door10.inside).toBe(false);
 });
 
 it('uses local geometry for implants and retains cooldowns through the door', () => {
   const g = enter(['blink', 'magnet']);
   // Time the return so the patrol has cleared the warehouse landing.
   g.advanceFrame(1.25);
-  expect(g.canBlink(pt(2, 3))).toBe(true);
-  expect(g.canBlink(pt(3, 4))).toBe(false);
-  expect(g.canBlink(pt(2, 7))).toBe(false);
-  expect(g.use('cart', true)).toBe(false);
-  expect(g.blink(pt(2, 4))).toBe(true);
-  expect(g.use('case', true)).toBe(true);
-  const ready = { ...g.ready };
-  g.approachReceiving();
+  expect(g.equipment.canBlink(pt(2, 3))).toBe(true);
+  expect(g.equipment.canBlink(pt(3, 4))).toBe(false);
+  expect(g.equipment.canBlink(pt(2, 7))).toBe(false);
+  expect(g.actions.use('cart', true)).toBe(false);
+  expect(g.equipment.blink(pt(2, 4))).toBe(true);
+  expect(g.actions.use('case', true)).toBe(true);
+  const ready = { ...g.equipment.ready };
+  g.transfer.approach();
   finishWalk(g);
-  expect(g.inReceiving).toBe(false);
-  expect(g.ready).toEqual(ready);
-  expect(g.activate('blink')).toBe(false);
-  expect(g.cargo).toBe(true);
+  expect(g.door10.inside).toBe(false);
+  expect(g.equipment.ready).toEqual(ready);
+  expect(g.equipment.activate('blink')).toBe(false);
+  expect(g.cargo.carried).toBe(true);
 });
 
 it('allows aborting the loaded jump and retrieving the landed case without alerting the warehouse', () => {
   const g = enter();
   pickup(g, true);
-  g.interact('rail');
+  g.actions.interact('rail');
   g.advanceFrame(0.5);
-  expect(g.beforeVault).toBe(true);
-  expect(g.parcel.kind).toBe('flight');
-  g.stop();
+  expect(g.passages.beforeVault).toBe(true);
+  expect(g.cargo.parcel.kind).toBe('flight');
+  g.player.stop();
   g.advanceFrame(1);
-  expect(g.parcel).toEqual({ kind: 'floor', receiving: true, p: pt(2, 4) });
-  expect(g.caseAcrossRail).toBe(true);
-  g.interact('case');
+  expect(g.cargo.parcel).toEqual({ kind: 'floor', receiving: true, p: pt(2, 4) });
+  expect(g.cargo.acrossRail).toBe(true);
+  g.actions.interact('case');
   finishWalk(g);
-  expect(g.cargo).toBe(true);
-  expect(g.mode).toBe('patrol');
+  expect(g.cargo.carried).toBe(true);
+  expect(g.patrol.mode).toBe('patrol');
 });
 
 it('only executes a paused pickup order when time resumes', () => {
   const g = enter();
   const time = g.time;
-  g.interact('case', true);
+  g.actions.interact('case', true);
   g.advanceFrame(0);
   expect(g.time).toBe(time);
-  expect(g.cargo).toBe(false);
-  expect(g.queued?.id).toBe('case');
+  expect(g.cargo.carried).toBe(false);
+  expect(g.player.queued?.id).toBe('case');
   finishWalk(g);
-  expect(g.cargo).toBe(true);
+  expect(g.cargo.carried).toBe(true);
 });
