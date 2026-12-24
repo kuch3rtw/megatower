@@ -1,3 +1,4 @@
+export { talkDuration } from './model/receiving-watch';
 export { patrolStatus } from './model/patrol-status';
 export { forecastPatrol } from './model/forecast';
 export * from './model/game';

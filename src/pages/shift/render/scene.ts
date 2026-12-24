@@ -1,3 +1,6 @@
+import { paintInterception } from './interception';
+import { paintGuidance } from './guidance';
+import { createAccessPainter } from './access';
 import { createIntentPainter } from './intent';
 import { createSceneSignals } from '../scene-signals';
 import { type ResponseTarget, fixed, liftDrop, machines, cardMount, Game } from '../../../entities/shift';
@@ -43,13 +46,21 @@ export function createSceneLayer(inputs: Inputs) {
   const { actor } = inputs.actorsLayer;
   const { line, dot, ring, label } = inputs.paintLayer;
 
+  const paintAccess = createAccessPainter(inputs.surfaceLayer, inputs.geometryLayer, inputs.paintLayer);
   const paintIntent = createIntentPainter(inputs.surfaceLayer, inputs.geometryLayer, inputs.paintLayer);
 
   function draw(g: Game, clock: number, options: FrameOptions) {
     drawRoom(g, clock, options);
     // Resolve against this frame's projected controls, after camera motion and occlusion.
     const intent = options.preview?.();
-    if (intent) paintIntent(g, intent);
+    if (intent) paintIntent(g, intent, !!options.arc);
+    const forecast = intent?.guard?.forecast;
+    if (forecast && !intent.walkOnly)
+      paintInterception(inputs.surfaceLayer, inputs.paintLayer, g, forecast, !!intent.guard?.meeting);
+    else if (!options.arc && g.theft.intercepting)
+      paintInterception(inputs.surfaceLayer, inputs.paintLayer, g, g.theft.intercepting, true);
+    paintGuidance(inputs.surfaceLayer, inputs.paintLayer, g, clock, options);
+    paintAccess(g, clock, options);
   }
 
   function drawRoom(g: Game, clock: number, options: FrameOptions) {

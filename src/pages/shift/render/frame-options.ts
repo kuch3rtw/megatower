@@ -3,9 +3,12 @@ import type { Hint, Item, Point } from '../../../entities/shift';
 import type { Aim } from '../../../features/shift-controls';
 
 export interface FrameOptions {
+  intro?: 'hall' | 'vent' | 'bay';
+  effect?: import('../runtime/consequence').Consequence;
   arc?: Point & { below: boolean; steps?: readonly Point[] };
   preview?: () => Intent | undefined;
   selected?: Item;
+  access?: '09' | '10';
   aim?: Aim;
   trail?: Point[];
   throwAt?: Point;

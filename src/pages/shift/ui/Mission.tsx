@@ -1,3 +1,4 @@
+import { accessInfo } from '../access';
 import { patrolStatus } from '../../../entities/shift';
 import { cloakDuration, message, objective, seconds, shows, type Game, type HintMode } from '../../../entities/shift';
 import { createSnapshot } from '../../../shared/lib/snapshot';
@@ -12,12 +13,13 @@ function intelText(g: Game, mode: HintMode) {
   if (g.outcome === 'lost') return g.reason;
   if (g.security.alarm) return 'До оцепления · ' + Math.ceil(seconds(g.security.lockdownLeft)) + ' с';
   if (g.patrol.mode === 'watchLift') return patrolStatus(g) + ' · ' + Math.ceil(seconds(g.patrolGuard.wait)) + ' с';
-  if (g.patrolGuard.suspicion > 0 && !g.vision.danger && !['report', 'checkExit', 'intercept'].includes(g.patrol.mode)) return 'Вне сектора';
+  if (g.patrolGuard.suspicion > 0 && !g.vision.danger && !['report', 'checkExit', 'intercept'].includes(g.patrol.mode)) return 'Вне поля зрения';
   const timed = g.equipment.optic || ['intercept', 'inspect', 'report', 'recover', 'checkDoor', 'seal'].includes(g.patrol.mode);
   return patrolStatus(g, shows(mode, 'advice')) + (timed && g.patrolGuard.wait ? ' · ' + seconds(g.patrolGuard.wait).toFixed(1).replace('.', ',') + ' с' : '');
 }
 
 export function updateMission(g: Game, mode: HintMode, options: {
+  access?: '09' | '10';
   paused: boolean; descent: boolean; ready: boolean; previous: boolean; stealing: boolean;
 }) {
   const { paused, descent, ready, previous, stealing } = options;
@@ -30,7 +32,8 @@ export function updateMission(g: Game, mode: HintMode, options: {
   const urgent = !!g.chase.local || g.vision.danger || (!!g.watch?.visible && !cloaked);
   const showIntel = g.started && (g.zone.warehouse || g.security.alarm) && !g.lift.departing && !urgent &&
     !cloaked && (g.equipment.optic || g.security.alarm || g.patrol.mode === 'watchLift');
-  const fullGoal = objective(g, 'full', descent);
+  const access = options.access && !urgent && !g.locked && !g.security.alarm ? accessInfo(g, options.access) : undefined;
+  const fullGoal = access?.text ?? objective(g, 'full', descent);
   summary.publish({
     full: fullGoal, current: mode === 'full' ? fullGoal : objective(g, mode, descent),
     intel: showIntel ? intelText(g, mode) : '', danger: g.security.alarm || g.outcome === 'lost',
@@ -39,7 +42,7 @@ export function updateMission(g: Game, mode: HintMode, options: {
   const locked = g.patrol.mode === 'aim';
   if (cloaked || locked || (g.vision.danger && (g.ventilation.inside || g.ventilation.changingFloor))) {
     const instruction = g.hatch.searchingBelow ? 'Уйди из луча' : g.vision.canDuckOutOfSight
-      ? 'Присядь · «Тихо»' : locked ? 'Найди укрытие' : 'Выйди из сектора';
+      ? 'Присядь · «Тихо»' : locked ? 'Найди укрытие' : 'Уйди из поля зрения';
     const remaining = cloaked ? g.equipment.cloakLeft : locked ? g.aim.shot : (1 - g.patrolGuard.suspicion) * g.vision.recognitionTime;
     const duration = cloaked ? cloakDuration : locked ? g.aim.aimDuration : g.vision.recognitionTime;
     // The meter moves every frame. Its text only changes on tenths of a second.

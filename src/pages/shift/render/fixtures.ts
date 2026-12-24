@@ -95,7 +95,7 @@ export function createFixturesLayer(inputs: Inputs) {
           [5.61, 8.44],
           [8.44, 5.61],
         ])
-          strip(at(x - 0.06, y, 1.6 + g.lift.platformHeight), at(x + 0.06, y, 1.6 + g.lift.platformHeight), 10, 85);
+          lamp(at(x - 0.06, y, 1.6 + g.lift.platformHeight), at(x + 0.06, y, 1.6 + g.lift.platformHeight), light, 10, 85);
         break;
       case 'door':
         if (!g.vault.open) strip(at(1.74, 2.665, 2.208), at(2.26, 2.665, 2.208), 7, 78);

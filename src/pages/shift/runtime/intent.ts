@@ -1,3 +1,4 @@
+import type { GuardPlan } from './guard';
 import { ventHit } from '../ventilation';
 import { ventCaption } from './action-arc';
 import { fixtures, relay, type Game, type Item, type InteractionId, type Point, type RelayAction } from '../../../entities/shift';
@@ -5,6 +6,8 @@ import { isItem, sceneTarget, type Picking, type Press } from './tap';
 
 export type Intent = {
   label: string;
+  guard?: GuardPlan;
+  walkOnly?: boolean;
   steps?: readonly Point[];
   target?: Item | '10' | 'card';
   blocked?: boolean;
@@ -21,9 +24,9 @@ export function previewTap(g: Game, view: Picking, press: Press, paused: boolean
     return;
   }
   const target = sceneTarget(g, view, press, paused);
+  if (target.scenery) return;
   if (target.stop) return { label: 'Стоп', steps: g.routes.prefix(false) };
-  if (target.watch) return { label: 'Украсть №10' };
-  if (target.card) return { label: g.theft.pending ? 'Отменить кражу' : 'Пропуск №09', target: 'card' };
+  if (target.guard) return { label: target.guard === 'watch' ? 'Дежурный · №10' : 'Патрульный · №09' };
   if (target.receiving) return previewItem(g, '10', paused);
   if (target.id) return previewItem(g, target.id, paused);
   if (target.cell) {
@@ -46,8 +49,9 @@ export function previewVent(g: Game, id: RelayAction, paused: boolean): Intent {
 export function previewItem(g: Game, id: InteractionId | '10', paused: boolean): Intent | undefined {
   if (id === '10') {
     if (g.lift.ascending) return;
+    if (g.transfer.needsPass) return { label: 'Нужен №10', target: '10', blocked: true };
     if (g.cargo.carried && !g.delivery) return { label: 'С кейсом нельзя', target: '10', blocked: true };
-    return { label: 'К двери №10', target: '10', steps: g.player.planWalk(g.door10.landing, paused) };
+    return { label: g.door10.inside ? 'На склад' : 'В приёмку', target: '10', steps: g.player.planWalk(g.door10.landing, paused) };
   }
   if (!isItem(id)) {
     const panel = fixtures[id];

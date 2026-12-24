@@ -5,15 +5,15 @@ import type { ShiftSession, View, Sync } from './session';
 type Actions = {
   invalidate(): void;
   sync: Sync;
-  tap(p: Point, origin: Point, pressedCard: boolean): void;
+  tap(p: Point, origin: Point, pressedGuard: ReturnType<View['hitGuard']>): void;
 };
 
 export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession, 'game' | 'aim' | 'paused' | 'choice'>,
-  { camera, hit, hitsCard, screen, floor }: Pick<View, 'camera' | 'hit' | 'hitsCard' | 'screen' | 'floor'>,
+  { camera, hit, hitGuard, screen, floor }: Pick<View, 'camera' | 'hit' | 'hitGuard' | 'screen' | 'floor'>,
   { invalidate, sync, tap }: Actions, signal: AbortSignal) {
   const touches = new Map<number, Point>();
   let origin = pt(0, 0),
-    pressedCard = false,
+    pressedGuard: ReturnType<View['hitGuard']> = false,
     moved = false,
     drag = false;
   let throwing = false,
@@ -33,23 +33,23 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
     if (moved) state.choice = undefined;
     // Retain the intended target even if the guard turns or puts the card
     // back between pointerdown and pointerup. Never fall through to the floor.
-    pressedCard = !g.ventilation.inside && !moved && !aim && !paused && hitsCard(g, p);
+    pressedGuard = !g.ventilation.inside && !moved && !aim && hitGuard(g, p);
     throwAt = undefined;
     throwing =
-      !pressedCard &&
+      !pressedGuard &&
       !moved &&
       !aim &&
       !paused &&
       g.equipment.canThrow &&
       dist(p, screen(g.player.pos, 1)) < Math.max(18, 96 * camera.s);
     drag =
-      !g.ventilation.inside && !pressedCard &&
+      !g.ventilation.inside && !pressedGuard &&
       !throwing &&
       !moved &&
       !aim &&
       g.started &&
       !g.outcome &&
-      hit(g, p, false, true) === 'cart';
+      hit(g, p) === 'cart';
   }, { signal });
   canvas.addEventListener('pointermove', (e) => {
     const old = touches.get(e.pointerId),
@@ -77,7 +77,7 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
     if (!touches.delete(e.pointerId)) return;
     invalidate();
     const p = at(e);
-    if (!moved) tap(p, origin, pressedCard);
+    if (!moved) tap(p, origin, pressedGuard);
     else if (throwing && !paused && g.equipment.canThrow && dist(p, origin) > 15 && dist(p, screen(g.player.pos, 1)) > 17) {
       g.equipment.throwBolt(floor(p));
       sync();
@@ -113,7 +113,8 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
     state.choice = undefined;
     touches.clear();
     moved = true;
-    drag = throwing = pressedCard = false;
+    drag = throwing = false;
+    pressedGuard = false;
     throwAt = undefined;
   }
   return {
@@ -121,8 +122,8 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
     get throwAt() { return throwAt; },
     get press() {
       if (touches.size !== 1 || moved || state.aim) return;
-      return { p: touches.values().next().value!, origin, pressedCard };
+      return { p: touches.values().next().value!, origin, pressedGuard };
     },
-    get pressed() { return touches.size === 1 && !moved && !state.aim ? hit(state.game, origin) : undefined; },
+    get pressed() { return touches.size === 1 && !moved && !state.aim ? hit(state.game, origin) ?? undefined : undefined; },
   };
 }

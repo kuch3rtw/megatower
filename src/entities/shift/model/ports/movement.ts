@@ -29,6 +29,7 @@ export interface PlayerCommands {
   cancelItem(item?: Item): void;
   exitLocker(paused: boolean): void;
   toggleHiding(): void;
+  toggleQuiet(): void;
 }
 
 export interface RoutesView {

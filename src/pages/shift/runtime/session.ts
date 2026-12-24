@@ -1,3 +1,4 @@
+import type { GuardId, GuardPlan } from './guard';
 import { Game, Guide, type InteractionId, type RelayAction, type Hint, type HintMode, type Point } from '../../../entities/shift';
 import type { Aim } from '../../../features/shift-controls';
 import type { Practice } from '../ui/Dialogs';
@@ -12,10 +13,12 @@ export type Zoom = (z: number, from?: Point, to?: Point) => void;
 export type ActionChoice = (
   | { room: 'hall' | 'bay'; id: InteractionId | '10' }
   | { room: 'vent'; id: RelayAction }
+  | { room: 'guard'; id: GuardId; inside: boolean; plan?: GuardPlan; inspect?: boolean }
 ) & {
   cell: Point;
   position: Point;
   offset: Point;
+  effect?: import('./consequence').Consequence;
   preview?: 'walk' | 'use';
 };
 
@@ -24,6 +27,8 @@ export class ShiftSession {
   practice?: Practice;
   previous?: Point[];
   choice?: ActionChoice;
+  inspectTen?: boolean;
+  access?: '09' | '10';
   hintMode: HintMode = 'full';
   aim: Aim = '';
   paused = false;
@@ -38,6 +43,8 @@ export class ShiftSession {
 
   begin(game: Game, start: boolean, practice?: Practice) {
     this.choice = undefined;
+    this.inspectTen = false;
+    this.access = undefined;
     this.game = game;
     this.practice = practice;
     this.paused = false;

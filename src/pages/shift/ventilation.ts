@@ -91,7 +91,11 @@ function floor(c: Context, a: Point) {
   c.transform(1,-.5,1,.5,a.x,a.y);
 }
 
-const terminals = at(pt(duct.panel.x, duct.panel.y+.158), duct.panel.z-.062);
+const panel = pt(duct.panel.x, duct.panel.y + .158);
+const terminals = at(panel, duct.panel.z - .062);
+export function terminalScreen(screen: (p: Point, z: number) => Point) {
+  return screen(panel, duct.panel.z - .062 - relayDepth);
+}
 function junction(c: Context, g: Game) {
   c.save();
   c.transform(.9,.45,0,.93,terminals.x,terminals.y);

@@ -37,7 +37,7 @@ it('keeps the conversation and the repeated circuit independent of optics and st
   expect(w.aperture(g.time)).toBe(1);
   until(g, 11.3);
   expect(w.aperture(g.time)).toBe(0);
-  until(g, 40);
+  until(g, 43);
   expect(w.inside).toBe(false);
   until(g, 60);
   expect(w.inside).toBe(true);

@@ -59,7 +59,7 @@ export abstract class RouteActor {
           this.waypoint = tile;
         }
       }
-      if (this.waypoint && this.walkTo(this.waypoint, dt)) {
+      if (this.waypoint && this.walkTo(this.waypoint, dt, stop.approachSpeed)) {
         this.waypoint = undefined;
         if (this.pos.x === stop.p.x && this.pos.y === stop.p.y) this.waitAt(stop, firstWait);
       }

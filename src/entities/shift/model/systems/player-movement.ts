@@ -29,9 +29,10 @@ export class PlayerMovement extends SessionSystem<MovementContext> {
   hidden = false;
   leavingLocker = false;
   trail = [this.pos];
+  get quietSpeed() { return 1.94 * (this.context.cargo.carried ? .82 : 1); }
   get walkSpeed() {
     const g = this.context;
-    return (g.ventilation.inside || this.quiet ? 1.94 : 3.35) * (g.cargo.carried ? 0.82 : 1);
+    return g.ventilation.inside || this.quiet ? this.quietSpeed : 3.35 * (g.cargo.carried ? .82 : 1);
   }
   stop() {
     const g = this.context;

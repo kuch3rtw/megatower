@@ -1,3 +1,5 @@
+import { createOrientation } from '../orientation';
+import { createAccessFocus } from '../access';
 import { updateActionArc } from './action-arc';
 import { previewTap, previewItem, previewVent } from './intent';
 import { isItem, type Press } from './tap';
@@ -13,6 +15,8 @@ export function createFrame(state: ShiftSession, view: View,
   gestures: Gestures, dialog: Pick<HTMLDialogElement, 'open'>, sync: Sync, finish: () => void,
   audio: Pick<SessionSound, 'motor' | 'step' | 'cue'>, sample?: (now: number, continuous: boolean) => void) {
   const { camera, draw } = view;
+  const orientation = createOrientation();
+  const accessFocus = createAccessFocus();
   return function frame(now: number, dt: number) {
     const { game: g, paused, previous, lesson, hintMode, history: { guide } } = state;
     if (g.started && !paused && !g.outcome && !dialog.open && !document.hidden) {
@@ -46,16 +50,25 @@ export function createFrame(state: ShiftSession, view: View,
       g,
       guide && !g.chase.local && g.zone.warehouse && !g.locked && !g.security.alarm && !paused && !aim && !throwAt,
     );
-    sync(hint, true);
     const showAdvice = shows(hintMode, 'advice');
     const arc = updateActionArc(state, camera, view.screen);
     const choice = state.choice;
     const holding = press && g.started && !g.passages.transit && !g.player.hidden;
     const selected = pressed === 'rail' || pressed === 'tunnel' ? pressed : g.player.focus;
+    const focus = choice?.id ?? selected;
+    const pass = focus === '10' || (!g.started && state.inspectTen) ? '10' :
+      focus === 'door' || (focus === 'case' && g.cargo.behindDoor) ? '09' : undefined;
+    state.access = accessFocus(g, pass, !!choice || !!g.theft.intercepting);
+    sync(hint, true);
     draw(g, now, {
-      arc,
+      arc, access: state.access, effect: choice?.effect,
+      intro: orientation(g, showAdvice && !g.theft.pending && !aim && !choice && !holding && !paused),
       preview: choice && arc
         ? () => {
+          if (choice.room === 'guard') {
+            const here = choice.plan?.near && choice.preview !== 'walk';
+            return { label: '', steps: here ? undefined : arc.steps, guard: choice.plan, walkOnly: choice.preview === 'walk' };
+          }
           if (choice.preview !== 'use') return { label: '', steps: arc.steps };
           return choice.room === 'vent' ? previewVent(g, choice.id, paused) : previewItem(g, choice.id, paused);
         }

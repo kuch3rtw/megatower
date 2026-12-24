@@ -1,3 +1,4 @@
+import { receivingSign } from '../receiving-sign';
 import type { FrameOptions } from './frame-options';
 import { fixed, Game, items, names, pt, otherSide, type Point } from '../../../entities/shift';
 import { readerPost } from '../vaultTap';
@@ -45,7 +46,7 @@ export function createWarehouseLayer(inputs: Inputs) {
   const { art, props, dimmed } = assets;
   const { glow, ring, line, label } = inputs.paintLayer;
   const { hydraulics, liftLayer } = inputs.elevator;
-  const { strips, reader, badgePoint, tags, markerHeight, picking } = inputs.geometryLayer;
+  const { strips, liftPanel, reader, badgePoint, tags, markerHeight, picking } = inputs.geometryLayer;
   const { drawPassage, drawReceivingDoor, accessLight, drawCurb } = inputs.doorsLayer;
   const { barrelScuffs, tunnelLights, sprite, gatePose, propDisplay, cartHints, passageHint } = inputs.cargoLayer;
   const { overlay, firstStep, boltArc, targeting } = inputs.routesLayer;
@@ -97,7 +98,14 @@ export function createWarehouseLayer(inputs: Inputs) {
     const displayTime = motion.displayTime;
     mechanisms(g, handlePosition);
     if (g.watch) drawPassage();
-    if (g.receiving && g.door10.progress === 1) drawReceivingDoor(g);
+    if (g.receiving && g.door10.progress === 1) {
+      drawReceivingDoor(g);
+      const sign = receivingSign(screen, camera.s);
+      const arc = options.arc;
+      const covered = arc && Math.abs(arc.x - sign.x) < 116 + sign.half &&
+        sign.y > arc.y - sign.extent && sign.y < arc.y + 116 + sign.extent;
+      if (!covered) inputs.workshopLayer.receivingDisplay(sign);
+    }
     breakerDisplay(g.props.power);
     barrelScuffs();
     cartTracks(g);
@@ -117,7 +125,7 @@ export function createWarehouseLayer(inputs: Inputs) {
     ) {
       const id = selected === 'rail' || selected === 'tunnel' ? selected : g.targets.near('rail') ? 'rail' : 'tunnel';
       const p = g.player.route.at(-1) ?? g.player.pos;
-      const landing = id === 'rail' ? otherSide(id, p) ?? pt(p.x <= 3 && p.y <= 2 ? 4 : 3, 1) : fixed.tunnel;
+      const landing = id === 'rail' ? options.effect?.move?.to ?? otherSide(id, p) ?? pt(p.x <= 3 && p.y <= 2 ? 4 : 3, 1) : fixed.tunnel;
       const radius = g.passages.noise(id);
       if (radius) {
         output.c.save();
@@ -185,6 +193,7 @@ export function createWarehouseLayer(inputs: Inputs) {
       sprite('cart', cart);
       const base = screen(cart);
       const grip = g.props.cartMoved ? undefined : cartGrip(base, s, p => props.get('cart')!.contains(p, base));
+      picking.cartBase = base;
       picking.visibleGrip = grip;
       if (grip) {
         output.c.translate(grip.x, grip.y);
@@ -274,7 +283,7 @@ export function createWarehouseLayer(inputs: Inputs) {
     if (g.receiving) drawCurb('hall', g, output.standby ? 0.6 : 1);
     liftLayer(g, 'railing');
     if (g.zone.warehouse && !g.lift.moving && !g.lift.departing) {
-      const lamp = screen(pt(5.61, 8.44), 1.6 + g.lift.platformHeight);
+      const lamp = liftPanel(g);
       output.c.save();
       output.c.transform(s, .5 * s, 0, s, lamp.x, lamp.y);
       output.c.fillStyle = '#06202c';
@@ -293,7 +302,6 @@ export function createWarehouseLayer(inputs: Inputs) {
         output.c.fillRect(-3, 8, 6, 4);
       }
       output.c.restore();
-      strips.push({ id: 'lift', a: pt(lamp.x - 20 * s, lamp.y - 10 * s), b: pt(lamp.x + 20 * s, lamp.y + 10 * s) });
     }
   }
 
@@ -334,7 +342,7 @@ export function createWarehouseLayer(inputs: Inputs) {
         if (!g.passages.transit && (g.equipment.optic || selected === id)) passageHint(g, id, selected === id);
         continue;
       }
-      const a = screen(id === 'cart' ? cart : g.targets.at(id), markerHeight(g, id)),
+      const a = id === 'lift' ? liftPanel(g) : screen(id === 'cart' ? cart : g.targets.at(id), markerHeight(g, id)),
         target = g.cargo.carried ? id === 'lift' : id === 'case';
       const active = aim === 'magnet' && g.equipment.magnetic(id);
       if (aim === 'blink' || !camera.contains(a)) continue;
@@ -345,7 +353,7 @@ export function createWarehouseLayer(inputs: Inputs) {
         (g.equipment.optic && aim !== 'magnet')
       ) {
         const b = pt(
-          a.x + (id === 'case' && box.kind === 'floor' ? 38 : 0),
+          a.x + (id === 'lift' ? -32 : id === 'case' && box.kind === 'floor' ? 38 : 0),
           a.y - (id === 'lift' ? -26 : id === 'cart' ? 38 : 24),
         );
         tags.set(

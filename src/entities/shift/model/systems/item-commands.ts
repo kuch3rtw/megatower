@@ -117,7 +117,7 @@ function passages(g: PassagesContext): Pick<ItemCommands, 'service' | 'rail' | '
       execute: () => g.passages.begin('tunnel') && 'transition',
     },
     rail: {
-      label: () => g.cargo.carried ? 'Перебросить кейс' : g.cargo.acrossRail ? 'Прыгнуть за К-17' : 'Перемахнуть',
+      label: () => g.cargo.carried ? 'Перебросить кейс' : g.cargo.acrossRail ? 'Прыгнуть за К-17' : 'Прыгнуть',
       execute: () => g.passages.begin('rail') && 'transition',
     },
   };

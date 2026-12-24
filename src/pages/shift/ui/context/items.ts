@@ -6,9 +6,9 @@ export const describe: Record<Item, string> = {
   service: 'Вниз ведёт лестница',
   rail: 'С кейсом придётся шумно перебросить его',
   tunnel: 'Внутри можно затаиться и развернуться',
-  door: 'Нужен пропуск №09. Без карты — через перила',
+  door: 'Карта №09 у патрульного. Обход через перила',
   case: 'Коснись кейса и выбери «Забрать»',
-  cart: 'Коснись груза, чтобы выбрать действие. Свайп вправо сразу задаёт толчок',
+  cart: 'Тап — выбор. Свайп вправо — толчок',
   light: 'Гасит свет на складе и в приёмке. Охрана видит хуже',
   computer: 'Диагностика отключит лазеры на 8 с',
   locker: 'Спрячься, пока охранник не видит. Тап по сцене — выйти',
@@ -25,7 +25,7 @@ export const itemsContext: ContextRule = ({ g, guide, hint }, panel) => {
       return true;
     }
     if (id === 'door') {
-      panel.text(names.door, g.vault.open ? 'Коснись табло, чтобы закрыть' : g.vault.canScanCard ? 'Коснись табло, чтобы открыть' : '', 'action', 'advice');
+      panel.text(names.door, g.vault.open ? 'Коснись табло, чтобы закрыть' : g.vault.canScanCard ? 'Коснись двери, чтобы открыть' : '', 'action', 'advice');
       if (g.player.focus) panel.button('', 'cancel', 'cancel');
       return true;
     }
@@ -36,7 +36,7 @@ export const itemsContext: ContextRule = ({ g, guide, hint }, panel) => {
         : id === 'case' && g.cargo.behindDoor
         ? g.vault.doorLocked
           ? 'Дверь 09 заблокирована. Путь через перила'
-          : g.vault.hasCard ? 'Коснись табло №09' : describe.door
+          : g.vault.hasCard ? 'Коснись двери №09' : describe.door
         : id === 'lift' && g.cargo.carried
         ? 'Кейс у тебя'
         : id === 'light' && !g.props.power
@@ -69,7 +69,7 @@ export const itemsContext: ContextRule = ({ g, guide, hint }, panel) => {
     else panel.text(
       g.player.quiet ? 'Низкая стойка' : 'Обычный шаг',
       g.events.used.size
-        ? 'Оранжевый сектор показывает, куда смотрит охранник.'
+        ? 'Охрана видит подсвеченные клетки.'
         : 'Следы — только подойти. Рука — воспользоваться предметом.',
     );
     panel.button('Заново', 'setup');

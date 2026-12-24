@@ -9,7 +9,7 @@ import {
   type Point,
 } from '../../../src/entities/shift';
 import { project } from '../../../src/pages/shift/projection';
-import { bayReader, doorwayStep, hitsCase, hitsReader, vaultReader, vaultFloor, vaultProp } from '../../../src/pages/shift/vaultTap';
+import { bayReader, doorwayStep, hitsCase, hitsReader, hitsVaultLeaf, hitsReceivingLeaf, vaultReader, vaultFloor, vaultProp } from '../../../src/pages/shift/vaultTap';
 
 function projection(scale: number) {
   return (p: Point, z = 0) => {
@@ -78,7 +78,7 @@ it.each(scales)('picks the lid, handle and lower corners of K-17 over the floor 
   expect(hitsCase(g, screen(pt(1, 0)), screen, scale)).toBe(false);
 });
 
-it.each([.159, ...scales])('uses the same fixed reader to open and close, never the moving leaf at %f', scale => {
+it.each([.159, ...scales])('keeps the fixed reader separate from the shutter at %f', scale => {
   const screen = projection(scale);
   const g = new Game();
   g.started = true;
@@ -130,4 +130,26 @@ it('crosses the open sill from the current side or the last planned stop', () =>
   expect(step(false)).toEqual(pt(2, 3));
   g.vault.open = false;
   expect(step(false)).toBeUndefined();
+});
+
+it.each([.179, .258, .52])('selects the closed shutter and releases the whole opening at %f', scale => {
+  const g = new Game();
+  g.start();
+  const screen = projection(scale);
+  for (const x of [1.48, 2, 2.52]) {
+    for (const z of [.22, 1, 1.8, 2.3])
+      expect(hitsVaultLeaf(g, screen(pt(x, 2.665), z), screen, scale)).toBe(true);
+  }
+  expect(hitsVaultLeaf(g, screen(pt(2, 3)), screen, scale)).toBe(false);
+  g.vault.setVaultDoor(true);
+  expect(hitsVaultLeaf(g, screen(fixed.door, 1), screen, scale)).toBe(false);
+  g.time += 1;
+  expect(hitsVaultLeaf(g, screen(pt(.82, 2.78), 1), screen, scale)).toBe(false);
+  g.vault.setVaultDoor(false);
+  expect(hitsVaultLeaf(g, screen(fixed.door, 1), screen, scale)).toBe(false);
+  g.time += 1;
+  expect(hitsVaultLeaf(g, screen(fixed.door, 1), screen, scale)).toBe(true);
+  const ten = screen(pt(6, .5), 1.2);
+  expect(hitsReceivingLeaf(ten, ten, scale)).toBe(true);
+  expect(hitsReceivingLeaf(pt(ten.x + 55 * scale, ten.y), ten, scale)).toBe(false);
 });

@@ -1,5 +1,7 @@
+import type { receivingSign } from './receiving-sign';
 import { extractor as fan } from './warehouseKit.json';
 import { fixed, pt, seconds, type Game, type Point } from '../../entities/shift';
+import { heightUnit } from './projection';
 import { PropMotion } from './props';
 
 export function edgePhase(time: number, cue = 0) {
@@ -68,6 +70,23 @@ export function makeWorkshop(
     drawExtractor(c, center, s, time, standby);
   }
 
+  // The wall sign and its mounting sit above the sloping top edge of the
+  // locker. Measure along the wall in room pixels, before finger padding.
+  function wallTarget(p: Point): 'locker' | null | undefined {
+    const top = lockerPoint(0, 2.4, 0);
+    const u = (p.x - top.x) / camera.s;
+    const v = (p.y - top.y) / camera.s + u * .5;
+    if (u >= -270 && u <= 56 && v >= -165 && v < 0) return null;
+    // Keep the entire door selectable down to its kick plate.
+    if (u <= 0 && u >= -.889 * 96 && v >= 0 && v <= (2.4 - .078) * heightUnit) return 'locker';
+
+    const { x, y, height } = fan.mounts.hall;
+    const center = at(x + fan.faceOffset, y, height);
+    const dx = (p.x - center.x) / camera.s;
+    const dy = (p.y - center.y) / camera.s + dx * .5;
+    if (Math.hypot(dx / 96, dy / heightUnit) <= fan.radius) return null;
+  }
+
   function lockerPoint(u: number, z: number, angle = motion.angle, out = 0.0) {
     return at(
       0.535 + u * Math.sin(angle) + out * Math.cos(angle),
@@ -87,13 +106,13 @@ export function makeWorkshop(
 
   // Local coordinates on the projected glass. The emitter can be offset
   // from the centre when the display stands proud of the door.
-  function hologram(tint: string, emitterX = 0, emitterY = 47) {
+  function hologram(tint: string, emitterX = 0, emitterY = 47, half = 54) {
     const c = context();
     const beam = c.createLinearGradient(0, 20, 0, emitterY);
     beam.addColorStop(0, tint + '12');
     beam.addColorStop(1, tint + '70');
     c.beginPath();
-    for (const [x, y] of [[-52, 20], [52, 20], [emitterX + 20, emitterY], [emitterX - 20, emitterY]])
+    for (const [x, y] of [[2 - half, 20], [half - 2, 20], [emitterX + 20, emitterY], [emitterX - 20, emitterY]])
       c.lineTo(x, y);
     c.fillStyle = beam;
     c.fill();
@@ -101,12 +120,12 @@ export function makeWorkshop(
     c.fillRect(emitterX - 21, emitterY - 1, 42, 3);
     glow(pt(0, 15), 66, tint + '42');
     c.fillStyle = '#04252cd9';
-    c.fillRect(-54, -20, 108, 40);
+    c.fillRect(-half, -20, half * 2, 40);
     c.strokeStyle = tint + 'bd';
     c.lineWidth = 2;
-    c.strokeRect(-54, -20, 108, 40);
+    c.strokeRect(-half, -20, half * 2, 40);
     c.fillStyle = tint + '22';
-    for (let y = -16; y < 20; y += 6) c.fillRect(-53, y, 106, 1.5);
+    for (let y = -16; y < 20; y += 6) c.fillRect(1 - half, y, 2 * half - 2, 1.5);
   }
 
   // Three columns per letter keep the diodes distinct at warehouse scale.
@@ -115,6 +134,61 @@ export function makeWorkshop(
     Т: [7, 2, 2, 2, 2], О: [7, 5, 5, 5, 7], З: [7, 1, 3, 1, 7],
     А: [7, 5, 7, 5, 5], Н: [5, 5, 7, 5, 5], Я: [7, 5, 7, 3, 5],
   };
+  const receivingGlyphs = {
+    П: lockerGlyphs.П, Р: [7, 5, 7, 4, 4], И: [5, 5, 7, 5, 5], Ё: [7, 4, 7, 4, 7],
+    М: [5, 5, 5, 5, 5], К: [5, 5, 6, 5, 5], А: lockerGlyphs.А,
+  };
+  function receivingDisplay(sign: ReturnType<typeof receivingSign>) {
+    const c = context();
+    const { x, y, size, emitter } = sign;
+    const mount = (emitter.y - y) / size;
+    const tint = '#67eaff';
+    c.save();
+    // The receiving door faces the other wall, so its horizontal axis slopes down.
+    c.transform(size, .5 * size, 0, size, x, y);
+    // Bolt the projector to the lintel and continue both door jambs to the glass.
+    const jamb = sign.jamb / size;
+    c.fillStyle = '#041523';
+    c.fillRect(-jamb - 5, mount - 7, 2 * jamb + 10, 10);
+    for (const side of [-1, 1]) {
+      c.fillStyle = '#051724';
+      c.fillRect(side * jamb - 5, 17, 10, mount - 14);
+      c.fillStyle = '#719eae';
+      c.fillRect(side * jamb - 3, 18, 5, mount - 17);
+    }
+    hologram(tint, 0, mount - 3, 84);
+    edgePulse(c, motion.displayTime, 84, 18, tint);
+    c.fillStyle = '#b7faff';
+    // All stems use the same three-column grid. Half steps shape the diagonals.
+    let left = -74.25;
+    for (const [letter, glyph] of Object.entries(receivingGlyphs)) {
+      glyph.forEach((bits, row) => {
+        for (let col = 0; col < 3; col++)
+          if (bits & (4 >> col)) c.fillRect(left + col * 5.5, row * 5.2 - 12, 5.4, 5.1);
+      });
+      if (letter === 'И') {
+        c.fillRect(left + 8.25, -6.8, 2.65, 5.1);
+        c.fillRect(left + 5.5, 3.6, 2.65, 5.1);
+      } else if (letter === 'М') {
+        // A deep V between the full-height stems keeps М distinct from Н.
+        c.beginPath();
+        c.moveTo(left, -12);
+        c.lineTo(left + 5.4, -12);
+        c.lineTo(left + 8.2, -3);
+        c.lineTo(left + 11, -12);
+        c.lineTo(left + 16.4, -12);
+        c.lineTo(left + 10, 4);
+        c.lineTo(left + 6.4, 4);
+        c.fill();
+      } else if (letter === 'Ё') {
+        c.fillRect(left, -18, 5.4, 4);
+        c.fillRect(left + 11, -18, 5.4, 4);
+      }
+      left += 22;
+    }
+    c.restore();
+  }
+
   const lockerSource = () => lockerPoint(.44, 1.465);
   const lockerOffset = pt(13, -45);
   function lockerDoor(g: Game) {
@@ -554,7 +628,7 @@ export function makeWorkshop(
     c.restore();
   }
 
-  return { motion, extractor, breakerGrip, breakerDisplay, hitsHologram, activeEdges, mechanisms, airAndPower, lockerPoint, latch, cartTracks, handleCase, dispatch };
+  return { receivingDisplay, motion, extractor, breakerGrip, breakerDisplay, wallTarget, hitsHologram, activeEdges, mechanisms, airAndPower, lockerPoint, latch, cartTracks, handleCase, dispatch };
 }
 
 
@@ -568,7 +642,7 @@ export function drawExtractor(c: CanvasRenderingContext2D, center: Point, s: num
   const angle = time * fan.speed;
   c.save();
   c.translate(center.x, center.y);
-  c.transform(96 * s * (diagonal ? Math.SQRT2 : 1), diagonal ? 0 : -48 * s, 0, 117.5755 * s, 0, 0);
+  c.transform(96 * s * (diagonal ? Math.SQRT2 : 1), diagonal ? 0 : -48 * s, 0, heightUnit * s, 0, 0);
   c.beginPath();
   c.arc(0, 0, 0.922, 0, Math.PI * 2);
   c.clip();

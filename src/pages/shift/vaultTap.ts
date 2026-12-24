@@ -1,3 +1,5 @@
+import { heightUnit } from './projection';
+import { opening } from './occlusion';
 import { clear, dist, fixed, pt, vault, type Game, type Point } from '../../entities/shift';
 
 export const readerPost = pt(2.57, 2.69);
@@ -66,6 +68,23 @@ export function hitsReader(tap: Point, center: Point, scale: number) {
   const dx = Math.max(0, Math.abs(x) - .5 * r);
   const dy = Math.max(0, Math.abs(y - readerSlope * x) - .625 * r);
   return Math.hypot(dx, dy) <= .5 * r;
+}
+
+// The visible front sits slightly ahead of the shutter's floor pivot.
+export function hitsVaultLeaf(g: Game, p: Point, screen: Screen, scale: number) {
+  if (g.vault.open || g.vault.shutterTravel !== 0) return false;
+  const foot = screen(pt(2, 2.665));
+  const x = (p.x - foot.x) / scale;
+  const z = ((foot.y - p.y) / scale + x * readerSlope) / heightUnit;
+  return Math.abs(x) <= 57 && z >= .08 && z <= 2.52;
+}
+
+// Invert the same slant and clipping rectangle used to draw door 10.
+export function hitsReceivingLeaf(p: Point, center: Point, scale: number) {
+  const x = (p.x - center.x) / scale;
+  const y = (p.y - center.y) / scale - readerSlope * x;
+  return x >= opening.left && x < opening.left + opening.width &&
+    y >= opening.top && y < opening.top + opening.height;
 }
 
 // Over navigable floor use the visible controls, without the padding used

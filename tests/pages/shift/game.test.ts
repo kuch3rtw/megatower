@@ -171,7 +171,7 @@ it('allows a clean empty-kit extraction with a stolen pass and no hatch, but the
   expect(rush.security.state).toBe('armed');
 
   const g = stealAtDoor();
-  wait(g, 1.7);
+  wait(g, 2.1);
   g.actions.interact('door');
   arriveAtRelay(g);
   expect(g.vault.open).toBe(true);
@@ -1291,7 +1291,7 @@ function railRun(start: number) {
 }
 it('makes the loaded return risky but still allows a timed round trip with the shutter closed', () => {
   // Account for the round trip past the bend before meeting the patrol.
-  expect(railRun(3 - extraCableTime).outcome).toBe('lost');
+  expect(railRun(3.4 - extraCableTime).outcome).toBe('lost');
   const g = railRun(18.5 - extraCableTime);
   expect(g.outcome).toBe('won');
   expect(g.vision.seen).toBe(0);
@@ -1830,7 +1830,7 @@ it('can discover B1 at the receiving stack, cross the real span and dislodge the
   const g = new Game();
   g.startBayPractice();
   g.player.quiet = true;
-  wait(g, 4);
+  wait(g, 7);
   walk(g, -1, 1);
   expect(g.ventilation.ductKnown).toBe(false);
   walk(g, duct.bay.x, duct.bay.y);
@@ -1954,7 +1954,7 @@ it('reaches the spare 09 and the vault unseen through B1 without stealing either
 it('can extract K-17 cleanly after waiting out a patrol cycle below the warehouse', () => {
   const g = returnWithSpareViaDuct();
   // Surface as the patrol finishes its check at 09 and turns toward the lift.
-  wait(g, 6.5);
+  wait(g, 7.25);
   g.ventilation.operate('exit');
   arriveAtRelay(g);
   g.actions.interact('door');

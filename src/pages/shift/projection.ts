@@ -4,7 +4,7 @@ export const roomWidth = 1680,
 export const centerU = 790,
   centerV = 1340;
 export type Point = { x: number; y: number; z: number };
-const heightUnit = 96 * Math.sqrt(1.5);
+export const heightUnit = 96 * Math.sqrt(1.5);
 export function project({ x, y, z }: Point) {
   const [w, h, cx, cy, cz] = [roomWidth, roomHeight, 3.5, 3, 1.45];
   return {
@@ -46,16 +46,23 @@ export function hitsRack(tap: Pixel, base: Pixel, scale: number) {
   return u >= -104 && u <= 86 && v >= sill - heightUnit * 1.22 && v <= sill + 16;
 }
 
-// Two walkable cell centres project onto the crate's front and lid.
-// Leave their middle free for walking. A horizontal drag can still start
-// anywhere on the load, and a tap on the chassis pushes it as before.
-export function hitsCart(tap: Pixel, base: Pixel, scale: number, whole = false) {
+// Unproject the static surface relative to the blue stack by the lift.
+// The floor behind the stack projects onto different cells.
+const liftStack = project({ x: 5, y: 6, z: 0 });
+export function onLiftStack(u: number, v: number, depth: number) {
+  const dz = liftStack.depth - depth, dv = v - liftStack.v;
+  const along = dv / 384 + Math.sqrt(3 / 8) * dz;
+  const across = (u - liftStack.u) / 192;
+  const height = .5 * dz - Math.sqrt(3 / 8) * dv / 96;
+  return height > .07 && Math.abs(along + across) <= .55 && Math.abs(along - across) <= .55;
+}
+
+// Broad phase only. Keep the two adjacent floor centres (u = ±96)
+// clear of the chassis. The rendered depth mask decides visibility.
+export function hitsCart(tap: Pixel, base: Pixel, scale: number) {
   const u = Math.abs(tap.x - base.x) / scale;
   const v = (tap.y - base.y) / scale;
-  const inside = u <= 102 && v >= -247 + u / 2 && v <= 54 - u / 2;
-  const chassis = u + 2 * Math.abs(v) <= 96;
-  const grip = u >= 48 && u <= 86 && v <= -155;
-  return inside && (whole || chassis || grip);
+  return u <= 90 && v >= -247 + u / 2 && v <= 54 - u / 2;
 }
 
 // The display is mounted on the chassis, never on the load.

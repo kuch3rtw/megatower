@@ -9,8 +9,8 @@ export type GeometryLayer = ReturnType<typeof createGeometryLayer>;
 export function createGeometryLayer(surfaceLayer: SurfaceLayer) {
   const { height, screen, camera } = surfaceLayer;
 
-  // The visible strips also act as touch targets, including the two posts
-  // of the lift and handles offset from the centre of their object.
+  // The visible strips also act as touch targets, including handles
+  // offset from the centre of their object.
   const strips: { id: Item; a: Point; b: Point }[] = [];
   function stripDistance(p: Point, a: Point, b: Point) {
     const x = b.x - a.x,
@@ -18,12 +18,13 @@ export function createGeometryLayer(surfaceLayer: SurfaceLayer) {
     const t = Math.min(1, Math.max(0, ((p.x - a.x) * x + (p.y - a.y) * y) / (x * x + y * y || 1)));
     return Math.hypot(p.x - a.x - x * t, p.y - a.y - y * t);
   }
-  const picking: { visibleGrip?: ReturnType<typeof cartGrip> } = {};
+  const picking: { cartBase?: Point; visibleGrip?: ReturnType<typeof cartGrip> } = {};
   const tags = new Map<Item, { x: number; y: number; half: number }>();
   function markerHeight(g: Game, id: Item) {
     if (id === 'lift') return height.lift + g.lift.platformHeight;
     return id === 'case' && g.cargo.parcel.kind === 'floor' ? 0.39 : height[id];
   }
+  const liftPanel = (g: Game) => screen(pt(5.61, 8.44), 1.6 + g.lift.platformHeight);
   const reader = () => vaultReader(screen, camera.s);
   // Same scale and local axes as the character shader. Leave a generous
   // touch radius for the guard's sway and for the smaller sprite fallback.
@@ -41,7 +42,7 @@ export function createGeometryLayer(surfaceLayer: SurfaceLayer) {
   }
 
   return {
-    badgePoint, reader, receivingReader, tags, strips, stripDistance, markerHeight, picking,
+    badgePoint, liftPanel, reader, receivingReader, tags, strips, stripDistance, markerHeight, picking,
     doorSill,
   };
 }

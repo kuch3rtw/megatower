@@ -59,22 +59,40 @@
   border-radius: 6px;
   box-shadow: 0 1px 4px #0008;
 }
+#action-arc .arc-heading {
+  position: absolute;
+  top: -10px;
+  left: var(--title-x);
+  translate: -50% 0;
+  width: max-content;
+  height: 28px;
+  padding: 0 32px 0 12px;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  font: 750 12px/16px -apple-system, system-ui, sans-serif;
+  color: #eaf8ff;
+  background: linear-gradient(110deg, #102d3a, #102132);
+  border: 1px solid #86bacc;
+  border-radius: 9px;
+  box-shadow: 0 0 0 2px #041220, inset 0 1px #ffffff18;
+  pointer-events: auto;
+}
 #action-arc #arc-dismiss {
-  left: -22px;
-  top: 2px;
+  right: -9px;
+  top: -9px;
   width: 44px;
   height: 44px;
   background: transparent;
   border: none;
   box-shadow: none;
-  color: #e5f4ff;
+  color: #cde2ef;
 }
-#arc-dismiss svg {
-  background: #102331;
-  border: 1px solid #a2bbcc;
-  border-radius: 50%;
-  padding: 4px;
-  box-shadow: 0 0 0 3px #071523;
+#action-arc #arc-dismiss svg {
+  background: #041522;
+  border-radius: 6px;
+  width: 20px;
+  height: 20px;
 }
 #action-arc button:active { filter: brightness(1.45); }
 #action-arc i {
@@ -88,14 +106,33 @@
   border: 2px solid #fff4d8;
   box-shadow: 0 0 0 2px #071523;
 }
+#action-arc.reader i { display: none; }
 #action-arc.single .arc-track { clip-path: inset(0 0 0 48%); left: -138px; }
 #action-arc.single #arc-use { left: 0; }
-#action-arc.single #arc-dismiss { left: -50px; }
 #action-arc.below .arc-track { transform: scaleY(-1); }
 #action-arc.below button { top: 26px; }
 #action-arc.below button span { top: auto; bottom: 54px; }
-#action-arc.below #arc-dismiss { top: 70px; }
+#action-arc.below .arc-heading { top: auto; bottom: -10px; }
 @media (prefers-reduced-motion: no-preference) {
   #action-arc:not([hidden]) { animation: arc-arrive .13s ease-out; }
   @keyframes arc-arrive { from { opacity: .2; scale: .88; } }
 }
+#action-arc #arc-use:disabled { --tone: #a7b3bf; --glow: #344457; opacity: .94; cursor: default; }
+#action-arc #arc-use .impact-icon {
+  display: none;
+  position: absolute;
+  right: -9px;
+  top: -9px;
+  width: 23px;
+  height: 23px;
+  padding: 2px;
+  border-radius: 50%;
+  color: #081522;
+  background: #ffcb70;
+  box-shadow: 0 0 0 2px #081522;
+}
+#action-arc.below #arc-use .impact-icon { top: auto; bottom: -9px; }
+#action-arc.noisy #arc-use .impact-icon,
+#action-arc.warning #arc-use .impact-icon { display: block; }
+#action-arc.warning #arc-use .impact-icon { background: #ff8877; stroke-width: 3; }
+#action-arc.warning .sound, #action-arc:not(.warning) .risk { display: none; }

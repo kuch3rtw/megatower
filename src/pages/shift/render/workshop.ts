@@ -8,11 +8,11 @@ export function createWorkshopLayer(surfaceLayer: SurfaceLayer, paintLayer: Pain
   const { camera, screen, ease, output } = surfaceLayer;
   const { line, dot, glow, ring } = paintLayer;
 
-  const { motion, extractor, breakerGrip, breakerDisplay, hitsHologram, activeEdges, mechanisms, airAndPower, lockerPoint, latch, cartTracks, handleCase, dispatch } =
+  const { receivingDisplay, motion, extractor, breakerGrip, breakerDisplay, wallTarget, hitsHologram, activeEdges, mechanisms, airAndPower, lockerPoint, latch, cartTracks, handleCase, dispatch } =
     makeWorkshop(() => output.c, camera, screen, line, dot, glow, ring, ease);
 
   return {
-    hitsHologram, motion, activeEdges, handleCase, lockerPoint, breakerGrip, extractor, dispatch,
+    receivingDisplay, wallTarget, hitsHologram, motion, activeEdges, handleCase, lockerPoint, breakerGrip, extractor, dispatch,
     airAndPower, mechanisms, breakerDisplay, cartTracks, latch,
   };
 }

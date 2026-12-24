@@ -7,7 +7,7 @@ export type { Pursuit } from './pursuit-actor';
 import type { Point } from './world';
 
 export type GuardView = Readonly<Pick<Guard,
-  'pos' | 'inside' | 'wait' | 'heading' | 'route' | 'stop' | 'visible' | 'suspicion' | 'crossing' |
+  'pos' | 'inside' | 'wait' | 'heading' | 'heardAt' | 'route' | 'stop' | 'visible' | 'suspicion' | 'crossing' |
   'canReachPass' | 'inSector' | 'sees' | 'rangeFor' | 'spreadFor' | 'recognitionTime'
 >> & { readonly pursuit?: Readonly<Pursuit> };
 

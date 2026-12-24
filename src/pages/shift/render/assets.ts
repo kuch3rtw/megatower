@@ -2,7 +2,7 @@ import { duct, cardMount, steam, portal, pt, type Point } from '../../../entitie
 import { extractor as fanAsset } from '../warehouseKit.json';
 import { makeFigures } from '../figures';
 import { makeCutaway, openPassage } from '../occlusion';
-import { project, roomWidth, centerU } from '../projection';
+import { project, roomWidth, centerU, onLiftStack } from '../projection';
 import type { SurfaceLayer } from './surface';
 import type { PaintLayer } from './paint';
 import type { ConesLayer } from './cones';
@@ -184,17 +184,11 @@ export function createAssetsLayer(surfaceLayer: SurfaceLayer, paintLayer: PaintL
     }
     return { draw, contains };
   }
-  function inFrontOfRail(p: Point) {
+  function hitsLiftStack(p: Point) {
     const { w, h, x, y, s } = camera;
     const u = Math.floor((p.x - w / 2 - x) / s + centerU),
       v = Math.floor((p.y - h / 2 - y) / s + camera.pivotV);
-    const center = world(pt(0, 5.5));
-    const dz = center.depth - (32 + roomDepth[v * roomWidth + u] / 16),
-      dv = v - center.v;
-    return (
-      dv / 384 - (u - center.u) / 192 + Math.sqrt(3 / 8) * dz > 0 &&
-      0.5 * dz - (Math.sqrt(3 / 8) * dv) / 96 > 0.04
-    );
+    return onLiftStack(u, v, 32 + roomDepth[v * roomWidth + u] / 16);
   }
   async function loadArt(fallback: boolean, signal: AbortSignal) {
     await Promise.all(
@@ -297,7 +291,7 @@ export function createAssetsLayer(surfaceLayer: SurfaceLayer, paintLayer: PaintL
   }
 
   return {
-    preload, inFrontOfRail, art, props, get roomDepth() { return roomDepth; },
+    preload, hitsLiftStack, art, props, get roomDepth() { return roomDepth; },
     get actors() { return actors; }, get spriteActors() { return spriteActors; }, roomArt, dimmed,
     get cabinetMask() { return cabinetMask; }, fanMount, get fanMask() { return fanMask; },
     steamMount, get steamMask() { return steamMask; }, get bayDepth() { return bayDepth; },

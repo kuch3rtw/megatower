@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { Game, fixtures, items, pt, type Item } from '../../../src/entities/shift';
 import type { ShiftSession } from '../../../src/pages/shift/runtime/session';
+import { hitsCart } from '../../../src/pages/shift/projection';
 import { previewTap } from '../../../src/pages/shift/runtime/intent';
 import { createTap, type Picking } from '../../../src/pages/shift/runtime/tap';
 
@@ -13,14 +14,14 @@ function scene(id?: Item, room: 'hall' | 'bay' = 'hall') {
     screen: p => pt(p.x * 100, p.y * 100),
     floor: p => p,
     hit: () => id,
-    hitsCard: () => false,
+    hitGuard: () => false,
     hitsReceiving: () => false,
     hitsVaultReader: () => false,
   };
   const state: Pick<ShiftSession, 'game' | 'paused' | 'aim' | 'choice'> = { game, paused: false, aim: '' };
   const tap = createTap(state, view, {} as HTMLElement, () => {}, () => {});
   function hold(p = pt(0, 0)) {
-    return previewTap(game, view, { p, origin: p, pressedCard: false }, state.paused);
+    return previewTap(game, view, { p, origin: p, pressedGuard: false }, state.paused);
   }
   return { game, view, state, hold, release: (p = pt(0, 0)) => tap(p, p, false) };
 }
@@ -82,6 +83,7 @@ it.each([.159, .258, .52])('keeps projected floor taps on the load pending at sc
   const { game, view, state, hold, release } = scene();
   view.camera.s = scale;
   const base = view.screen(game.props.cart);
+  view.hit = (_, p) => hitsCart(p, base, scale) ? 'cart' : undefined;
   const cell = pt(2, 4);
   view.floor = () => cell;
   for (const height of [96, 192]) {
@@ -132,7 +134,7 @@ it.each(items)('opens a choice for %s without starting an approach, then dismiss
 
 it('preserves reader priority over theft and opens the receiving door menu separately', () => {
   const { state, game, view, release } = scene();
-  view.hitsCard = () => true;
+  view.hitGuard = () => 'patrol';
   view.hitsVaultReader = () => true;
   release();
   expect(state.choice?.id).toBe('door');
@@ -179,3 +181,69 @@ it.each(['purge', 'relay', 'cache', 'belt', 'cabinet', 'duct'] as const)(
     expect(game.ventilation.order).toBeUndefined();
   },
 );
+
+it('ignores a foreground obstruction even over the cart and a reachable floor cell', () => {
+  const { game, view, state, hold, release } = scene();
+  game.actions.interact('radio');
+  const route = [...game.player.route];
+  const order = game.player.queued;
+  view.hit = () => null;
+  view.floor = () => pt(2, 4);
+  const p = view.screen(game.props.cart);
+  expect(hold(p)).toBeUndefined();
+  release(p);
+  expect(state.choice).toBeUndefined();
+  expect(game.player.route).toEqual(route);
+  expect(game.player.queued).toBe(order);
+});
+
+it('routes to the lift even inside the stop radius while pursued', () => {
+  const { game, view, state, release } = scene();
+  game.player.relocate(pt(5, 7));
+  game.player.go(pt(4, 7));
+  game.patrolGuard.pursuit = { last: game.player.pos, lost: 0, reaction: .2, grip: 0, checking: 0 };
+  view.floor = () => pt(7, 7);
+  release(view.screen(game.player.pos, 1));
+  expect(state.choice).toBeUndefined();
+  expect(game.player.route.at(-1)).toEqual(pt(7, 7));
+  expect(game.player.queued).toBeUndefined();
+});
+
+it('switches from the lock to the highlighted guard without starting the approach', () => {
+  const { game, view, state, release } = scene('door');
+  release();
+  expect(state.choice?.id).toBe('door');
+  view.hitGuard = () => 'patrol';
+  release();
+  expect(state.choice).toMatchObject({ room: 'guard', id: 'patrol' });
+  expect(game.player.route).toEqual([]);
+  expect(game.player.quiet).toBe(false);
+  expect(game.theft.pending).toBe(false);
+});
+
+it('checks door 10 from a distance without queueing a walk or crossing', () => {
+  const { game, view, hold } = scene();
+  view.hitsReceiving = () => true;
+  expect(hold()).toEqual({ label: 'Нужен №10', target: '10', blocked: true });
+  const start = game.player.pos;
+  game.transfer.approach();
+  expect(game.events.response).toMatchObject({ target: '10', state: 'denied', caption: 'Нужен №10' });
+  expect(game.player.route).toEqual([]);
+  expect(game.door10.crossingRequested).toBe(false);
+  expect(game.player.pos).toEqual(start);
+  game.door10.collectPass();
+  expect(hold()?.label).toBe('В приёмку');
+  game.transfer.approach();
+  expect(game.player.route.at(-1)).toEqual(game.door10.landing);
+  expect(game.door10.crossingRequested).toBe(true);
+});
+
+it('leaves a walk already in progress intact when checking a locked receiving door', () => {
+  const { game } = scene();
+  game.player.go(pt(5, 7));
+  const before = [...game.player.route];
+  expect(before.length).toBeGreaterThan(0);
+  game.transfer.approach(true);
+  expect(game.player.route).toEqual(before);
+  expect(game.door10.crossingRequested).toBe(false);
+});

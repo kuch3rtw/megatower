@@ -150,9 +150,9 @@ it('starts practice at the bay desk and checks the card lane and rail', () => {
   g.advanceFrame(4 * pace);
   expect(w.inside).toBe(true);
   expect(g.outcome).toBe('');
-  g.advanceFrame(6.5 * pace);
+  g.advanceFrame(9.5 * pace);
   expect(w.pos).toEqual(spareCard);
-  g.advanceFrame(4 * pace);
+  g.advanceFrame(5 * pace);
   expect(w.pursuit).toBeDefined();
 });
 

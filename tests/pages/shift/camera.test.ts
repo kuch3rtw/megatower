@@ -173,7 +173,7 @@ it('keeps the room intact before play, inside a locker and during extraction', (
   expect(revealRen(g)).toBe(false);
 });
 
-it.each([0.187, 0.238, 0.52])('reserves the floor behind the cart for walking at scale %f', (s) => {
+it.each([0.187, 0.238, 0.52])('distinguishes the load from the adjacent floor at scale %f', (s) => {
   const pixel = (x: number, y: number) => {
     const { u, v } = project({ x, y, z: 0 });
     return { x: 67 + (u - centerU) * s, y: 228 + (v - centerV) * s };
@@ -183,9 +183,8 @@ it.each([0.187, 0.238, 0.52])('reserves the floor behind the cart for walking at
     expect(hitsCart(base, base, s)).toBe(true);
     for (const p of [pixel(x - 1, 4), pixel(x - 2, 3)]) {
       for (const dx of [-5, 0, 5]) {
-        expect(hitsCart({ ...p, x: p.x + dx }, base, s)).toBe(false);
+        expect(hitsCart({ ...p, x: p.x + dx }, base, s)).toBe(true);
       }
-      expect(hitsCart(p, base, s, true)).toBe(true);
     }
     for (const p of [pixel(x - 1, 5), pixel(x, 4), pixel(x - 1, 3), pixel(x - 2, 4)]) {
       expect(hitsCart(p, base, s)).toBe(false);
@@ -457,7 +456,6 @@ it.each([.159, .187, .258, .52])('keeps the marked cart grip usable without stea
       for (const dx of [-5, 0, 5]) {
         const p = { x: base.x + dx, y: base.y + s * y };
         expect(hitsCartGrip(p, grip)).toBe(false);
-        expect(hitsCart(p, base, s, true)).toBe(true);
       }
     }
     for (const x of [-96, 96]) for (const y of [-48, 48]) {

@@ -23,6 +23,13 @@ type TransferContext = {
 };
 
 export class RoomTransfer extends SessionSystem<TransferContext> {
+  get needsPass() {
+    const { door10 } = this.context;
+    return !door10.inside && !door10.canEnterReceiving;
+  }
+  private denyEntry() {
+    this.context.events.respond('10', 'denied', 'Нужен №10', 'Возьми пропуск №10 у дежурного в голубом');
+  }
   approach(paused = false) {
     const g = this.context;
     if (
@@ -34,6 +41,7 @@ export class RoomTransfer extends SessionSystem<TransferContext> {
       g.lift.ascending ||
       g.door10.progress < 1
     ) return;
+    if (this.needsPass) return this.denyEntry();
     if (g.cargo.carried && !g.delivery) {
       g.events.respond('10', 'denied', 'С кейсом нельзя', 'Оставь кейс на складе');
       return;
@@ -46,11 +54,10 @@ export class RoomTransfer extends SessionSystem<TransferContext> {
     g.door10.cancelCrossing();
     const door = g.door10.landing;
     if (!same(g.player.pos, door) || (g.cargo.carried && !g.delivery) || g.player.hidden || g.passages.transit) return;
-    if (!g.door10.inside && !g.door10.canEnterReceiving) {
+    if (this.needsPass) {
       g.player.face(pi);
       g.events.showEffect({ kind: 'use', p: g.player.pos, q: pt(6, .5), t: g.time });
-      g.events.respond('10', 'denied', 'Нужен №10', 'Укради пропуск №10 у дежурного в голубом');
-      return;
+      return this.denyEntry();
     }
     const blocker = g.door10.receivingBlocker;
     if (blocker) {

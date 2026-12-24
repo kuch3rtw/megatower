@@ -38,13 +38,17 @@ export class WarehouseProps extends SessionSystem<Dependencies> {
     const g = this.context;
     return Math.max(0, this.cartRattleUntil - g.time);
   }
-  shiftBarrel() {
+  get barrelBlocked() {
     const g = this.context;
-    if (
+    return !!(
       (!g.patrolGuard.inside && dist(g.patrolGuard.pos, barrelStop) < 0.94) ||
       (g.patrol.next && same(g.patrol.next, barrelStop)) ||
       (g.cargo.parcel.kind === 'floor' && same(g.cargo.parcel.p, barrelStop))
-    ) {
+    );
+  }
+  shiftBarrel() {
+    const g = this.context;
+    if (this.barrelBlocked) {
       g.events.respond('barrel', 'blocked', 'Нет места', 'Бочку некуда сдвинуть');
       return false;
     }
@@ -105,15 +109,18 @@ export class WarehouseProps extends SessionSystem<Dependencies> {
     }
   }
 
+  cartBlocked(dest: Point, player: Point) {
+    const g = this.context;
+    return dist(player, dest) < .85 || (!g.patrolGuard.inside && dist(g.patrolGuard.pos, dest) < 1) ||
+      !!(g.patrol.next && same(g.patrol.next, dest));
+  }
   roll(p: Point, magnet: boolean, dir: number) {
     const g = this.context;
     const x = p.x + (magnet ? Math.sign(g.player.pos.x - p.x) : Math.sign(dir));
     const dest = pt(x, 5);
     if (
       !this.canRoll(x - p.x) ||
-      dist(g.player.pos, dest) < 0.85 ||
-      (!g.patrolGuard.inside && dist(g.patrolGuard.pos, dest) < 1) ||
-      (g.patrol.next && same(g.patrol.next, dest))
+      this.cartBlocked(dest, g.player.pos)
     ) {
       g.events.respond('cart', 'blocked', 'Путь занят', 'Платформа упирается. Освободи рельс');
       return false;

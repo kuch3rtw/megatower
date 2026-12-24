@@ -11,7 +11,7 @@ import {
   receivingDoor, stride, thresholdStep, pi, entrance, circuit,
   path, type NavigationState,
 } from './world';
-type Theft = PassReach & {
+export type WatchTheft = PassReach & {
   readonly door10: Pick<ReceivingDoorView, 'hasTen'> & Pick<ReceivingDoorCommands, 'collectPass'>;
   readonly events: Pick<EventsCommands, 'play' | 'respond' | 'showEffect'>;
   readonly lift: Pick<LiftView, 'ascending'>;
@@ -34,7 +34,7 @@ export type WatchContext = Observation & NavigationState & {
   readonly vision: Pick<VisionCommands, 'recordSighting'>;
 };
 
-const conversation = ['Где запасная карта 09?', 'В приёмке, у шторы.'];
+const conversation = ['Карта от хранилища\n№09 у меня.', 'Запасная в приёмке,\nза дверью №10.'];
 const lineDuration = 2 * pace;
 export const talkDuration = conversation.length * lineDuration;
 
@@ -93,7 +93,7 @@ export class ReceivingWatch extends Guard {
   speech(time: number) {
     if (time < this.noticeUntil) return { second: true, text: 'Где мой пропуск?!' };
     const i = Math.floor(time / lineDuration);
-    if (this.talking && conversation[i]) return { second: i % 2 === 1, text: conversation[i] };
+    if (this.talking && conversation[i]) return { second: i % 2 === 1, text: conversation[i], cue: i === 0 ? '09' as const : '10' as const };
   }
   private readonly slide = .18;
   open(time: number, duration: number) {
@@ -104,11 +104,11 @@ export class ReceivingWatch extends Guard {
   aperture(time: number) {
     return Math.max(0, Math.min(1, (time - this.opened) / this.slide, (this.openUntil - time) / this.slide));
   }
-  canSteal(g: Theft) {
+  canSteal(g: WatchTheft) {
     return g.started && !g.locked && !g.lift.ascending && !g.player.hidden && !g.passages.transit && !g.ventilation.inside &&
       g.player.quiet && !this.passStolen && !g.door10.hasTen && this.canReachPass(g, g.player.pos);
   }
-  steal(g: Theft) {
+  steal(g: WatchTheft) {
     if (!this.canSteal(g)) return;
     g.player.stop();
     this.passStolen = true;
