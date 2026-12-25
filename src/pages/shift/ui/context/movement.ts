@@ -20,7 +20,7 @@ export const movementContext: ContextRule<State> = ({ g }, panel) => {
       g.player.route.length || g.player.queued ? 'Рэн двинется после стыковки' : 'Можно заранее выбрать путь',
       'feedback', g.player.route.length || g.player.queued ? 'feedback' : 'advice',
     );
-    if (g.player.route.length || g.player.queued) panel.button('Сбросить', 'stop');
+    if (g.player.route.length || g.player.queued) panel.button('Сбросить', 'resetIntent');
     return true;
   }
   if (g.player.hidden) {
@@ -29,7 +29,7 @@ export const movementContext: ContextRule<State> = ({ g }, panel) => {
   }
   if (g.passages.beforeVault) {
     panel.text('Бросок К-17', 'Рэн прыгнет за кейсом', 'action', 'action');
-    panel.button('Остаться', 'stop', 'primary');
+    panel.button('Остаться', 'resetIntent', 'primary');
     return true;
   }
   if (g.passages.waitingInside) {
@@ -63,7 +63,7 @@ export const movementContext: ContextRule<State> = ({ g }, panel) => {
       );
       panel.button('Только подойти', 'walkOnly');
     } else panel.text('В пути', g.player.quiet ? 'Тихий шаг' : 'Коснись пола, чтобы сменить цель');
-    panel.button('Стоп', 'stop', g.player.queued ? 'default' : 'primary');
+    panel.button('Стоп', g.passages.transit ? 'resetIntent' : 'stop', g.player.queued ? 'default' : 'primary');
     return true;
   }
   return false;

@@ -46,21 +46,19 @@ export function mountShift(canvas: HTMLCanvasElement, arrival?:Arrival) {
   const dialogs = createDialogs(state, dialog, reset, invalidate);
   const commands = bindCommands(state, { ...dialogs, reset, sync: () => sync() }, signal);
   const sync = createHud(state, view, commands, invalidate);
-  const tap = createTap(state, view, element('detail'), sync);
+  const tap = createTap(state, view, element('detail'), sync, commands.ren);
   const menu = createRenMenu(signal);
   const gestures = bindGestures(canvas, state, view, {
-    invalidate, sync, tap,
+    invalidate, sync, tap, pressSelf: commands.ren.pressSelf,
     ren(command) {
-      const g = state.game;
-      if (state.paused || g.locked || g.passages.transit || g.door10.progress < 1 || g.player.hidden) return;
+      const ren = commands.ren;
       state.choice = undefined;
-      if (command === 'stop') g.player.interrupt();
-      else if (!g.player.route.length) menu.open(view.renAnchor(g.player.quiet),{
-        frame:view.camera.arcFrame,
-        quiet:g.player.quiet,
-        toggle:() => { g.player.toggleQuiet(); sync(); },
-        resume:g.player.canResume ? () => { g.player.resume(); sync(); } : undefined,
-      });
+      ren.self(command, options => menu.open(view.renAnchor(options.quiet), {
+        ...options, frame: view.camera.arcFrame,
+        toggle: () => { options.toggle(); sync(); },
+        resume: options.resume && (() => { options.resume?.(); sync(); }),
+        cancel: options.cancel && (() => { options.cancel?.(); sync(); }),
+      }));
       sync();
     },
   }, signal);

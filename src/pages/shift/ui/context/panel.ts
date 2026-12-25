@@ -1,4 +1,5 @@
-import type { Game, Hint, HintMode, InteractionId, Item, MessageKind, RelayAction } from '../../../../entities/shift';
+import type { ObjectAction } from '../../runtime/ren';
+import type { Game, Hint, HintMode, MessageKind } from '../../../../entities/shift';
 import type { Aim } from '../../../../features/shift-controls';
 
 export type ContextInput<State = Game> = {
@@ -12,11 +13,9 @@ export type ContextInput<State = Game> = {
 };
 
 export type ContextCommand =
-  | 'setup' | 'restart' | 'retry' | 'stop' | 'walkOnly' | 'cancel' | 'map'
+  | 'setup' | 'restart' | 'retry' | 'stop' | 'resetIntent' | 'walkOnly' | 'cancel' | 'map'
   | 'back' | 'forward' | 'hold' | 'pull' | 'push'
-  | { kind: 'vent'; id: RelayAction }
-  | { kind: 'activate'; id: InteractionId }
-  | { kind: 'use'; id: Item };
+  | ObjectAction;
 
 type Description = { name: string; sub: string; title: MessageKind; detail: MessageKind };
 type Action = { label: string; command: ContextCommand; variant: 'primary' | 'cancel' | 'default' };

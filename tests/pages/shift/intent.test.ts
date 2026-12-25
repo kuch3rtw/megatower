@@ -1,3 +1,4 @@
+import { createShiftRen } from '../../../src/pages/shift/runtime/ren';
 import { expect, it } from 'vitest';
 import { Game, fixtures, items, pt, type Item } from '../../../src/entities/shift';
 import type { ShiftSession } from '../../../src/pages/shift/runtime/session';
@@ -19,7 +20,7 @@ function scene(id?: Item, room: 'hall' | 'bay' = 'hall') {
     hitsVaultReader: () => false,
   };
   const state: Pick<ShiftSession, 'game' | 'paused' | 'aim' | 'choice' | 'inspection' | 'inspectPass'> = { game, paused: false, aim: '' };
-  const tap = createTap(state, view, {} as HTMLElement, () => {});
+  const tap = createTap(state, view, {} as HTMLElement, () => {}, createShiftRen(state));
   function hold(p = pt(0, 0)) {
     return previewTap(game, view, { p, origin: p, pressedGuard: false }, state.paused);
   }
@@ -254,7 +255,7 @@ it('links locks to both guards before launch without issuing orders', () => {
   const detail = {} as HTMLElement;
   let item: Item = 'case';
   view.hit = () => item;
-  const tap = createTap(state, view, detail, () => {});
+  const tap = createTap(state, view, detail, () => {}, createShiftRen(state));
   const p = pt(200, 300);
   tap(p, p, false);
   expect(detail.textContent).toContain('№09');

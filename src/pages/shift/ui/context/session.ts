@@ -33,7 +33,7 @@ export const sessionContext: ContextRule<State> = ({ g, paused }, panel) => {
       'system', g.ventilation.order || g.player.queued || g.player.focus || g.player.leavingLocker ? 'action' : 'advice',
     );
     if (!g.ventilation.changingFloor && (g.door10.crossingRequested || g.player.route.length || g.player.queued || g.player.leavingLocker || g.theft.pending))
-      panel.button('Сбросить', 'stop');
+      panel.button('Сбросить', 'resetIntent');
     panel.button('Заново', 'setup');
     return true;
   }

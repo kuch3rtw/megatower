@@ -1,3 +1,4 @@
+import type { ShiftRen } from './ren';
 import { onSign, receivingSign } from '../receiving-sign';
 import { portal, dist, fixtures, hitPanel, names, pt, relay, type InteractionId, type Item, type Game, type Point } from '../../../entities/shift';
 import { doorwayStep, hitsCase } from '../vaultTap';
@@ -48,7 +49,7 @@ export function sceneTarget(g: Game, view: Picking, { p, origin, pressedGuard }:
 
 export function createTap(state: Pick<ShiftSession, 'game' | 'paused' | 'aim' | 'choice' | 'inspectPass' | 'inspection'>,
   view: Picking,
-  detail: HTMLElement, sync: Sync) {
+  detail: HTMLElement, sync: Sync, controls: Pick<ShiftRen, 'move'>) {
   const { camera, floor, hit, hitsReceiving, screen } = view;
   function offset(p: Point, base: Point) {
     return pt((p.x - base.x) / camera.s, (p.y - base.y) / camera.s);
@@ -72,7 +73,7 @@ export function createTap(state: Pick<ShiftSession, 'game' | 'paused' | 'aim' | 
       if (typeof target === 'string') {
         const cell = relay[target];
         state.choice = { room: 'vent', id: target, position: cell, cell, offset: offset(p, ventScreen(screen, cell)) };
-      } else if (target) g.player.walk(target, paused);
+      } else if (target) controls.move(target);
       sync();
       return;
     }
@@ -98,7 +99,7 @@ export function createTap(state: Pick<ShiftSession, 'game' | 'paused' | 'aim' | 
             position: id === '10' ? g.door10.landing : fixtures[id].def.at(g),
             offset: offset(sign ? screen(portal, 1.2) : p, base),
           };
-        } else if (target.cell) g.player.walk(target.cell, paused);
+        } else if (target.cell) controls.move(target.cell);
       }
       sync();
       return;

@@ -1,3 +1,4 @@
+import { createShiftRen } from '../../../src/pages/shift/runtime/ren';
 import { expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -11,7 +12,7 @@ function setup() {
   const g = new Game();
   g.started = true;
   const input: ContextInput = { g, paused: false, aim: '', guide: false, hintMode: 'full' };
-  const controls = { g, act: vi.fn(), reset: vi.fn(), clearAim: vi.fn(), openMap: vi.fn() };
+  const controls = { g, ren: createShiftRen({ game: g, paused: false, aim: '' }), reset: vi.fn(), clearAim: vi.fn(), openMap: vi.fn() };
   return { g, input, controls };
 }
 
@@ -26,8 +27,9 @@ it('retains the snapshot across frames but distinguishes walking from direct use
   const close = selectContext(input, far);
   expect(close.buttons[0].label).toBe(far.buttons[0].label);
   expect(close.buttons[0].command).toEqual({ kind: 'use', id: 'radio' });
+  const use = vi.spyOn(g.actions, 'use');
   dispatchContext(close.buttons[0].command, controls);
-  expect(controls.act).toHaveBeenCalledWith('radio');
+  expect(use).toHaveBeenCalledWith('radio');
 });
 
 it('prioritizes pause and lets the player cancel an interaction without cancelling the walk', () => {
@@ -37,7 +39,7 @@ it('prioritizes pause and lets the player cancel an interaction without cancelli
   expect(route.length).toBeGreaterThan(0);
   const paused = selectContext({ ...input, paused: true });
   expect(paused.description?.name).toBe('Пауза');
-  expect(paused.buttons.map(b => b.command)).toEqual(['stop', 'setup']);
+  expect(paused.buttons.map(b => b.command)).toEqual(['resetIntent', 'setup']);
   const walk = selectContext(input, paused);
   expect(walk.buttons[0].command).toBe('walkOnly');
   dispatchContext(walk.buttons[0].command, controls);
@@ -87,4 +89,15 @@ it('mutes unrelated suggestions during a goal cue without hiding direct selectio
   g.player.focus = undefined;
   g.player.go(pt(6, 6), false);
   expect(selectContext(input).buttons.some(b => b.command === 'stop')).toBe(true);
+});
+
+it('keeps the same resumable walk when stopping from the panel or the character', () => {
+  const { g, input, controls } = setup();
+  controls.ren.move(pt(2, 5));
+  const stop = selectContext(input).buttons.find(button => button.label === 'Стоп')!;
+  dispatchContext(stop.command, controls);
+  expect(g.player.route).toHaveLength(0);
+  expect(g.player.canResume).toBe(true);
+  controls.ren.resume();
+  expect(g.player.route.length).toBeGreaterThan(0);
 });

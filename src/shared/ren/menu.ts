@@ -1,3 +1,4 @@
+import type { SelfMenu } from './controls';
 import { createElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
@@ -7,13 +8,10 @@ import { arcLayout, positionArc } from '../ui/arc-layout';
 type Subject = {
   title:string; hint:string; action:string; icon?:string; walkLabel?:string;
 };
-type Options = {
+type Options = SelfMenu & {
   subject?:Subject;
   frame: Parameters<typeof arcLayout>[1];
   avoid?: Element[];
-  quiet: boolean;
-  toggle(): void;
-  resume?: () => void;
 };
 
 export function createRenMenu(signal?: AbortSignal) {
@@ -36,7 +34,7 @@ export function createRenMenu(signal?: AbortSignal) {
     queueMicrotask(() => root.unmount());
   }, {once:true});
 
-  function open(target: {x:number; y:number; scale:number}, {quiet,toggle,resume,frame,avoid=[],subject}: Options) {
+  function open(target: {x:number; y:number; scale:number}, {quiet,toggle,resume,cancel,frame,avoid=[],subject}: Options) {
     if (!panel) {
       document.body.append(host);
       flushSync(() => root.render(createElement(ActionArc,{ren:true})));
@@ -63,10 +61,16 @@ export function createRenMenu(signal?: AbortSignal) {
       icon.after(svg);
     }
     part('use').onclick = () => { close(); toggle(); };
+    part('cancel').hidden = !cancel;
+    part('cancel').onclick = () => { close(); cancel?.(); };
+    panel.classList.toggle('triple', !!cancel);
     part('dismiss').onclick = close;
     panel.classList.toggle('quiet',quiet);
     const radius = subject ? 22 : Math.min(90,(quiet ? 105 : 140)*target.scale);
-    const layout = arcLayout(target,frame,!!resume,false,radius);
+    // Leave room for the longer left label in the three-action layout.
+    const inset = cancel ? 12 : 0;
+    const bounds = inset ? { ...frame, x: frame.x + inset, width: frame.width - 2 * inset } : frame;
+    const layout = arcLayout(target,bounds,!!resume,false,radius);
     // Keep the doorway controls reachable when the opposite side has space.
     const otherY = layout.below ? target.y-radius-174 : target.y+radius+14;
     const rects = avoid.map(el => el.getBoundingClientRect());

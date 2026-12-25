@@ -42,7 +42,12 @@ export function ActionArc({ ren = false }: { ren?: boolean }) {
       </svg>
       <span id={id("arc-walk-label")} className="arc-walk-label">Идти</span>
     </Button>
-    {!ren && <Button id="arc-hide" className="arc-hide" hidden>
+    {ren ? <Button id="ren-arc-cancel" className="arc-hide arc-cancel" aria-label="Отменить путь" hidden>
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <circle cx="16" cy="16" r="12"/><path d="M8 24 24 8"/>
+      </svg>
+      <span>Отменить</span>
+    </Button> : <Button id="arc-hide" className="arc-hide" hidden>
       <svg viewBox="0 0 32 32" aria-hidden="true">
         <path d="M3 16Q8 8 16 8Q24 8 29 16Q24 24 16 24Q8 24 3 16Z"/>
         <circle cx="16" cy="16" r="4"/>

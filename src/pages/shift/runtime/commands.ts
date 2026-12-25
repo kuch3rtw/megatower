@@ -1,5 +1,6 @@
+import { createShiftRen } from './ren';
 import { bindActionArc } from './action-arc';
-import { relay, type Item } from '../../../entities/shift';
+import { relay } from '../../../entities/shift';
 import type { Command } from '../../../features/shift-controls';
 import { dispatchContext } from '../ui/context/dispatch';
 import type { ContextCommand } from '../ui/context/panel';
@@ -10,7 +11,8 @@ type Actions = { reset: Reset; sync: Sync; finish(): void; openMap(): void };
 
 export function bindCommands(state: Pick<ShiftSession, 'game' | 'paused' | 'aim' | 'practice' | 'choice'>,
   { reset, sync, finish, openMap }: Actions, signal: AbortSignal) {
-  bindActionArc(state, sync, finish, signal);
+  const ren = createShiftRen(state);
+  bindActionArc(state, ren, sync, finish, signal);
   element('start').addEventListener('click', () => reset(true), { signal });
   const stealButton = element('steal');
   stealButton.addEventListener('pointerdown', e => stealButton.setPointerCapture(e.pointerId), { signal });
@@ -38,19 +40,10 @@ export function bindCommands(state: Pick<ShiftSession, 'game' | 'paused' | 'aim'
     state.aim = '';
     sync();
   };
-  function act(id: Item) {
-    const { game: g, paused } = state;
-    if (paused) {
-      g.events.note('Сними паузу для действия', 'advice');
-      return;
-    }
-    g.actions.use(id);
-    if (g.outcome) finish();
-  }
   function dispatch(id: Command) {
-    const { game: g, paused } = state;
-    if (id === 'exit' || id === 'wires' || id === 'duct') g.player.go(relay[id], paused);
-    else if (id === 'quiet') g.player.toggleQuiet();
+    const g = state.game;
+    if (id === 'exit' || id === 'wires' || id === 'duct') ren.move(relay[id]);
+    else if (id === 'quiet') ren.toggle();
     else if (id === 'optic') g.equipment.activate(id);
     else if (state.aim === id) state.aim = '';
     else if (g.equipment.activate(id)) {
@@ -64,8 +57,9 @@ export function bindCommands(state: Pick<ShiftSession, 'game' | 'paused' | 'aim'
     state.aim = '';
   }
   function runContext(command: ContextCommand) {
-    dispatchContext(command, { g: state.game, practice: state.practice, reset, clearAim, openMap, act });
+    dispatchContext(command, { ren, g: state.game, practice: state.practice, reset, clearAim, openMap });
+    if (typeof command === 'object' && state.game.outcome) finish();
     sync();
   }
-  return { pause, dispatch, runContext };
+  return { ren, pause, dispatch, runContext };
 }

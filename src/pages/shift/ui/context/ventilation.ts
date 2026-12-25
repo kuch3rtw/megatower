@@ -40,7 +40,7 @@ export const ventilationContext: ContextRule = ({ g, hintMode }, panel) => {
   }
   if (g.ventilation.order === 'duct') {
     panel.text('К решётке', 'В вентиляцию', 'action');
-    panel.button('Стоп', 'stop');
+    panel.button('Стоп', 'resetIntent');
     return true;
   }
   return false;

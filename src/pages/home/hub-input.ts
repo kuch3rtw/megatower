@@ -1,5 +1,7 @@
+import type { SelfMenu } from '../../shared/ren/controls';
+import type { HubRen } from './hub-ren';
 import { bindPointerTap } from '../../shared/lib/pointer-tap';
-import { renCommand, type createSilhouette } from '../../shared/ren/tap';
+import type { createSilhouette } from '../../shared/ren/tap';
 import type { createRenMenu } from '../../shared/ren/menu';
 import { project } from '../lab/camera';
 import type { Cell } from '../lab/path';
@@ -20,16 +22,12 @@ type Input = {
   view(): View;
   blocked(): boolean;
   travel(): Travel | undefined;
-  walk(): { readonly pos: Cell; readonly moving: boolean; readonly paused: boolean };
+  walk(): { readonly pos: Cell; readonly moving: boolean };
   silhouette: Pick<ReturnType<typeof createSilhouette>, 'hit' | 'anchor'>;
   fixtures: Pick<ReturnType<typeof createFixtureActions>, 'state' | 'menu'>;
   menu: Pick<ReturnType<typeof createRenMenu>, 'open'>;
   preview(target?: Cell | Exit): void;
-  go(target: Cell, exit?: Exit): void;
-  stop(): void;
-  resume(): void;
-  quiet(): boolean;
-  toggle(): void;
+  ren: Pick<HubRen, 'move' | 'interact' | 'pressSelf' | 'self'>;
 };
 
 function pickWalk({ index, displaced, doorFaded }: View, u: number, v: number): Cell | Exit {
@@ -55,22 +53,21 @@ function pickWalk({ index, displaced, doorFaded }: View, u: number, v: number): 
 }
 
 export function bindHubInput(canvas: HTMLCanvasElement, nav: HTMLElement, input: Input, signal: AbortSignal) {
-  function openMenu(id?: Fixture) {
+  function openMenu(id?: Fixture, self?: SelfMenu) {
     const bounds = canvas.getBoundingClientRect();
     const y = document.querySelector('header')!.getBoundingClientRect().bottom;
     const frame = { x: bounds.x, y, width: bounds.width, height: bounds.bottom - y };
     const avoid = Array.from(nav.children);
-    const { pos, moving, paused } = input.walk();
+    const { pos, moving } = input.walk();
     if (id) {
       const { left, top, scale } = input.view();
       const [u, v] = focus(id);
       input.menu.open({ x: bounds.x + left + u * scale, y: bounds.y + top + v * scale, scale },
         { frame, avoid, ...input.fixtures.menu(id, pos, moving) });
-    } else {
-      const quiet = input.quiet();
-      const anchor = input.silhouette.anchor(quiet);
+    } else if (self) {
+      const anchor = input.silhouette.anchor(self.quiet);
       input.menu.open({ ...anchor, x: bounds.x + anchor.x, y: bounds.y + anchor.y },
-        { frame, avoid, quiet, toggle: input.toggle, resume: paused ? input.resume : undefined });
+        { frame, avoid, ...self });
     }
   }
 
@@ -82,7 +79,9 @@ export function bindHubInput(canvas: HTMLCanvasElement, nav: HTMLElement, input:
       return () => travel.pick(point, true);
     }
     if (input.silhouette.hit(point)) {
-      return renCommand(input.walk().moving) === 'stop' ? input.stop : () => openMenu(input.fixtures.state.current);
+      const command = input.ren.pressSelf();
+      if (!command) return;
+      return () => input.ren.self(command, options => openMenu(input.fixtures.state.current, options));
     }
     const view = input.view();
     const u = (point.x - view.left) / view.scale, v = (point.y - view.top) / view.scale;
@@ -93,7 +92,7 @@ export function bindHubInput(canvas: HTMLCanvasElement, nav: HTMLElement, input:
     }
     const target = pickWalk(view, u, v);
     input.preview(target);
-    return () => input.go(target, 'to' in target ? target : undefined);
+    return () => 'to' in target ? input.ren.interact({ to: target, goal: target }) : input.ren.move(target);
   }
 
   return bindPointerTap(canvas, begin, () => {

@@ -1,3 +1,4 @@
+import type { ShiftRen } from './ren';
 import { arcLayout, guardHint, paintArc } from './arc-display';
 import { isItem } from './tap';
 import { consequence } from './consequence';
@@ -161,7 +162,7 @@ export function updateActionArc(state: State, { camera, screen, itemPin }: View)
   return { ...layout, steps, target };
 }
 
-export function bindActionArc(state: State, sync: Sync, finish: () => void, signal: AbortSignal) {
+export function bindActionArc(state: State, ren: Pick<ShiftRen, 'move' | 'interact'>, sync: Sync, finish: () => void, signal: AbortSignal) {
   function dismiss() {
     if (state.inspection) {
       state.inspection = state.inspectPass = undefined;
@@ -195,21 +196,17 @@ export function bindActionArc(state: State, sync: Sync, finish: () => void, sign
       if (!choice || button.hidden) return;
       state.choice = undefined;
       if (!aim && current(g, choice)) {
-        if (choice.room === 'guard') {
-          const plan = choice.plan ?? guardPlan(g, choice.id, choice.cell, paused);
-          if (action === 'walk') {
-            if (plan.walk) g.player.walk(plan.walk, paused);
-          } else if (plan.meeting && !plan.disabled) g.theft.intercept(plan.meeting, paused);
-          else if (plan.steal && !plan.disabled) g.theft.approachPass(choice.id, plan.steal, paused);
-        } else if (action === 'hide' && choice.id === 'tunnel') g.actions.hideInTunnel(paused);
-        else if (action === 'walk') {
-          const cell = choice.id === 'tunnel' && !g.passages.waitingInside
-            ? g.actions.planInteraction('tunnel',paused)?.steps.at(-1) : choice.cell;
-          if (cell) g.player.walk(cell, paused);
-        }
-        else if (choice.room === 'vent') g.ventilation.operate(choice.id, paused);
-        else if (choice.id === '10') g.transfer.approach(paused);
-        else fixtures[choice.id].activate(g, paused);
+        if (action === 'walk') {
+          const cell = choice.room === 'guard'
+            ? (choice.plan ?? guardPlan(g, choice.id, choice.cell, paused)).walk
+            : choice.id === 'tunnel' && !g.passages.waitingInside
+              ? g.actions.planInteraction('tunnel', paused)?.steps.at(-1) : choice.cell;
+          if (cell) ren.move(cell);
+        } else if (action === 'hide' && choice.id === 'tunnel') ren.interact({ kind: 'hide' });
+        else if (choice.room === 'vent') ren.interact({ kind: 'vent', id: choice.id });
+        else if (choice.room === 'guard') ren.interact({ kind: 'guard', choice });
+        else if (choice.id === '10') ren.interact({ kind: 'receiving' });
+        else ren.interact({ kind: 'activate', id: choice.id });
         if (g.outcome) finish();
       }
       sync();

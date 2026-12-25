@@ -1,4 +1,4 @@
-import { renCommand, type RenCommand } from '../../../shared/ren/tap';
+import type { RenCommand } from '../../../shared/ren/tap';
 import { dist, fixtures, pt, type Point } from '../../../entities/shift';
 import { toolbar } from '../ui/Toolbar';
 import type { ShiftSession, View, Sync } from './session';
@@ -6,13 +6,14 @@ import type { ShiftSession, View, Sync } from './session';
 type Actions = {
   invalidate(): void;
   sync: Sync;
+  pressSelf(): RenCommand | undefined;
   ren(command: RenCommand, p: Point): void;
   tap(p: Point, origin: Point, pressedGuard: ReturnType<View['hitGuard']>): void;
 };
 
 export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession, 'game' | 'aim' | 'paused' | 'choice'>,
   { camera, hit, hitRen, hitGuard, screen, floor }: Pick<View, 'camera' | 'hitRen' | 'hit' | 'hitGuard' | 'screen' | 'floor'>,
-  { invalidate, sync, tap, ren }: Actions, signal: AbortSignal) {
+  { invalidate, sync, tap, ren, pressSelf }: Actions, signal: AbortSignal) {
   const touches = new Map<number, Point>();
   let command: RenCommand | undefined;
   let origin = pt(0, 0),
@@ -36,9 +37,8 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
     if (moved) state.choice = undefined;
     // Retain the intended target even if the guard turns or puts the card
     // back between pointerdown and pointerup. Never fall through to the floor.
-    command = !moved && !aim && !paused && g.started && !g.locked && !g.lift.ascending &&
-      !g.passages.transit && !g.player.hidden && !g.devices.cutting && hitRen(p)
-      ? renCommand(!!g.player.route.length) : undefined;
+    const intent = moved ? undefined : pressSelf();
+    command = intent && hitRen(p) ? intent : undefined;
     pressedGuard = !command && !g.ventilation.inside && !moved && !aim && hitGuard(g, p);
     throwAt = undefined;
     throwing =

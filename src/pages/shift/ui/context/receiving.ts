@@ -14,7 +14,7 @@ export const receivingContext: ContextRule = ({ g, aim }, panel) => {
   }
   if (g.bay.order) {
     panel.text(machines[g.bay.order].label, machines[g.bay.order].hint, 'action');
-    panel.button('Стоп', 'stop');
+    panel.button('Стоп', 'resetIntent');
     return true;
   }
   if (g.door10.crossingRequested || (g.door10.inside && !g.passages.transit)) {

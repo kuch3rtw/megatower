@@ -1,3 +1,4 @@
+import { createShiftRen } from '../../../src/pages/shift/runtime/ren';
 import { expect, it, vi } from 'vitest';
 import { Game, pt } from '../../../src/entities/shift';
 import { bindGestures } from '../../../src/pages/shift/runtime/gestures';
@@ -15,8 +16,9 @@ it('keeps the initial Ren target through movement, consumes one tap and ignores 
     hitRen, hit: () => undefined, hitGuard: () => 'patrol' as const,
     screen: () => pt(500,500), floor: () => pt(0,0),
   };
-  bindGestures(canvas,{ game, aim:'', paused:false },view,
-    {invalidate:vi.fn(),sync:vi.fn(),tap,ren},new AbortController().signal);
+  const state = { game, aim: '' as const, paused: false };
+  bindGestures(canvas,state,view,
+    {invalidate:vi.fn(),sync:vi.fn(),tap,ren,pressSelf:createShiftRen(state).pressSelf},new AbortController().signal);
   function send(type:string,x=10) {
     canvas.dispatchEvent(Object.assign(new Event('pointer'+type),{pointerId:1,button:0,clientX:x,clientY:20}));
   }

@@ -1,9 +1,9 @@
+import { createHubRen } from './hub-ren';
 import type { ReturnTrip } from '../shift/runtime';
 import hubCss from './style.css?inline';
 import { journey } from './journey';
 import { liftReady, cabinReady, releaseLift, reloadLift, loadLanding } from './lift-view';
 import { arrive } from './arrival';
-import type { Fixture } from './furnishings';
 import { createFixtureActions } from './fixture-actions';
 import { bindHubInput } from './hub-input';
 import { furnitureReady } from './furniture-view';
@@ -45,8 +45,16 @@ const [,kitchen,hall] = rooms;
 const diners = new Diners(new URLSearchParams(location.search).get('service'));
 let index = 0, area = rooms[0];
 let movement: HubWalk;
+const ren = createHubRen({
+  walk: () => movement,
+  blocked: () => !!passage || !!travel || docking,
+  quiet: () => quiet,
+  toggle: () => { quiet = !quiet; },
+  leave() { menu.close(); fixtures.leave(); },
+  status: text => { status.textContent = text; },
+});
 const fixtures = createFixtureActions({
-  go,
+  go: (to, goal) => goal ? ren.interact({ to, goal }) : ren.move(to),
   inspect: id => inspect(id, quarters.interior),
   status: text => { status.textContent = text; },
   mail: visible => { launch.hidden = !visible; },
@@ -72,7 +80,7 @@ const scene = createHubScene(canvas, {
   get left() { return left; },
   get top() { return top; },
 }, diners);
-const controls = createExitControls(nav, exit => { preview = exit; }, exit => go(exit, exit));
+const controls = createExitControls(nav, exit => { preview = exit; }, exit => ren.interact({ to: exit, goal: exit }));
 
 function resize() {
   const { clientWidth: w, clientHeight: h } = canvas;
@@ -108,25 +116,6 @@ function enter(next: number, start?: Cell, revealed=false) {
   launch.hidden = true;
   status.textContent = index===0 ? 'Коснись предмета, чтобы выбрать действие' : 'Пол — идти · Рэн — меню или остановка';
   if (!travel) layoutControls();
-}
-
-function go(target: Cell, goal?: Exit | Fixture) {
-  if (!movement.go(target, goal)) return;
-  menu.close();
-  fixtures.leave();
-  showDestination();
-}
-
-function showDestination() {
-  const exit = movement.exit;
-  status.textContent = exit ? 'Идём · ' + exit.label
-    : movement.moving ? 'Коснись Рэна, чтобы остановиться' : 'Коснись Рэна, чтобы открыть меню';
-}
-
-function resume() {
-  if (!movement.paused || passage) return;
-  if (movement.resume()) showDestination();
-  else status.textContent = 'Проход закрыт · Выбери другой путь';
 }
 
 function move(dt: number) {
@@ -244,13 +233,8 @@ function bindInput() {
     blocked: () => !!passage || docking,
     travel: () => travel,
     walk: () => movement,
-    silhouette: scene.silhouette, fixtures, menu, go, resume,
+    silhouette: scene.silhouette, fixtures, menu, ren,
     preview: target => { preview = target; },
-    stop() {
-      if (movement.stop()) status.textContent = 'Путь сохранён · Коснись Рэна, чтобы продолжить';
-    },
-    quiet: () => quiet,
-    toggle: () => { quiet = !quiet; },
   }, lifetime.signal);
 }
 

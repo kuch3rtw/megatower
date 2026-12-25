@@ -58,6 +58,10 @@ export class HubWalk {
     return true;
   }
 
+  cancel() {
+    this.active = this.saved = this.preview = undefined;
+  }
+
   resume() {
     if (!this.saved || !walkStillOpen(this.point, this.saved.steps,
       (a, b) => walk(this.area, a, b, this.open))) return false;
