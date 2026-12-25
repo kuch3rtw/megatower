@@ -56,7 +56,8 @@ export function createRunner(view: RunnerView) {
     const y = feet.y - origins[index].y + .5 + (pose?.dy ?? 0);
     const scene = interior(index);
     const [u, v] = project(rooms[index], x, y);
-    groundContact(ground, scale * 4/3, pose ? 'transparent' : undefined);
+    const atDoor=rooms[index].exits.some(exit=>exit.x===view.movement.pos.x && exit.y===view.movement.pos.y);
+    groundContact(ground, scale * 4/3, pose || trip || view.movement.exit || atDoor ? 'transparent' : undefined);
     const gx = Math.round(u - ground.canvas.width/2), gy = Math.round(v - ground.canvas.height/2);
     scene.occlude(ground, x, y, gx, gy, 'floor');
     ctx.drawImage(ground.canvas, gx, gy);

@@ -13,8 +13,6 @@ main { position:relative; flex:1; min-height:0 }
 footer { background:linear-gradient(transparent,#061421 75%); min-height:100px }
 output { color:#cae2ea; font-size:14px; display:block; margin-bottom:10px }
 button { font:600 15px system-ui; border:0; padding:13px 22px; background:#78f3cd; color:#072c2a; border-radius:12px; cursor:pointer }
-nav button { position:absolute; transform:translate(-50%,0); font-size:13px; white-space:nowrap; padding:10px 12px; background:#082334f5; color:#92ffdc; border:1px solid #65dab9; box-shadow:0 6px 20px #0007 }
-nav button.back { color:#cee1ef; border-color:#7091a6 }
 button:hover { filter:brightness(1.25) }
 @media(max-height:520px){ section {position:absolute; top:40px; left:3vw} h1 {font-size:16px} footer {min-height:0;padding:4px} output {display:none} header {padding-block:7px} }
 #scene.travelling {
@@ -24,8 +22,6 @@ button:hover { filter:brightness(1.25) }
 @media (max-height:520px) {
   body:has(#scene.travelling) section { visibility:hidden }
 }
-nav button.duct:not([hidden]) { display:flex; align-items:center; gap:6px; color:#ffc58c; border-color:#dd925e; background:#271d19f5 }
-nav button.duct svg { width:17px; height:17px; stroke:currentColor; stroke-width:2.8; stroke-linejoin:round; stroke-linecap:round; fill:none }
 .inspection { width:min(340px,90vw); padding:0 18px 18px; border:1px solid #649495; border-radius:14px; background:#0a1c2a; color:#e4faff; box-shadow:0 12px 50px #010811ab }
 .inspection::backdrop { background:#040f1db3 }
 .inspection canvas { width:calc(100% + 36px); margin:0 -18px 14px; border-bottom:2px solid #69e2c4 }
@@ -39,5 +35,7 @@ nav button.duct svg { width:17px; height:17px; stroke:currentColor; stroke-width
 @media(max-height:520px){.inspection canvas{display:none}.inspection{padding-top:16px}}
 nav.lift-controls { position:absolute; bottom:2px; left:0; width:100%; display:flex; justify-content:center; gap:10px; pointer-events:none }
 nav.lift-controls[hidden] { display:none }
-nav.lift-controls button { pointer-events:auto; position:static; transform:none; padding:11px 14px; background:#0b2836 }
+nav.lift-controls button { pointer-events:auto; position:static; transform:none; padding:11px 14px; min-height:44px; background:#0b2836; color:#92ffdc; border:1px solid #65dab9 }
 nav.lift-controls button:last-child { background:#312114; color:#ffd997; border-color:#ffb451 }
+nav .exit-sign { position:absolute; padding:0; border-radius:0; background:transparent; touch-action:manipulation }
+nav .exit-sign:focus-visible { outline:2px solid #b7faff }

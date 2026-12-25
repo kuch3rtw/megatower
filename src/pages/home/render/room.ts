@@ -12,10 +12,11 @@ import { shop } from '../lobby.json';
 import { rooms } from '../route';
 import { shopDoor } from '../shop-door';
 import { clipOpening } from '../threshold';
-import { offsets, origins } from '../transit';
+import { duration, ease, framing, offsets, origins } from '../transit';
 import { createActors } from './actors';
 import { homeBackground, interior, kitchenBackground, lobbyBackground, quarters } from './backdrops';
 import type { Brush, DiningView, HubFrame } from './frame';
+import { exitSign, paintSign } from '../exit-controls';
 import { guidance } from './guidance';
 import type { Runner } from './runner';
 
@@ -114,6 +115,16 @@ export function createRoomPainter(view: HubFrame, diners: DiningView, runner: Pi
     const target = trip ? undefined : guidance(ctx, view, interior(i).depth);
     actors(ctx, i, feet, shifted, cook);
     foreground(ctx, i, feet, openings, opacity, target, vent);
+    // Opposite faces share a lintel. Fade the old text before revealing its reverse.
+    if (trip) {
+      const t=trip.elapsed/duration;
+      const visible=vent ? 1-vent.pose.drop : (i===trip.from ? 1-t : t);
+      ctx.globalAlpha*=ease(Math.max(0,Math.min(1,(visible-.7)/.3)));
+    }
+    if (ctx.globalAlpha>0) {
+      const scale=vent?.view.scale ?? (trip ? framing(i,ctx.canvas.clientWidth,ctx.canvas.clientHeight).scale : view.scale);
+      for (const exit of area.exits) paintSign(ctx,exitSign(i,exit,scale),view.time);
+    }
     ctx.restore();
   }
 

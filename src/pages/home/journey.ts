@@ -1,3 +1,4 @@
+import { deckSigns, paintSign, positionSign } from './exit-controls';
 import { project } from '../lab/camera';
 import type { ReturnTrip } from '../shift/runtime';
 import { returnCell, landing, platform, rideSeconds, routeTo, boardPoint } from './transfer';
@@ -23,12 +24,14 @@ export function journey(canvas:HTMLCanvasElement,nav:HTMLElement,status:HTMLElem
   let camera={x:0,y:0,scale:1};
   let ready=false, delivered=false;
   function controls(text:string,buttons:[string,()=>void][]=[]){
+    nav.classList.toggle('lift-controls',mode==='select');
     status.textContent=text;
     nav.hidden=!buttons.length;
     nav.replaceChildren();
     for(const [caption,fn] of buttons) {
       const button=document.createElement('button');
-      button.textContent=caption;
+      if (mode==='floor') button.setAttribute('aria-label',caption);
+      else button.textContent=caption;
       button.onclick=fn;
       nav.append(button);
     }
@@ -64,9 +67,9 @@ export function journey(canvas:HTMLCanvasElement,nav:HTMLElement,status:HTMLElem
   function floor(){
     mode='floor';
     intent=undefined;
-    controls('По платформе на склад · Уровень 00',[
-      ['← Лифт A',()=>walk(landing.lift,'lift')],
-      ['Платформа ↑',()=>walk(platform.stop,'platform')],
+    controls('Коснись пола, чтобы идти',[
+      ['Лифт A',()=>walk(landing.lift,'lift')],
+      ['На склад',()=>walk(platform.stop,'platform')],
     ]);
   }
   function walk(target:Cell,action?:typeof intent) {
@@ -88,7 +91,7 @@ export function journey(canvas:HTMLCanvasElement,nav:HTMLElement,status:HTMLElem
     const freight=x>=platform.x && x<platform.x+platform.span && y>=platform.y && y<platform.y+platform.span;
     const target=lift ? landing.lift : freight ? platform.stop : {x,y};
     if (commit) walk(target,lift ? 'lift' : freight ? 'platform' : undefined);
-    else view.preview=routeTo(view.path[0]??view.pos,target);
+    else view.preview=lift || freight ? undefined : routeTo(view.path[0]??view.pos,target);
   }
   function update(dt:number) {
     if(mode==='enter'){
@@ -146,7 +149,7 @@ export function journey(canvas:HTMLCanvasElement,nav:HTMLElement,status:HTMLElem
     }
     return true;
   }
-  nav.classList.add('lift-controls');
+  let time=0;
   controls('Входим в лифт');
   return {
     pick,
@@ -176,7 +179,20 @@ export function journey(canvas:HTMLCanvasElement,nav:HTMLElement,status:HTMLElem
       const p=view.boarding ? boardPoint(view.technical,view.boarding) : view.pos;
       const moving=(view.boarding>.24 && view.boarding<.98) || mode==='walk';
       const runner=hooks.runner(p,heading,moving);
-      camera=drawTravel(c,{...view,docking:ease(view.docking)},hooks.lobby,runner);
+      camera=drawTravel(c,{...view,transition:!!intent,docking:ease(view.docking)},hooks.lobby,runner);
+      time+=dt;
+      if(mode==='floor' || mode==='walk') {
+        const {x,y,scale}=camera;
+        const left=canvas.clientWidth/2-x*scale, top=(canvas.clientHeight-42)/2-y*scale;
+        c.save();
+        c.translate(left,top);
+        c.scale(scale,scale);
+        deckSigns(scale).forEach((sign,i)=>{
+          paintSign(c,sign,time);
+          positionSign(nav.children[i] as HTMLElement,sign,{left,top,scale});
+        });
+        c.restore();
+      }
     }
   };
 }

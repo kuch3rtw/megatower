@@ -6,8 +6,8 @@ import { rooms, type Exit } from './route';
 import { ease, framing, mix, world, type Crossing } from './transit';
 
 const ends: Partial<Record<number,Exit>> = {
-  0:{...plan.quarters,to:3,label:'Лаз в холл',duct:true},
-  3:{...plan.lobby,to:0,label:'Лаз домой',duct:true},
+  0:{...plan.quarters,to:3,label:'В холл',duct:true},
+  3:{...plan.lobby,to:0,label:'В каморку',duct:true},
 };
 export const hatch = (i:number) => ends[i];
 export function ductTrip(from:number) {

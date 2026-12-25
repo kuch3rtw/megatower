@@ -6,6 +6,7 @@ import type { createRenMenu } from '../../shared/ren/menu';
 import { project } from '../lab/camera';
 import type { Cell } from '../lab/path';
 import { hitsServiceDoor } from '../lab/service-door';
+import { crawlPath } from '../../shared/ui/crawl-icon';
 import { hatch } from './duct';
 import { plantFrame } from './duct-view';
 import { marker, sideDoor } from './exit-controls';
@@ -53,13 +54,31 @@ function pickWalk({ index, displaced, doorFaded }: View, u: number, v: number): 
 }
 
 export function bindHubInput(canvas: HTMLCanvasElement, nav: HTMLElement, input: Input, signal: AbortSignal) {
-  function openMenu(id?: Fixture, self?: SelfMenu) {
+  function openMenu({id,self,passage}:{id?:Fixture; self?:SelfMenu; passage?:Exit}) {
     const bounds = canvas.getBoundingClientRect();
     const y = document.querySelector('header')!.getBoundingClientRect().bottom;
     const frame = { x: bounds.x, y, width: bounds.width, height: bounds.bottom - y };
     const avoid = Array.from(nav.children);
     const { pos, moving } = input.walk();
-    if (id) {
+    if (passage) {
+      const {index,left,top,scale,displaced}=input.view();
+      const plant=passage.movePlant;
+      const cover=plant && plantFrame(index,Number(displaced));
+      const [u,v]=cover ? [cover.left+cover.image.width/2,cover.top+cover.image.height*.29] : marker(index,passage);
+      const nearby=!moving && pos.x===passage.x && pos.y===passage.y;
+      input.menu.open({x:bounds.x+left+u*scale,y:bounds.y+top+v*scale,scale},{
+        frame,avoid,quiet:false,
+        subject: {
+          title:plant ? 'Кашпо' : 'Лаз',
+          hint:plant ? (displaced ? 'У люка' : 'У стены') : passage.label,
+          action:plant ? passage.label : 'Проползти',
+          walkLabel:'Подойти',
+          icon:plant ? 'M4 23h24m-5-5 5 5-5 5M9 18 4 23l5 5M9 6h14l-2 9H11z' : crawlPath,
+        },
+        resume:nearby ? undefined : ()=>input.ren.move(passage),
+        toggle:()=>input.ren.interact({to:passage,goal:passage}),
+      });
+    } else if (id) {
       const { left, top, scale } = input.view();
       const [u, v] = focus(id);
       input.menu.open({ x: bounds.x + left + u * scale, y: bounds.y + top + v * scale, scale },
@@ -81,18 +100,22 @@ export function bindHubInput(canvas: HTMLCanvasElement, nav: HTMLElement, input:
     if (input.silhouette.hit(point)) {
       const command = input.ren.pressSelf();
       if (!command) return;
-      return () => input.ren.self(command, options => openMenu(input.fixtures.state.current, options));
+      return () => input.ren.self(command, options => openMenu({id:input.fixtures.state.current,self:options}));
     }
     const view = input.view();
     const u = (point.x - view.left) / view.scale, v = (point.y - view.top) / view.scale;
     const id = view.index === 0 && fixtureAt(u, v, input.fixtures.state.slide);
     if (id) {
       input.preview({ ...actions[id].at, label: names[id], to: view.index });
-      return () => openMenu(id);
+      return () => openMenu({id});
     }
     const target = pickWalk(view, u, v);
+    if ('to' in target) {
+      if (target.duct || target.movePlant) return () => openMenu({passage:target});
+      return () => input.ren.interact({to:target,goal:target});
+    }
     input.preview(target);
-    return () => 'to' in target ? input.ren.interact({ to: target, goal: target }) : input.ren.move(target);
+    return () => input.ren.move(target);
   }
 
   return bindPointerTap(canvas, begin, () => {

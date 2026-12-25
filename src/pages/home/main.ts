@@ -80,7 +80,7 @@ const scene = createHubScene(canvas, {
   get left() { return left; },
   get top() { return top; },
 }, diners);
-const controls = createExitControls(nav, exit => { preview = exit; }, exit => ren.interact({ to: exit, goal: exit }));
+const controls = createExitControls(nav, exit => ren.interact({ to: exit, goal: exit }));
 
 function resize() {
   const { clientWidth: w, clientHeight: h } = canvas;
@@ -97,7 +97,7 @@ function layoutControls() {
   scale = view.scale;
   left = w/2 + (offsets[index].x-view.x)*scale;
   top = (h-42)/2 + (offsets[index].y-view.y)*scale;
-  controls.layout({ w, h, left, top, scale });
+  controls.layout({ left, top, scale });
 }
 
 function enter(next: number, start?: Cell, revealed=false) {
@@ -109,7 +109,7 @@ function enter(next: number, start?: Cell, revealed=false) {
   area = rooms[index];
   movement = new HubWalk(area, start ?? spawn, displaced);
   passage = undefined;
-  controls.show(index, displaced);
+  controls.show(index);
   canvas.classList.remove('travelling');
   document.querySelector('h1')!.textContent = area.title;
   document.querySelector('small')!.textContent = index === 3 ? 'MEGATOWER' : 'KOMACHI';
@@ -125,7 +125,7 @@ function move(dt: number) {
     if (entry) {
       const movedPlant = !passage.trip;
       enter(entry.index, entry.start, entry.revealed);
-      if (movedPlant) status.textContent = displaced ? 'Коснись люка, чтобы спуститься' : 'Кашпо на месте';
+      if (movedPlant) status.textContent = displaced ? 'Люк открыт' : 'Кашпо на месте';
     }
     return;
   }
@@ -157,12 +157,12 @@ function beginExit(goal: Exit) {
   preview = undefined;
   nav.hidden = true;
   if (!passage.trip) {
-    status.textContent = 'Сдвигаем кашпо';
+    status.textContent = displaced ? 'Возвращаем кашпо' : 'Сдвигаем кашпо';
     return;
   }
   if (passage.trip.duct) {
     document.querySelector('h1')!.textContent = 'Вентиляция';
-    status.textContent = 'По лазу · ' + rooms[passage.trip.to].title;
+    status.textContent = 'Вентиляционный ход';
     document.querySelector('small')!.textContent = 'MEGATOWER';
   }
   canvas.classList.add('travelling');

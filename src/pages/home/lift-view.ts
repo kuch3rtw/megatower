@@ -53,7 +53,7 @@ const smooth=(t:number)=>ease(Math.max(0,Math.min(1,t)));
 const contact=Object.assign(document.createElement('canvas'),{width:240,height:120}).getContext('2d')!;
 export type TravelView={
   technical:boolean; boarding:number; ride:number; docking:number;
-  pos:Cell; path:Cell[]; preview?:Cell[];
+  transition?:boolean; pos:Cell; path:Cell[]; preview?:Cell[];
 };
 export function drawTravel(c:Brush,state:TravelView,drawLobby:()=>void,runner:CanvasImageSource) {
   const {technical,boarding,ride,docking,pos,path,preview}=state;
@@ -77,7 +77,7 @@ export function drawTravel(c:Brush,state:TravelView,drawLobby:()=>void,runner:Ca
   const [u,v]=project(room,p.x+.5,p.y+.5);
   const drawRen=()=>{
     if (!docking) {
-      groundContact(contact,scale*4/3);
+      groundContact(contact,scale*4/3,boarding || state.transition || !path.length ? 'transparent' : undefined);
       c.drawImage(contact.canvas,u-120,v-60);
     }
     c.drawImage(runner,u-256,v-304*4/3,512,512);
@@ -107,7 +107,7 @@ export function drawTravel(c:Brush,state:TravelView,drawLobby:()=>void,runner:Ca
     c.globalAlpha=1-smooth((boarding-.44)/.43);
     platformLayer(service[1]);
     c.restore();
-    if (!boarding) showWalk(c,room,undefined,scale,pos,path,preview);
+    if (!boarding && !state.transition) showWalk(c,room,undefined,scale,pos,path,preview);
   }
   if (!behind) drawRen();
   if (technical && boarding<.9) {

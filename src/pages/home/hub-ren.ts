@@ -5,7 +5,7 @@ import type { HubWalk } from './hub-walk';
 import type { Exit } from './route';
 
 type Hub = {
-  walk(): Pick<HubWalk, 'moving' | 'paused' | 'exit' | 'go' | 'stop' | 'resume' | 'cancel'>;
+  walk(): Pick<HubWalk, 'moving' | 'paused' | 'go' | 'stop' | 'resume' | 'cancel'>;
   blocked(): boolean;
   quiet(): boolean;
   toggle(): void;
@@ -15,9 +15,7 @@ type Hub = {
 
 export function createHubRen(hub: Hub) {
   function showDestination() {
-    const { exit, moving } = hub.walk();
-    hub.status(exit ? 'Идём · ' + exit.label
-      : moving ? 'Коснись Рэна, чтобы остановиться' : 'Коснись Рэна, чтобы открыть меню');
+    hub.status(hub.walk().moving ? 'Коснись Рэна, чтобы остановиться' : 'Коснись Рэна, чтобы открыть меню');
   }
 
   function go(to: Cell, goal?: Exit | Fixture) {
