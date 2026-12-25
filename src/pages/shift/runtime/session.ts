@@ -19,7 +19,7 @@ export type ActionChoice = (
   position: Point;
   offset: Point;
   effect?: import('./consequence').Consequence;
-  preview?: 'walk' | 'use';
+  preview?: 'walk' | 'use' | 'hide';
 };
 
 export class ShiftSession {

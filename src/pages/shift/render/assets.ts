@@ -1,3 +1,5 @@
+import { readDepthPass } from '../../../shared/ren/depth';
+import { createSilhouette } from '../../../shared/ren/tap';
 import { duct, cardMount, steam, portal, pt, type Point } from '../../../entities/shift';
 import { extractor as fanAsset } from '../warehouseKit.json';
 import { makeFigures } from '../figures';
@@ -24,6 +26,7 @@ export function createAssetsLayer(surfaceLayer: SurfaceLayer, paintLayer: PaintL
   const roomArt: Record<string, ImageBitmap | HTMLImageElement> = {};
   const dimmed: Record<string, HTMLCanvasElement> = {};
 
+  const silhouette = createSilhouette();
   let actors: NonNullable<Awaited<ReturnType<typeof makeFigures>>>;
 
   // Depth is measured along the camera axis. The room stores 16 steps per
@@ -179,7 +182,9 @@ export function createAssetsLayer(surfaceLayer: SurfaceLayer, paintLayer: PaintL
       }
       const a = screen(p, z),
         s = camera.s * ratio;
-      output.c.drawImage(canvas, a.x - w * 0.5 * s, a.y - pivot * s, w * s, h * s);
+      const left = a.x - w * .5 * s, top = a.y - pivot * s;
+      output.c.drawImage(canvas, left, top, w*s, h*s);
+      silhouette.cover(canvas,left,top,w*s,h*s,output.c.globalAlpha);
     }
     return { draw, contains };
   }
@@ -243,19 +248,9 @@ export function createAssetsLayer(surfaceLayer: SurfaceLayer, paintLayer: PaintL
       ctx.fillRect(0, 0, sheet.width, sheet.height);
     }
     const readDepth = (name: string, u = 0, v = 0) => {
-      const image = art[name];
-      const { width, height } = image;
-      const tmp = document.createElement('canvas');
-      tmp.width = width;
-      tmp.height = height;
-      const d = tmp.getContext('2d', { willReadFrequently: true })!;
-      d.drawImage(image, 0, 0);
-      const bytes = d.getImageData(0, 0, width, height).data;
-      const pixels = new Uint8ClampedArray(width * height);
-      for (let i = 0; i < pixels.length; i++) pixels[i] = bytes[4 * i];
-      tmp.width = 0;
+      const pass = readDepthPass(art[name],u,v);
       delete art[name];
-      return { u, v, width, height, pixels };
+      return pass;
     };
     const room = readDepth('depth');
     const pivot = project(duct.pivot);
@@ -280,7 +275,16 @@ export function createAssetsLayer(surfaceLayer: SurfaceLayer, paintLayer: PaintL
 
   return {
     preload, hitsLiftStack, art, props, get roomDepth() { return roomDepth; },
-    get actors() { return actors; }, roomArt, dimmed,
+    silhouette, roomArt, dimmed,
+    actors(...args: Parameters<typeof actors>) {
+      const [ctx,,npc] = args;
+      const {frame,x,y} = actors(...args);
+      const m = ctx.getTransform();
+      const dpi = ctx.canvas.width / camera.w;
+      const left = (x*m.a+m.e)/dpi, top = (y*m.d+m.f)/dpi, side = 384*m.a/dpi;
+      if (npc) silhouette.cover(frame,left,top,side,side,ctx.globalAlpha);
+      else silhouette.paint(frame,left,top,side);
+    },
     get cabinetMask() { return cabinetMask; }, fanMount, get fanMask() { return fanMask; },
     steamMount, get steamMask() { return steamMask; }, get bayDepth() { return bayDepth; },
     get cutaway() { return cutaway; },

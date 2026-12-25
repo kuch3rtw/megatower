@@ -8,8 +8,8 @@ afterEach(() => vi.unstubAllGlobals());
 
 function setup() {
   const buttons = {
-    'arc-walk': new EventTarget(), 'arc-use': new EventTarget(), 'arc-dismiss': new EventTarget(),
-    start: new EventTarget(), drop: new EventTarget(), steal: new EventTarget(),
+    'arc-walk': new EventTarget(), 'arc-hide': new EventTarget(), 'arc-use': new EventTarget(), 'arc-dismiss': new EventTarget(),
+    start: new EventTarget(), 'return-deck': new EventTarget(), drop: new EventTarget(), steal: new EventTarget(),
   };
   const doc = Object.assign(new EventTarget(), {
     getElementById: (id: keyof typeof buttons) => buttons[id],
@@ -132,5 +132,24 @@ it.each(['bay', 'vent'] as const)('separates walking from the selected action in
   buttons['arc-use'].dispatchEvent(new Event('click'));
   expect(room === 'bay' ? g.bay.order : g.ventilation.order).toBe(choice.id);
   expect(state.choice).toBeUndefined();
+  events.abort();
+});
+
+it.each(['arc-walk','arc-hide','arc-use'] as const)('executes the chosen tunnel action from a distance: %s', button => {
+  const { buttons, state, actions } = setup();
+  const events = new AbortController();
+  bindCommands(state, actions, events.signal);
+  const g = state.game;
+  g.start();
+  g.watch!.inside = true;
+  g.patrolGuard.pos = pt(1,2);
+  g.patrolGuard.wait = 20;
+  // A tap on the upper edge can project onto an unrelated floor tile.
+  state.choice = {room:'hall', id:'tunnel', cell:pt(5,3), position:pt(7,3), offset:pt(0,0)};
+  buttons[button].dispatchEvent(new Event('click'));
+  expect(g.player.route.at(-1)).toEqual(pt(7,4));
+  g.advanceFrame(4);
+  expect(g.passages.waitingInside).toBe(button === 'arc-hide');
+  expect(g.player.pos.y).toBeCloseTo(button === 'arc-walk' ? 4 : button === 'arc-use' ? 2 : 3, 1);
   events.abort();
 });

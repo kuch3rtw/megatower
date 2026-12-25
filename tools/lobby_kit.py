@@ -46,21 +46,13 @@ def lockers(x,y,width,depth):
 
 def lift(x,y,span):
     a=x+span/2
-    box(iron,a,y+.034,1.46,span+.56,.207,2.92)
+    box(iron,a,y+.034,2.721,span+.56,.207,.548)
     for s in (-1,1):
         u=a+s*span/2
         box(steel,u,y+.149,1.321,.187,.246,2.64,.028)
         box(honey,u,y+.279,1.335,.033,.02,2.33)
         box(ink,u,y+.244,.161,.196,.101,.322)
         box(brass,u,y+.273,.34,.197,.09,.047)
-        v=a+s*span*.224
-        box(silver,v,y+.166,1.238,span*.442,.087,2.41,.016)
-        box(navy,v,y+.212,1.29,.571,.021,1.74)
-        box(steel,v,y+.228,1.25,.515,.015,1.565)
-        for z in (.256,.326,2.29):box(iron,v,y+.218,z,.83,.03,.021)
-        box(ice,a+.041*s,y+.226,1.22,.014,.031,2.33)
-        for z in (1.19,1.396):
-            pipe(honey,(a+.31*s,y+.255,z-.14),(a,y+.255,z+.016),.021)
     box(ink,a,y+.166,2.72,span+.44,.279,.411)
     stamp(honey,'L I F T     /     A',a,y+.319,2.73,.251)
     box(ice,a,y+.267,2.493,1.84,.045,.035)
@@ -69,3 +61,15 @@ def lift(x,y,span):
     for z in (1.088,1.19):pipe(brass,(x-.294,y+.31,z),(x-.294,y+.346,z),.039)
     for i in range(5):box(silver,a,y+.29+i*.069,.013,span-.1,.047,.021)
     lamp((a,y+.51,2.39),59,1.5,(1,.46,.104),(a,y+1.4,0))
+
+def lift_panels(span):
+    a=y=0
+    for s in (-1,1):
+        v=a+s*span*.224
+        box(silver,v,y+.166,1.238,span*.442,.087,2.41,.016)
+        box(navy,v,y+.212,1.29,.571,.021,1.74)
+        box(steel,v,y+.228,1.25,.515,.015,1.565)
+        for z in (.256,.326,2.29):box(iron,v,y+.218,z,.83,.03,.021)
+        box(ice,a+.041*s,y+.226,1.22,.014,.031,2.33)
+        for z in (1.19,1.396):
+            pipe(honey,(a+.31*s,y+.255,z-.14),(a,y+.255,z+.016),.021)

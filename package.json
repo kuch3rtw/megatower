@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "test:lab": "tsc -p tsconfig.lab.json && vitest run tests/pages/lab --reporter=dot",
     "test": "npm run check:architecture && tsc -p tsconfig.test.json && node --test tools/room-art.test.mjs && vitest run",
-    "check:rooms": "node --test tools/room-art.test.mjs && vitest run tests/pages/home tests/pages/lab/komachi.test.ts tests/pages/shift/rooms.test.ts tests/pages/shift/overlap.test.ts tests/pages/shift/camera.test.ts --reporter=dot"
+    "check:rooms": "node --test tools/room-art.test.mjs && vitest run tests/pages/home tests/pages/lab/komachi.test.ts tests/pages/lab/depth.test.ts tests/pages/shift/rooms.test.ts tests/pages/shift/overlap.test.ts tests/pages/shift/camera.test.ts --reporter=dot"
   },
   "dependencies": {
     "react": "^18.3.1",

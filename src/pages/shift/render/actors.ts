@@ -1,3 +1,4 @@
+import { groundContact as paintContact } from '../../../shared/ren/walk';
 import { type Guard, fixed, receivingOrigin, Game, pt, type Point } from '../../../entities/shift';
 import { depthQueue, propOpacity, revealRen, riderOnLift } from '../occlusion';
 import { centerU } from '../projection';
@@ -37,17 +38,7 @@ export function createActorsLayer(inputs: Inputs) {
       feet = screen(p),
       s = camera.s;
     const layer = contact.getContext('2d')!;
-    layer.clearRect(0, 0, 180, 90);
-    layer.save();
-    layer.translate(90, 45);
-    layer.scale(1, 0.5);
-    glow(pt(0, 0), 87, '#030912d6', layer);
-    layer.restore();
-    layer.beginPath();
-    layer.ellipse(90, 45, 53, 26.5, 0, 0, Math.PI * 2);
-    layer.strokeStyle = guard ? '#ff846788' : mint;
-    layer.lineWidth = 1.35 / s;
-    layer.stroke();
+    paintContact(layer,s,guard ? '#ff846788' : mint);
     layer.globalCompositeOperation = 'destination-in';
     layer.drawImage(bay ? bayFloorMask : floorMask, (u - 90) / 2, (v - 45) / 2, 90, 45, 0, 0, 180, 90);
     layer.globalCompositeOperation = 'source-over';

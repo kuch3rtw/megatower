@@ -1,3 +1,4 @@
+import { renCommand, type RenCommand } from '../../../shared/ren/tap';
 import { dist, fixtures, pt, type Point } from '../../../entities/shift';
 import { toolbar } from '../ui/Toolbar';
 import type { ShiftSession, View, Sync } from './session';
@@ -5,13 +6,15 @@ import type { ShiftSession, View, Sync } from './session';
 type Actions = {
   invalidate(): void;
   sync: Sync;
+  ren(command: RenCommand, p: Point): void;
   tap(p: Point, origin: Point, pressedGuard: ReturnType<View['hitGuard']>): void;
 };
 
 export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession, 'game' | 'aim' | 'paused' | 'choice'>,
-  { camera, hit, hitGuard, screen, floor }: Pick<View, 'camera' | 'hit' | 'hitGuard' | 'screen' | 'floor'>,
-  { invalidate, sync, tap }: Actions, signal: AbortSignal) {
+  { camera, hit, hitRen, hitGuard, screen, floor }: Pick<View, 'camera' | 'hitRen' | 'hit' | 'hitGuard' | 'screen' | 'floor'>,
+  { invalidate, sync, tap, ren }: Actions, signal: AbortSignal) {
   const touches = new Map<number, Point>();
+  let command: RenCommand | undefined;
   let origin = pt(0, 0),
     pressedGuard: ReturnType<View['hitGuard']> = false,
     moved = false,
@@ -23,7 +26,7 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
   }
   canvas.addEventListener('pointerdown', (e) => {
     const { game: g, paused, aim } = state;
-    if (g.door10.progress < 1 || g.ventilation.changingFloor) return;
+    if (e.button !== 0 || g.door10.progress < 1 || g.ventilation.changingFloor) return;
     invalidate();
     const p = at(e);
     canvas.setPointerCapture(e.pointerId);
@@ -33,7 +36,10 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
     if (moved) state.choice = undefined;
     // Retain the intended target even if the guard turns or puts the card
     // back between pointerdown and pointerup. Never fall through to the floor.
-    pressedGuard = !g.ventilation.inside && !moved && !aim && hitGuard(g, p);
+    command = !moved && !aim && !paused && g.started && !g.locked && !g.lift.ascending &&
+      !g.passages.transit && !g.player.hidden && !g.devices.cutting && hitRen(p)
+      ? renCommand(!!g.player.route.length) : undefined;
+    pressedGuard = !command && !g.ventilation.inside && !moved && !aim && hitGuard(g, p);
     throwAt = undefined;
     throwing =
       !pressedGuard &&
@@ -43,7 +49,7 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
       g.equipment.canThrow &&
       dist(p, screen(g.player.pos, 1)) < Math.max(18, 96 * camera.s);
     drag =
-      !g.ventilation.inside && !g.player.hidden && !g.passages.transit && !pressedGuard &&
+      !command && !g.ventilation.inside && !g.player.hidden && !g.passages.transit && !pressedGuard &&
       !throwing &&
       !moved &&
       !aim &&
@@ -77,7 +83,10 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
     if (!touches.delete(e.pointerId)) return;
     invalidate();
     const p = at(e);
-    if (!moved) tap(p, origin, pressedGuard);
+    if (!moved && dist(p,origin)<7) {
+      if (command) ren(command,origin);
+      else tap(p, origin, pressedGuard);
+    }
     else if (throwing && !paused && g.equipment.canThrow && dist(p, origin) > 15 && dist(p, screen(g.player.pos, 1)) > 17) {
       g.equipment.throwBolt(floor(p));
       sync();
@@ -121,9 +130,9 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
     zoom, zoomTo, cancel,
     get throwAt() { return throwAt; },
     get press() {
-      if (touches.size !== 1 || moved || state.aim) return;
+      if (command || touches.size !== 1 || moved || state.aim) return;
       return { p: touches.values().next().value!, origin, pressedGuard };
     },
-    get pressed() { return touches.size === 1 && !moved && !state.aim ? hit(state.game, origin) ?? undefined : undefined; },
+    get pressed() { return !command && touches.size === 1 && !moved && !state.aim ? hit(state.game, origin) ?? undefined : undefined; },
   };
 }

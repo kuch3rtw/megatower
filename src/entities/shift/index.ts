@@ -14,3 +14,4 @@ export { ShiftIcon, hints, svg } from './icons';
 export { RouteActor } from './model/route-actor';
 export type { MessageKind, ObjectResponse, ResponseTarget, MissionEffect, AimFlash } from './model/ports';
 export type { PlayerView, ReaderView, TheftView, VentilationView, ReceivingDoorView, SecurityView, LiftView, PassagesView, CargoView } from './model/ports';
+export { walkStillOpen } from './model/walk';

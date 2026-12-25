@@ -1,3 +1,4 @@
+import { previewTrace, previewTarget } from '../../../shared/ren/walk';
 import { guardFor } from '../runtime/guard';
 import { ventScreen } from '../ventilation';
 import { pt, type Game, type Point } from '../../../entities/shift';
@@ -20,23 +21,8 @@ export function createIntentPainter(surface: SurfaceLayer, geometry: GeometryLay
     const start = g.zone.warehouse ? screen(g.player.pos, g.lift.platformHeight) : floor(g.player.pos);
     let anchor = start;
     if (steps) {
-      c.beginPath();
-      c.moveTo(start.x, start.y);
-      for (const cell of steps) {
-        anchor = floor(cell);
-        c.lineTo(anchor.x, anchor.y);
-      }
-      c.strokeStyle = '#061521d9';
-      c.lineWidth = 5;
-      c.stroke();
-      c.strokeStyle = mint;
-      c.lineWidth = 2.5;
-      c.setLineDash([6, 4]);
-      c.stroke();
-      c.setLineDash([]);
-      ring(anchor, 11, ink, 5);
-      ring(anchor, 11, mint, 2);
-      dot(anchor, 3, mint);
+      anchor = previewTrace(c,start,steps,floor);
+      previewTarget(c,anchor);
     }
     if (guard) {
       const npc = guardFor(g, guard.id)!;

@@ -1,6 +1,6 @@
 import type { Point, Item, Sound, Crossing, Passage } from '../world';
 
-export type ItemOrder = { id: Item; state: boolean; dir: number; label: string };
+export type ItemOrder = { id: Item; state: boolean; dir: number; label: string; hideInside?: boolean };
 
 export interface PlayerView {
   readonly pos: Point;
@@ -52,7 +52,7 @@ export interface OrdersCommands {
 }
 
 export interface PassagesView {
-  exitFor(target: Point): Point | undefined;
+  exitFor(target: Point, item?: Item): Point | undefined;
   exit(id: Passage, from: Point): Point | undefined;
   readonly transit?: Readonly<Crossing>;
   readonly exposedAtTunnel: boolean;
@@ -62,7 +62,8 @@ export interface PassagesView {
 }
 
 export interface PassagesCommands {
-  exitTowards(target: Point): boolean;
+  holdTunnel(): void;
+  exitTowards(target: Point, item?: Item): boolean;
   cross(before: number): void;
   begin(id: Passage): boolean;
   beginClimb(crossing: Crossing): void;

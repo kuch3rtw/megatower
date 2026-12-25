@@ -1,6 +1,18 @@
-/** Bake only the chef with the original Night Crew kitchen motion. */
+/** Bake chef colour, or use --depth to export matching Komachi actor Z passes. */
 const {chromium}=require('playwright')
 const fs=require('fs')
+const {deflateSync,crc32}=require('node:zlib')
+const depth=process.argv.includes('--depth')
+const word=n=>{const b=Buffer.alloc(4);b.writeUInt32BE(n);return b}
+function grayscale(width,height,rows){
+ const chunk=(tag,body)=>{
+    const payload=Buffer.concat([Buffer.from(tag),body])
+    return Buffer.concat([word(body.length),payload,word(crc32(payload))])
+ }
+ return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),
+    chunk('IHDR',Buffer.concat([word(width),word(height),Buffer.from([8,0,0,0,0])])),
+    chunk('IDAT',deflateSync(rows,{level:9})),chunk('IEND',Buffer.alloc(0))])
+}
 ;(async()=>{
  const b=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']})
  try{
@@ -10,11 +22,19 @@ const fs=require('fs')
  const dir='/tmp/komachi-stage'
  fs.mkdirSync(dir+'/chef',{recursive:true})
  await page.exposeFunction('save', (name,data)=>fs.writeFileSync(dir+'/'+name+'.webp',Buffer.from(data.split(',')[1],'base64')))
- await page.evaluate(async mesh=>{
+ if(depth)fs.mkdirSync(dir+'/depth',{recursive:true})
+ await page.exposeFunction('saveDepth',(name,w,h,data)=>
+    fs.writeFileSync(dir+'/depth/'+name+'.png',grayscale(w,h,Buffer.from(data,'base64'))))
+ const actors=[dir+'/chef.bin']
+ if(depth)for(const kind of ['mechanic','courier'])actors.push('../megastack-materials/night-crew/art/shift/'+kind+'.bin')
+ await page.evaluate(async ({meshes,depth})=>{
  const {createStage}=await import('/src/pages/shift/figures.ts')
  const {Motion}=await import('/src/pages/shift/motion.ts')
  const {add,unit,mul,cross}=await import('/src/pages/shift/vectors.ts')
- const stage=await createStage([mesh],undefined,576)
+ const {softwareStage}=await import('/src/pages/shift/software-stage.ts')
+ const z=new Float32Array(384*384)
+ const stage=depth ? softwareStage(await Promise.all(meshes.map(async url=>(await fetch(url)).arrayBuffer())),undefined,undefined,undefined,z)
+    : await createStage(meshes,undefined,576)
  const motion=new Motion(false),bind=motion.bind.bind(motion),segment=motion.segment.bind(motion)
  const {sin,cos,PI}=Math,tau=2*PI
  const clamp=t=>Math.max(0,Math.min(t,1)),ease=t=>clamp(t)**2*(3-2*clamp(t))
@@ -27,7 +47,8 @@ const fs=require('fs')
  }
  function pose(type,i){
     motion.bones.fill(0)
-    let walk=type==='shift'&&i>0?i-1:type==='greens'&&i<8?i:type==='simmer'&&i>=16?i-16:type==='noodles'&&i>=8&&i<16?i-8:-1
+    const sit=type==='guest'?ease((i-7)/4):0,eat=type==='guest'&&i===12
+    let walk=type==='guest'&&i<8?i:type==='shift'&&i>0?i-1:type==='greens'&&i<8?i:type==='simmer'&&i>=16?i-16:type==='noodles'&&i>=8&&i<16?i-8:-1
     const a=walk<0?0:tau*walk/8,stride=walk<0?0:cos(a),bob=walk<0?0:sin(a)**2*3
     let bend=walk<0?.035:.105,nod=.05,turn=.08*stride
     const hands=[[-30,7-22*stride,86-5*stride],[30,7+22*stride,86+5*stride]]
@@ -41,6 +62,12 @@ const fs=require('fs')
         bind(19,end,cross(x,y),x)
         for(let k=4;k<7;k++)motion.bones[19*16+k]*=Math.hypot(...add(end,mul(start,-1)))/25
         if(noodles>0){bind(20,end);motion.bones[20*16+10]=noodles/25}
+    }
+    if(sit){
+        bend=.09+.17*eat;nod=eat?.27:.08
+        grip(0,[-22,36,95],sit)
+        grip(1,eat?[19,34,132]:[21,38,96],sit)
+        if(eat){bind(19,[15,35,131],lean(.27),unit([.8,.6,0]));bind(20,[3,50,126])}
     }
     if(type==='shift'&&i>8)bowl([0,41,108+bob])
     if(type==='serve'){
@@ -93,13 +120,13 @@ const fs=require('fs')
         const palm=[22-13*finish,41+4*finish,103+press*(1-finish)+finish*(19+5*drop)]
         grip(1,palm);if(j<=8)bind(22,palm)
     }
-    const hip=[0,0,87+bob]
+    const hip=[0,-sit*3,87+bob-31*sit]
     const axis=lean(bend),shoulder=add(hip,mul(axis,47)),head=add(hip,mul(axis,58))
     bind(0,hip);bind(1,hip,axis,[cos(turn),-sin(turn),0]);bind(2,head,lean(nod))
     for(let j=0;j<2;j++){
         const s=j?1:-1,h=add(hip,[s*11,0,0])
         const lift=walk<0?0:Math.max(0,s*sin(a))**2
-        const ankle=[s*11,s*stride*20,11.5+11*lift]
+        const ankle=mix([s*11,s*stride*20,11.5+11*lift],[s*13,36,11.5],sit)
         limb(3+j*3,h,ankle,[s*.11,1,.04],40)
         bind(5+j*3,ankle,lean(.37*lift))
         const arm=9+j*3,root=add(shoulder,[s*22,-s*turn*22,0]),p=hands[j]
@@ -107,6 +134,38 @@ const fs=require('fs')
         bind(arm+2,p,unit([s*.08,-clamp((p[1]-11)/18),.26+clamp((28-p[1])/15)]))
 
     }
+ }
+ // Half-size tiles. A byte encodes distance towards the camera from the
+ // foot anchor in 1/64-room units. Zero is outside the silhouette.
+ const types={shift:17,serve:49,work:24,simmer:24,greens:32,noodles:24}
+ const frame=(type,i)=>type==='work'&&i>=8?i+40:type==='serve'?i+6+(i>26?4:0):i
+ if(depth){
+    for(const angle of [0,90,180,270]){
+      for(const [name,count] of Object.entries({...types,mechanic:13,courier:13})){
+        const id=name==='mechanic'?1:name==='courier'?2:0
+        const scale=id?1.35:1.415,anchor=id?396:404
+        const w=id?192:176,h=id?248:232,width=8*w,height=Math.ceil(count/8)*h
+        const rows=new Uint8Array((width+1)*height)
+        for(let i=0;i<count;i++){
+          pose(id?'guest':name,frame(name,i))
+          stage(id,motion.bones,angle*PI/180)
+          for(let j=0;j<h;j++)for(let k=0;k<w;k++){
+            const x=Math.floor(192+(2*k+1-w)/scale),y=Math.floor(304+(2*j+1-anchor)/scale)
+            if(x<1||y<1||x>=383||y>=383)continue
+            const a=y*384+x
+            // Extend the edge by one sample for antialiased sprite pixels.
+            const d=Number.isFinite(z[a])?z[a]:Math.min(z[a-1],z[a+1],z[a-384],z[a+384])
+            if(!Number.isFinite(d))continue
+            rows[(Math.floor(i/8)*h+j)*(width+1)+1+(i%8)*w+k]=Math.max(1,Math.min(255,Math.round(64+(40-d)*scale*48)))
+          }
+        }
+        let bytes=''
+        for(let n=0;n<rows.length;n+=32768)bytes+=String.fromCharCode(...rows.subarray(n,n+32768))
+        await window.saveDepth(name+'_'+angle,width,height,btoa(bytes))
+      }
+      console.log('Depth',angle)
+    }
+    return
  }
  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d')
  function draw(angle,x,y){
@@ -122,16 +181,16 @@ const fs=require('fs')
     await window.save(name,data)
  }
  for(const angle of [0,90,180,270]){
-    for(const [type,count] of Object.entries({shift:17,serve:49,work:24,simmer:24,greens:32,noodles:24})){
+    for(const [type,count] of Object.entries(types)){
         canvas.width=264*8;canvas.height=348*Math.ceil(count/8);ctx.scale(.75,.75);ctx.imageSmoothingQuality="high"
         for(let i=0;i<count;i++){
-            const k=type==='work'&&i>=8?i+40:type==='serve'?i+6+(i>26?4:0):i
+            const k=frame(type,i)
             pose(type,k);draw(angle,(i%8)*352,Math.floor(i/8)*464)
         }
         await write('chef/'+type+'_'+angle)
     }
     console.log('Done',angle)
  }
- },'data:application/octet-stream;base64,'+fs.readFileSync(dir+'/chef.bin').toString('base64'))
+ },{depth,meshes:actors.map(file=>'data:application/octet-stream;base64,'+fs.readFileSync(file).toString('base64'))})
  }finally{await b.close()}
 })()

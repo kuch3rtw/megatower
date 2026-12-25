@@ -1,3 +1,4 @@
+import { walkStillOpen } from '../walk';
 import type {
   CargoView, DevicesView, EventsCommands, ItemOrder, LockerCommands, OrdersCommands,
   PassagesCommands, PassagesView, RoutesView, SecurityCommands, VentilationView,
@@ -34,7 +35,47 @@ export class PlayerMovement extends SessionSystem<MovementContext> {
     const g = this.context;
     return g.ventilation.inside || this.quiet ? this.quietSpeed : 3.35 * (g.cargo.carried ? .82 : 1);
   }
+  private saved?: Point[];
+  private walking?: Point[];
+  get canResume() { return !!this.saved; }
+
+  // Only a walk ordered by the player may be resumed. Compound actions also
+  // call go(), but their timing, target and queued effect must not be replayed.
+  walk(to: Point, paused = false) {
+    if (!this.go(to,paused)) return false;
+    this.walking = this.route;
+    return true;
+  }
+
+  interrupt() {
+    const g = this.context;
+    if (!this.route.length || g.locked || g.passages.transit || g.ventilation.changingFloor || g.devices.cutting) return;
+    const saved = this.walking === this.route && !this.queued ? this.route : undefined;
+    this.stop();
+    this.route = [];
+    this.saved = saved;
+    if (saved) g.events.note('Путь сохранён', 'feedback');
+  }
+
+  resume() {
+    const g = this.context;
+    if (!this.saved || g.locked || this.hidden || g.passages.transit || g.devices.cutting) return false;
+    if (!walkStillOpen(this.pos,this.saved,(a,b) => g.routes.walkRoute(a,b))) {
+      g.events.note('Проход закрыт. Выбери другой путь','feedback');
+      return false;
+    }
+    this.walking = this.route = this.saved;
+    this.saved = undefined;
+    g.events.clearMessage();
+    return true;
+  }
+
+  private clearWalk() {
+    this.saved = this.walking = undefined;
+  }
+
   stop() {
+    this.clearWalk();
     const g = this.context;
     g.orders.cancelRoom();
     if (g.ventilation.changingFloor || g.devices.cutting) return;
@@ -45,13 +86,14 @@ export class PlayerMovement extends SessionSystem<MovementContext> {
       g.events.note('Рэн остался у перил');
     }
     this.leavingLocker = false;
-    this.route = g.routes.prefix(false);
+    if (this.route.length) this.route = g.routes.prefix(false);
     this.focus = undefined;
     this.queued = undefined;
   }
   planWalk(to: Point, paused = false) {
     const g = this.context;
     const exit = g.passages.waitingInside && g.passages.exitFor(to);
+    if (g.passages.waitingInside && !exit) return;
     const keep = exit ? [exit] : g.routes.prefix(paused);
     const from = keep.at(-1) ?? this.pos;
     const steps = g.routes.walkRoute(from, to);
@@ -76,6 +118,7 @@ export class PlayerMovement extends SessionSystem<MovementContext> {
       return false;
     }
     g.orders.cancelRoom();
+    this.clearWalk();
     this.route = route;
     g.orders.cancelTasks();
     g.orders.clearEntryHint();
@@ -94,11 +137,12 @@ export class PlayerMovement extends SessionSystem<MovementContext> {
   }
 
   relocate(to: Point, record = false) {
+    if (this.saved) this.clearWalk();
     this.pos = to;
     if (record) this.trail.push(to);
   }
 
-  headTo(to?: Point) { this.route = to ? [to] : []; }
+  headTo(to?: Point) { this.clearWalk(); this.route = to ? [to] : []; }
   finishStep(target: Point, record: boolean) {
     this.route.shift();
     if (record) this.trail.push(target);
@@ -106,6 +150,7 @@ export class PlayerMovement extends SessionSystem<MovementContext> {
 
   select(item?: Item) { this.focus = item; }
   approachItem(item: Item, route: Point[]) {
+    this.clearWalk();
     this.route = route;
     this.focus = item;
     this.queued = undefined;
@@ -123,7 +168,7 @@ export class PlayerMovement extends SessionSystem<MovementContext> {
     if (!item || this.queued?.id === item) this.queued = undefined;
   }
 
-  startAt(pos: Point) { this.pos = pos; this.trail = [pos]; }
+  startAt(pos: Point) { this.clearWalk(); this.pos = pos; this.trail = [pos]; }
 
   restoreForForecast(source: this) {
     this.pos = source.pos;

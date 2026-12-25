@@ -2,16 +2,20 @@ import { Visit } from './guest';
 import { entrance, type Item } from './layout';
 import plan from './komachi.json';
 
-export const { room, passage, cookStart } = plan;
+export const { kitchen, room, passage, diningStart, cookStart } = plan;
 export const street = entrance(room);
+export const stations = plan.stations as Item[];
 export const furniture = plan.furniture as Item[];
 
-// Keep two seats free. Only one guest uses the shared aisle at a time.
+// Leave space for walk-ins. Only one guest uses the shared aisle at a time.
 export class Diners {
-  readonly visits = [0,1,3,4,6,7].map(i => new Visit(furniture,room,i));
+  readonly visits: Visit[];
   private next = 0;
 
-  constructor() {
+  constructor(service: string | null = null) {
+    const seats = service === 'morning' || service === 'lunch' || service === 'night'
+      ? plan.seating[service] : plan.seating.evening;
+    this.visits = seats.map(i => new Visit(furniture,room,i));
     for (const [i,guest] of this.visits.entries()) {
       guest.tick(30);
       guest.serve();
@@ -35,10 +39,6 @@ export class Diners {
     const walker = this.walker;
     if (walker && walker.alpha>0) points.push(walker);
     return points;
-  }
-
-  get key() {
-    return this.visits.map(g => g.portrait + '/' + g.state).join('|');
   }
 
   get walker() {

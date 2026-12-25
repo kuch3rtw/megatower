@@ -1,3 +1,4 @@
+import { paintLevels, ladderOpacity, clipHatch } from '../../../shared/ren/levels';
 import { duct, relayDepth, relay, ductPosition, Game, pt } from '../../../entities/shift';
 import { drawVentilation, ventBounds } from '../ventilation';
 import { roomFrames } from '../framing';
@@ -25,7 +26,7 @@ type Inputs = {
 export function createLevelsLayer(inputs: Inputs) {
   const { assets } = inputs;
   const { receivingOffset, ease, camera, world, full, backdrop, screen, output } = inputs.surfaceLayer;
-  const { drawSky, rearOpacity } = inputs.backdropLayer;
+  const { drawSky } = inputs.backdropLayer;
   const { motion } = inputs.workshopLayer;
   const { roomArt } = assets;
   const { drawBay } = inputs.bayLayer;
@@ -54,7 +55,7 @@ export function createLevelsLayer(inputs: Inputs) {
       const p = g.ventilation.changingFloor ? anchor : ductPosition(g.player.pos);
       // The upper plate still hides the ladder here. Bring in the lower
       // figure before fading that plate so the torso stays attached.
-      if (g.ventilation.changingFloor) output.c.globalAlpha *= ease((t-.26)/.13);
+      if (g.ventilation.changingFloor) output.c.globalAlpha *= ladderOpacity(t);
       const floor = world(p);
       output.c.translate(-floor.u,-floor.v);
       assets.actors(output.c,g,undefined,full(p,relayDepth+g.ventilation.ladderHeight),
@@ -82,22 +83,14 @@ export function createLevelsLayer(inputs: Inputs) {
       output.c.drawImage(backdrop,0,0);
       output.c.restore();
     };
-    if (rearOpacity(t) < 1) layer(rearOpacity(t), drawBelow);
-    else drawBelow();
-
-    // Fade the upper floor into shadow before revealing the duct below.
-    layer(1-ease((t-.345)/.25), () => {
+    paintLevels(t,layer,drawBelow,()=>{
       camera.followDoor(0,0);
       if (bay) {
         drawBay(g,clock,'',0,1,0,0);
         drawReceivingDoor(g);
       } else drawWarehouse(g,clock);
-      output.c.save();
-      output.c.globalCompositeOperation = 'source-atop';
-      output.c.globalAlpha = .93*ease((t-.25)/.21);
-      output.c.fillStyle = '#03101e';
-      output.c.fillRect(0,0,w,h);
-      output.c.restore();
+      return output.c;
+    },()=>{
       if (g.ventilation.ladderHeight < -2.95) return;
       const top = bay ? duct.bay : anchor;
       const foot = screen(top,g.ventilation.ladderHeight);
@@ -106,13 +99,7 @@ export function createLevelsLayer(inputs: Inputs) {
       // Only the part of the upper figure above the near rim is visible.
       const lip = screen(top,.047);
       const halfWidth = .92 * 96 * s;
-      output.c.beginPath();
-      output.c.moveTo(lip.x-halfWidth,lip.y-330*s);
-      output.c.lineTo(lip.x+halfWidth,lip.y-330*s);
-      output.c.lineTo(lip.x+halfWidth,lip.y);
-      output.c.lineTo(lip.x,lip.y+halfWidth/2);
-      output.c.lineTo(lip.x-halfWidth,lip.y);
-      output.c.clip();
+      clipHatch(output.c,lip.x,lip.y,halfWidth,330*s);
       output.c.translate(foot.x,foot.y);
       output.c.scale(s,s);
       output.c.translate(-a.u,-a.v);

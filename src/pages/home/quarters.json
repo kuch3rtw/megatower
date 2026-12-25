@@ -1,0 +1,17 @@
+{
+  "rows": 5,
+  "spawn": {"x":2,"y":2},
+  "fixtures": {
+    "bunk": {"x":0,"y":0,"width":1,"depth":3},
+    "safe": {"x":1,"y":0,"width":1,"depth":1},
+    "desk": {"x":2,"y":0,"width":3,"depth":1}
+  },
+  "actions": {
+    "bunk": {"at":{"x":1,"y":2},"focus":[0.72,2.1,0.8],"seatHeight":0.856},
+    "safe": {"at":{"x":1,"y":1},"focus":[1.82,1,0.61]},
+    "desk": {"at":{"x":3,"y":1},"focus":[3.5,0.36,1.39]},
+    "board": {"at":{"x":2,"y":1},"focus":[3.38,0.16,2.26]}
+  },
+  "stool": {"x":3.5,"park":0.56,"out":1.47,"height":0.59,"radius":0.344},
+  "hinge": [2.22,1,0.56]
+}

@@ -5,6 +5,8 @@ import { element } from './dom';
 import type { ShiftSession, View, Reset, Sync } from './session';
 
 type Lifecycle = {
+  dock?():Promise<void>;
+  fail?(err:unknown):void;
   reset: Reset;
   sync: Sync;
   cancel(): void;
@@ -14,7 +16,8 @@ type Lifecycle = {
 
 export function bindLifecycle(canvas: HTMLCanvasElement, state: Pick<ShiftSession, 'game' | 'paused' | 'ready'>,
   { preload, resize }: Pick<View, 'preload' | 'resize'>, loop: Pick<FrameLoop, 'start' | 'stop' | 'invalidate'>,
-  { reset, sync, cancel, motor, sample }: Lifecycle, signal: AbortSignal) {
+  { reset, sync, cancel, motor, sample, dock, fail }: Lifecycle, signal: AbortSignal) {
+  let docking=!!dock;
   let observer: ResizeObserver | undefined;
   function stop() {
     loop.stop();
@@ -29,11 +32,11 @@ export function bindLifecycle(canvas: HTMLCanvasElement, state: Pick<ShiftSessio
   }, { once: true });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {
-      if (state.ready) loop.start();
+      if (state.ready && !docking) loop.start();
       return;
     }
     stop();
-    if (state.game.started && !state.game.outcome) {
+    if (!docking && state.game.started && !state.game.outcome) {
       state.paused = true;
       sync();
     }
@@ -43,11 +46,16 @@ export function bindLifecycle(canvas: HTMLCanvasElement, state: Pick<ShiftSessio
   }, { signal });
 
   element('start').disabled = true;
-  return preload(signal).then(() => {
+  return preload(signal).then(async () => {
     if (signal.aborted) return;
     state.ready = true;
     const params = new URLSearchParams(location.search);
-    if (params.get('vent') === '1') reset(true, 'vent');
+    if (dock) {
+      reset(true);
+      await dock();
+      if(signal.aborted) return;
+      docking=false;
+    } else if (params.get('vent') === '1') reset(true, 'vent');
     else if (params.get('descent') === '1') reset(true, 'descent');
     else if (params.get('from') === 'komachi') reset(true);
     element('start').disabled = false;
@@ -61,6 +69,7 @@ export function bindLifecycle(canvas: HTMLCanvasElement, state: Pick<ShiftSessio
     if (!document.hidden) loop.start();
   }).catch(err => {
     if (signal.aborted) return;
+    if (fail) return fail(err);
     console.error(err);
     const error = 'Не удалось загрузить сцену. Обнови страницу.';
     toast.publish({ full: error, current: error, hidden: false });

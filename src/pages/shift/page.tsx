@@ -1,4 +1,4 @@
-import { ActionArc } from './ui/ActionArc';
+import { ActionArc } from '../../shared/ui/ActionArc';
 import { Mission, Toast } from './ui/Mission';
 import { FrameStats } from './ui/FrameStats';
 import { Toolbar } from './ui/Toolbar';
@@ -10,16 +10,16 @@ import { Controls } from '../../features/shift-controls';
 import { Button } from '../../shared/ui/Button';
 import { Context } from './ui/Context';
 import { Clock } from './ui/Clock';
-import { mountShift } from './runtime';
+import { mountShift, type Arrival } from './runtime';
 
-function useShiftSession() {
+function useShiftSession(arrival?:Arrival) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  useLayoutEffect(() => mountShift(canvas.current!), []);
+  useLayoutEffect(() => mountShift(canvas.current!,arrival), [arrival]);
   return canvas;
 }
 
-function ShiftPage() {
-  const canvas = useShiftSession();
+function ShiftPage({arrival}:{arrival?:Arrival}) {
+  const canvas = useShiftSession(arrival);
   return <>
     <canvas ref={canvas}
       aria-label="Склад. Коснись пола, чтобы идти. Коснись предмета и выбери, подойти или воспользоваться им."
@@ -51,6 +51,7 @@ function ShiftPage() {
       </Button>
       <footer>
         <div className="feedback">
+          <Button id="return-deck" hidden>↓ На техэтаж</Button>
           <Button id="drop" hidden>Положить</Button>
           <Toast />
         </div>
@@ -72,4 +73,8 @@ function ShiftPage() {
   </>;
 }
 
-createRoot(document.getElementById('root')!).render(<ShiftPage />);
+export function startMission(host:HTMLElement,arrival?:Arrival) {
+  const root=createRoot(host);
+  root.render(<ShiftPage arrival={arrival} />);
+  return ()=>root.unmount();
+}

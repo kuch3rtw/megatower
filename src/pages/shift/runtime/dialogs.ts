@@ -41,7 +41,7 @@ export function createDialogs(state: Pick<ShiftSession, 'game' | 'previous' | 'p
   const help = () => modal('Тихий груз', {
     kind: 'help', guide: historyState.guide, toggle: () => { setGuide(!historyState.guide); dismiss(); },
   });
-  function finish() {
+  function finish(autoReturn=false) {
     const { game: g, practice, hintMode } = state;
     if (practice) {
       modal(g.outcome === 'won' ? 'Груз доставлен' : 'Тест завершён', {
@@ -62,6 +62,7 @@ export function createDialogs(state: Pick<ShiftSession, 'game' | 'previous' | 'p
     historyState.runs = [r, ...historyState.runs].slice(0, 20);
     if (r.won && historyState.guide) setGuide(false);
     save();
+    if (r.won && autoReturn) return;
     modal(r.won ? (r.seen ? 'Груз доставлен' : 'Чистая работа') : g.chase.detained ? 'Рэн задержан' : 'Рэн пойман', {
       kind: 'result', run: r, last: historyState.runs[1], history, message: resultText(g, hintMode),
       rate: rating => { r.rating = rating; save(); },

@@ -1,4 +1,4 @@
-import { entrance, points, type Item, type Room } from './layout';
+import { entrance, seatHeight, poseHeight, size, points, type Item, type Room } from './layout';
 import { findPath, facing } from "./path";
 
 const looks = ['mechanic', 'courier'] as const;
@@ -6,16 +6,20 @@ export function guestPlace(items: Item[], room: Room, angle = 90, row = 1,
   table = items.find(item => item.kind === 'table')) {
   const rotated = angle === 0 || angle === 180;
   const side = angle < 180 ? 1 : -1;
-  const edge = side === 1 ? -1 : 2;
   if (!table) return;
-  const seat = items.find(item => item.kind === 'chair' && item.angle === angle &&
+  const [width,height] = size(table);
+  if (row >= (rotated ? width : height)) return;
+  const edge = side === 1 ? -1 : rotated ? height : width;
+  const kind = table.kind === 'bar' ? 'stool' : (table.kind === 'windowTable' || table.kind === 'soloTable') ? 'bench' : 'chair';
+  if (kind === 'bench' && angle !== 0) return;
+  const seat = items.find(item => item.kind === kind && item.angle === angle &&
     item.x === table.x + (rotated ? row : edge) && item.y === table.y + (rotated ? edge : row));
-  if (!seat || !points(items, items.indexOf(table), table, room)
-    .some(p => p.x === seat.x && p.y === seat.y && !p.blocked)) return;
+  if (!seat || (kind !== 'bench' && !points(items, items.indexOf(table), table, room)
+    .some(p => p.x === seat.x && p.y === seat.y && !p.blocked))) return;
   const x = seat.x + .5 + (rotated ? 0 : .09*side);
   const y = seat.y + .5 + (rotated ? .09*side : 0);
   const dx = (rotated ? -.031 : .858)*side, dy = (rotated ? .858 : -.031)*side;
-  return { table, seat, x, y, rotated, side, bowl: { x: x + dx, y: y + dy, z: 1.19 } };
+  return { table, seat, lift:seatHeight(seat)-poseHeight, x, y, rotated, side, bowl: { x: x + dx, y: y + dy, z: 1.19 } };
 }
 
 export type GuestState = 'waiting' | 'served' | 'eating' | 'finished';
@@ -45,14 +49,20 @@ export type GuestPlace = NonNullable<ReturnType<typeof guestPlace>>;
 
 function planVisit(items: Item[], room: Room, index: number) {
   const door = entrance(room);
-  // Only enter from the side of a chair, never through its backrest.
-  for (const table of items.filter(item => item.kind === 'table')) {
+  door.x += room.guestLane ?? 0;
+  // Approach chairs and the two ends of the booth from the side.
+  for (const table of items.filter(item => item.kind === 'table' || item.kind === 'windowTable' || item.kind === 'soloTable' || (item.kind === 'bar' && item.angle === 90))) {
     for (const [angle,row] of [[90,1],[270,1],[90,0],[270,0],[0,0],[180,0],[0,1],[180,1]]) {
       const place = guestPlace(items,room,angle,row,table);
       if (!place) continue;
       const offset = row ? 1 : -1;
       const target = { x:place.seat.x + (place.rotated ? offset : 0),
         y:place.seat.y + (place.rotated ? 0 : offset), angle };
+      // Counter stools pull out from the back into the continuous aisle.
+      if (place.seat.kind === 'stool') {
+        target.x = place.seat.x+1;
+        target.y = place.seat.y;
+      }
       const route = findPath(items,door,[target],room,room.landingDepth ? 0 : 3);
       if (route && index-- === 0) return {place, path:[{x:door.x,y:room.rows},door,...route.path]};
     }
@@ -188,14 +198,15 @@ export class Visit {
     const { side, rotated } = place;
     const aisle = path[path.length-1];
     // Stand at the front corner, then shift back onto the cushion.
-    const x = place.x + (rotated ? (aisle.x-place.seat.x)*.17 : side*.26);
-    const y = place.y + (rotated ? side*.26 : (aisle.y-place.seat.y)*.17);
+    const stool = place.seat.kind === 'stool';
+    const x = place.x + (stool ? .18 : rotated ? (aisle.x-place.seat.x)*.17 : side*.26);
+    const y = place.y + (stool ? 0 : rotated ? side*.26 : (aisle.y-place.seat.y)*.17);
     if (i >= path.length) {
       const t = smooth((this.time-this.duration+lower)/lower);
       const pose = 8 + Math.min(3,Math.floor(t*4));
       return {
         x:x+(place.x-x)*t, y:y+(place.y-y)*t,
-        look:this.look, tint:this.tint, sprite:'guest_'+pose+'_'+place.seat.angle, alpha:1, rotated, backrest:side < 0
+        look:this.look, tint:this.tint, sprite:'guest_'+pose+'_'+place.seat.angle, alpha:1, rotated, lift:t*place.lift
       };
     }
     const a = path[i], b = path[i+1];
@@ -208,7 +219,7 @@ export class Visit {
       x:a.x+.5 + ((b ? b.x+.5 : x)-a.x-.5)*t,
       y:a.y+.5 + ((b ? b.y+.5 : y)-a.y-.5)*t,
       look:this.look, tint:this.tint, sprite:'guest_'+(this.leaving ? 7-step : step)+'_'+angle,
-      alpha:smooth(this.time/.45), rotated:false, backrest:false
+      alpha:smooth(this.time/.45), rotated:false, lift:0
     };
   }
 }

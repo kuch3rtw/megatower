@@ -22,6 +22,12 @@ export function bindCommands(state: Pick<ShiftSession, 'game' | 'paused' | 'aim'
     }
     sync();
   }, { signal });
+  element('return-deck').addEventListener('click', () => {
+    if (state.paused || state.aim || state.practice || !state.game.lift.canReturn) return;
+    state.choice=undefined;
+    state.game.lift.returnEmpty();
+    sync();
+  }, { signal });
   element('drop').addEventListener('click', () => {
     const { game: g, paused, aim } = state;
     if (!paused && !aim) g.cargo.drop();

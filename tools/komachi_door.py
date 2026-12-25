@@ -6,6 +6,8 @@ from komachi_kit import *
 
 plan=json.loads(Path('src/pages/lab/komachi.json').read_text())
 spec=plan['serviceDoor']
+dining='--dining' in sys.argv
+base='dining' if dining else 'service'
 w,h=spec['frame']
 u,v=spec['anchor']
 span=spec['span']
@@ -43,8 +45,8 @@ for i in range(13):face(wood,.22+i*.13,.184,.078,.152,.093)
 crest=span/2
 disc(brass,.095,crest,1.221,.51)
 disc(lacquer,.11,crest,1.221,.48)
-disc(scarlet,.125,crest,1.221,.44)
-stamp(honey,'蓮',.147,crest,1.247,.569,True)
+disc(teal if dining else scarlet,.125,crest,1.221,.44)
+stamp(honey,'麺' if dining else '蓮',.147,crest,1.247,.569,True)
 for row in range(3):
     for i in range(4-row%2):
         for r in (.09,.147,.207):
@@ -54,7 +56,7 @@ for y in (.16,1.84):
 face(ink,1.709,1.24,.139,.546,.111)
 face(brass,1.709,1.24,.071,.414,.14)
 face(mint,1.709,1.461,.083,.024,.153)
-render_room(out,'serviceLeaf')
+render_room(out,base+'Leaf')
 for o in sc.objects:
     if o.type not in ('CAMERA','LIGHT'): o.hide_render=True
 
@@ -66,14 +68,14 @@ for y in (.035,span-.035):
         face(iron,y,z,.155,.091,.101,.192)
         disc(gold,.2,y,z,.023)
 face(ink,1,2.623,2.102,.473,.082,.182)
-face(lacquer,1,2.679,2.146,.352,.18,.117)
+face(teal if dining else lacquer,1,2.679,2.146,.352,.18,.117)
 for i in range(21):face(wood,.008+i*.099,2.672,.059,.322,.247)
 face(iron,1,2.896,2.203,.107,.116,.235)
 face(gold,1,2.857,2.217,.026,.238)
-face(honey,1,2.438,1.89,.038,.185)
+face(ice if dining else honey,1,2.438,1.89,.038,.185)
 face(brass,1,2.672,1.22,.333,.261)
 face(ink,1,2.672,1.167,.285,.291)
-stamp(honey,'0 2   /   R E N',.32,1,2.681,.147,True)
+stamp(honey,'K I T C H E N' if dining else '0 2   /   R E N',.32,1,2.681,.147,True)
 for y in (.218,1.782):
     disc(ink,.257,y,2.67,.106)
     disc(gold,.275,y,2.67,.078)
@@ -82,7 +84,7 @@ pipe(brass,(.25,1.829,2.58),(.25,1.829,2.263),.012)
 for z,m in [(2.32,lacquer),(2.245,gold),(2.17,lacquer)]: oval(m,.25,1.829,z,.052,.054,.056)
 for i in range(-3,4):
     pipe(scarlet,(.25,1.829,2.132),(.25,1.829+i*.017,1.93),.012)
-render_room(out,'serviceFrame')
+render_room(out,base+'Frame')
 
 # Outboard landing. The frame sits on its outer edge at X=0.
 for o in sc.objects:

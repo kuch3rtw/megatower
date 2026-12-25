@@ -1,12 +1,14 @@
-export type Room = {columns: number; rows: number; entranceX?: number; landingDepth?: number};
+import { fixtures, seatHeights } from './komachi.json';
+export type Room = {columns: number; rows: number; entranceX?: number; guestLane?: number; landingDepth?: number; sideLanding?: { x:number; y:number; span:number }};
 export const names = {
   komachi: 'Холодильник', stove: 'Плита', sink: 'Мойка', prep: 'Рабочий стол',
+  cupboard: 'Шкаф', staffGate: 'Служебная калитка', bench: 'Диван', windowTable: 'Стол у окна', soloTable: 'Стол на одного', ticket: 'Автомат заказа',
   table: 'Обеденный стол', chair: 'Стул',
   till: 'Касса', bar: 'Барная стойка', stool: 'Табурет', vending: 'Автомат',
 };
 type Cell = [number, number];
 export type Item = { kind: keyof typeof names; x: number; y: number; angle: number };
-type Spec = { npcFacing: Cell; anchorGroundCenter: Cell; footprint: Cell; places?: Cell[]; facing?: Cell; workCell?: Cell; workCells?: Cell[]; guestCells?: Cell[] };
+type Spec = { seatHeight?: number; npcFacing: Cell; anchorGroundCenter: Cell; footprint: Cell; places?: Cell[]; facing?: Cell; workCell?: Cell; workCells?: Cell[]; guestCells?: Cell[] };
 const files = import.meta.glob<Spec>([
   '../../../art/komachi-cold/komachi_*.json',
   '../../../art/komachi-line/vending/vending_*.json',
@@ -16,6 +18,12 @@ const files = import.meta.glob<Spec>([
 ], { eager: true, import: 'default' });
 export const specs = Object.fromEntries(Object.entries(files).map(([path, spec]) =>
   [path.split('/').pop()!.slice(0, -5), spec]));
+
+// The guest atlas was authored sitting on the Night chair.
+export const poseHeight = specs.chair_0.seatHeight!;
+export function seatHeight(item:Item) {
+  return item.kind==='bench' || item.kind==='stool' ? seatHeights[item.kind] : poseHeight;
+}
 
 function dining(x: number, y: number, angle: number): Item[] {
   const table: Item = {kind:'table', x, y, angle};
@@ -43,7 +51,7 @@ export const stages = [
   {columns:12, rows:12, additions:[...dining(6,9,0), ...dining(9,6,90)]},
 ];
 export function keyOf(item: Item): string { return item.kind === 'stool' ? 'stool' : item.kind + '_' + item.angle; }
-export const size = (item: Item): Cell => specs[keyOf(item)]?.footprint ?? [1,1];
+export const size = (item: Item): Cell => specs[keyOf(item)]?.footprint ?? (fixtures as Partial<Record<Item['kind'],Cell>>)[item.kind] ?? [1,1];
 export const rotate = (item: Item) => ({...item, angle: (item.angle + 90) % 360});
 export function cells(item: Item): Cell[] {
   const [w,h] = size(item);

@@ -45,3 +45,11 @@ it('shows live interception time and replaces it with the chase restriction', ()
   expect(hint()).toBe('В погоне украсть нельзя');
   expect(g.theft.pending).toBe(false);
 });
+
+it('keeps the standing Ren menu above the doorway on the small quarters screen', () => {
+  const target = pt(99,268);
+  const a = arcLayout(target,{x:0,y:44,width:320,height:424},false,false,44);
+  expect(a.below).toBe(false);
+  expect(a.y + 160).toBeLessThan(target.y - 44);
+  expect(a.x - 115).toBeGreaterThanOrEqual(0);
+});

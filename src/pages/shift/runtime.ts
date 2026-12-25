@@ -1,4 +1,5 @@
-import { controls, Game } from '../../entities/shift';
+import { createRenMenu } from '../../shared/ren/menu';
+import { fixed, controls, Game } from '../../entities/shift';
 import { panel } from '../../features/shift-controls';
 import { FrameLoop } from '../../shared/lib/frame-loop';
 import { loadHistory } from './api/history';
@@ -20,7 +21,20 @@ import { initialToolbar, toolbar } from './ui/Toolbar';
 import { createSound } from './sound';
 import { createView } from './view';
 
-export function mountShift(canvas: HTMLCanvasElement) {
+export type ReturnTrip = {
+  pivot:{x:number;y:number;scale:number};
+  offset:{x:number;y:number};
+  facing:number;
+  quiet:boolean;
+  won:boolean;
+};
+export type Arrival = {
+  leave(trip:ReturnTrip):Promise<void>;
+  dock?(frame:()=>{x:number;y:number;scale:number}):Promise<void>;
+  fail?(error:unknown):void;
+};
+
+export function mountShift(canvas: HTMLCanvasElement, arrival?:Arrival) {
   const events = new AbortController();
   const { signal } = events;
   const dialog = document.querySelector('dialog')!;
@@ -33,11 +47,55 @@ export function mountShift(canvas: HTMLCanvasElement) {
   const commands = bindCommands(state, { ...dialogs, reset, sync: () => sync() }, signal);
   const sync = createHud(state, view, commands, invalidate);
   const tap = createTap(state, view, element('detail'), sync);
-  const gestures = bindGestures(canvas, state, view, { invalidate, sync, tap }, signal);
-  const frame = createFrame(state, view, gestures, dialog, sync, dialogs.finish, audio, sample);
-  const loop = new FrameLoop(frame);
+  const menu = createRenMenu(signal);
+  const gestures = bindGestures(canvas, state, view, {
+    invalidate, sync, tap,
+    ren(command) {
+      const g = state.game;
+      if (state.paused || g.locked || g.passages.transit || g.door10.progress < 1 || g.player.hidden) return;
+      state.choice = undefined;
+      if (command === 'stop') g.player.interrupt();
+      else if (!g.player.route.length) menu.open(view.renAnchor(g.player.quiet),{
+        frame:view.camera.arcFrame,
+        quiet:g.player.quiet,
+        toggle:() => { g.player.toggleQuiet(); sync(); },
+        resume:g.player.canResume ? () => { g.player.resume(); sync(); } : undefined,
+      });
+      sync();
+    },
+  }, signal);
+  const finish=()=>dialogs.finish(!!arrival);
+  const frame = createFrame(state, view, gestures, menu, dialog, sync, finish, audio, sample);
+  const deck=()=>({...view.screen(fixed.lift,state.game.lift.platformHeight),scale:view.camera.s});
+  let leaving=false;
+  const loop = new FrameLoop((now,dt)=>{
+    if (leaving) return false;
+    const continuous=frame(now,dt);
+    const g=state.game;
+    if (!arrival || state.practice || !(g.lift.returned || g.outcome==='won')) return continuous;
+    leaving=true;
+    loop.stop();
+    state.ready=false;
+    gestures.cancel();
+    audio.motor(false);
+    const p=g.player.pos;
+    const trip={
+      pivot:deck(), offset:{x:p.x-fixed.lift.x,y:p.y-fixed.lift.y},
+      facing:g.player.facing,quiet:g.player.quiet,won:g.outcome==='won',
+    };
+    void arrival.leave(trip).catch(error=>{
+      console.error(error);
+      if (signal.aborted) return;
+      const retry=element('return-deck');
+      retry.hidden=false;
+      retry.textContent='Повторить спуск';
+      retry.onclick=()=>{ retry.hidden=true; leaving=false; loop.start(); };
+    });
+    return false;
+  });
 
   function reset(start: boolean, room?: Practice) {
+    menu.close();
     const wasPlaying = state.game.started;
     dialogs.close();
     gestures.cancel();
@@ -66,7 +124,14 @@ export function mountShift(canvas: HTMLCanvasElement) {
     pause: commands.pause, zoom: gestures.zoom,
   } });
   present(false);
-  void bindLifecycle(canvas, state, view, loop, { reset, sync, cancel: gestures.cancel, motor: audio.motor, sample }, signal);
+  const dock=arrival?.dock && (()=>arrival.dock!(()=>{
+    view.resize();
+    frame(performance.now(),0);
+    return deck();
+  }));
+  void bindLifecycle(canvas, state, view, loop, {
+    reset, sync, cancel: gestures.cancel, motor: audio.motor, sample, dock, fail:arrival?.fail,
+  }, signal);
   return () => {
     events.abort();
     dialogs.close();

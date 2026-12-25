@@ -12,7 +12,7 @@ type Orders = {
     Pick<PlayerCommands, 'queueOrder' | 'select' | 'takeOrder'>;
   readonly targets: Pick<TargetsView, 'at' | 'canInteract'>;
   readonly lift: Pick<LiftView, 'ascending'>;
-  readonly passages: Pick<PassagesView, 'transit' | 'waitingInside'> & Pick<PassagesCommands, 'exitTowards'>;
+  readonly passages: Pick<PassagesView, 'transit' | 'waitingInside'> & Pick<PassagesCommands, 'exitTowards' | 'holdTunnel'>;
   readonly theft: Pick<TheftCommands, 'cancel'>;
   readonly events: Pick<EventsCommands, 'clearMessage' | 'note'>;
 };
@@ -49,7 +49,7 @@ export function itemOrders(g: Orders, commands: ItemCommands, route: Route, exec
     if (steps) return { id, steps, label: label(id) };
   }
 
-  function interact(id: Item, paused = false, requested: -1 | 0 | 1 = 0) {
+  function interact(id: Item, paused = false, requested: -1 | 0 | 1 = 0, hideInside = false) {
     const { player, targets, passages, events } = g;
     const selected = commands[id];
     if (!targets.canInteract(id) || g.locked || selected.canApproach?.() === false ||
@@ -59,7 +59,7 @@ export function itemOrders(g: Orders, commands: ItemCommands, route: Route, exec
     if (selected.check?.('order') === false) return;
     id = selected.redirect?.() ?? id;
     const command = commands[id];
-    if (passages.waitingInside && !passages.exitTowards(targets.at(id))) return;
+    if (passages.waitingInside && !passages.exitTowards(targets.at(id), id)) return;
     if (passages.transit?.id === id) return;
     g.theft.cancel();
     if (player.hidden) {
@@ -75,7 +75,8 @@ export function itemOrders(g: Orders, commands: ItemCommands, route: Route, exec
     hooks.clearEntryHint();
     const dir = command.direction?.(player.route.at(-1) ?? player.pos, requested) ?? 0;
     player.queueOrder({
-      id, state: command.switched?.() ?? false, dir, label: label(id) + (dir ? ' ↘' : ''),
+      id, state: command.switched?.() ?? false, dir, label: hideInside ? 'Затаиться' : label(id) + (dir ? ' ↘' : ''),
+      ...(hideInside && { hideInside }),
     });
     if (!paused && !g.lift.ascending && !player.route.length) arrive();
   }
@@ -88,8 +89,10 @@ export function itemOrders(g: Orders, commands: ItemCommands, route: Route, exec
       g.events.note('Состояние изменилось. Выбери действие заново', 'feedback', 'Состояние изменилось');
       return;
     }
-    use(order.id, false, order.dir);
+    if (use(order.id, false, order.dir) && order.id === 'tunnel' && order.hideInside)
+      g.passages.holdTunnel();
   }
 
-  return { label, planInteraction, approach, use, interact, arrive };
+  const hideInTunnel = (paused = false) => interact('tunnel', paused, 0, true);
+  return { label, planInteraction, approach, use, interact, arrive, hideInTunnel };
 }

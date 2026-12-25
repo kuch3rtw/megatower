@@ -1,0 +1,7 @@
+{
+  "cabin": {"columns":2,"rows":2,"stop":{"x":0.5,"y":0.5}},
+  "landing": {"columns":6,"rows":3,"lift":{"x":1,"y":0,"span":2}},
+  "platform": {"x":3,"y":3,"span":3, "stop":{"x":3,"y":4}},
+  "doors": {"width":640,"height":736,"pivot":[320,536]},
+  "rideSeconds": 2.8
+}

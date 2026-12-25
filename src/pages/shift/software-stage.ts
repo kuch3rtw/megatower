@@ -8,14 +8,15 @@ export function meshBuffers(data: ArrayBuffer) {
   return { count, vertices: new DataView(data, 4, count * 14), indices: new Uint16Array(data, 4 + count * 14) };
 }
 
-export function softwareStage(data: ArrayBuffer[], room?: DepthPass, vent?: DepthPass, bay?: DepthPass) {
+export function softwareStage(data: ArrayBuffer[], room?: DepthPass, vent?: DepthPass, bay?: DepthPass,
+  zBuffer = new Float32Array(size * size)) {
   const models = data.map(meshBuffers);
   const surface = document.createElement('canvas');
   surface.width = surface.height = size;
   const ctx = surface.getContext('2d')!;
   const image = ctx.createImageData(size, size);
   const pixels = image.data;
-  const zBuffer = new Float32Array(size * size);
+  if (zBuffer.length !== size*size) throw Error("Invalid stage depth buffer");
   const capacity = Math.max(...models.map(m => m.count));
   const u = new Float32Array(capacity), v = new Float32Array(capacity);
   const depth = new Float32Array(capacity), light = new Float32Array(capacity);

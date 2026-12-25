@@ -36,6 +36,7 @@ export function createHud(state: ShiftSession, { camera, screen }: Pick<View, 'c
       const label = g.theft.pending ? 'Отменить кражу' : stealTen ? 'Украсть карту 10' : 'Украсть карту';
       if (stealButton.getAttribute('aria-label') !== label) stealButton.setAttribute('aria-label', label);
     }
+    visible('return-deck', !practice && !paused && !aim && (!state.choice || state.choice.id==='lift') && g.lift.canReturn);
     visible('drop', !state.choice && g.cargo.canDrop && !paused && !aim);
     const urgent = updateMission(g, hintMode, {
       access: state.choice?.id === 'door' || state.choice?.id === '10' ? undefined : state.access,

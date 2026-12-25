@@ -60,7 +60,12 @@ export function createView(canvas: HTMLCanvasElement) {
     floor: surfaceLayer.floor,
     resize: surfaceLayer.resize,
     ...inputLayer,
-    draw: sceneLayer.draw,
+    hitRen: assets.silhouette.hit,
+    renAnchor: assets.silhouette.anchor,
+    draw(...args: Parameters<typeof sceneLayer.draw>) {
+      assets.silhouette.clear();
+      sceneLayer.draw(...args);
+    },
     async preload(signal: AbortSignal) {
       await assets.preload(signal);
       signal.throwIfAborted();

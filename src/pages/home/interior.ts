@@ -11,6 +11,7 @@ type Brush = CanvasRenderingContext2D;
 export function sprite(c: Brush, key: string, u: number, v: number) {
   const { image, anchor } = roomSprite(key);
   c.drawImage(image, u - anchor[0], v - anchor[1]);
+  return {image,x:u-anchor[0],y:v-anchor[1]};
 }
 
 export function glow(c: Brush, x: number, y: number, r: number, color: string) {

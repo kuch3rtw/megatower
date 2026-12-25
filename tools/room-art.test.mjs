@@ -70,22 +70,25 @@ test('framing stays within the render relative to its pivot', () => {
   }
 });
 
-test('Komachi colour and depth share the plan projection with unclipped bounds', () => {
-  const {room:{columns,rows}} = JSON.parse(read('../src/pages/lab/komachi.json'));
-  const {tilePx:[w,h]} = JSON.parse(read('komachi-room/manifest.json'));
-  const expected = [192+(columns+rows)*w/2, 527+(columns+rows)*h/2+96];
-  for (const file of ['komachi.webp','komachiDepth.png']) {
-    assert.deepEqual(size('komachi-room/'+file),expected);
-  }
-  const {left,top,right,bottom} = JSON.parse(read('komachi-room/komachi.bounds.json'));
-  assert.ok(0 < left && left < right && right < expected[0]);
-  assert.ok(0 < top && top < bottom && bottom < expected[1]);
-});
+for (const [fileName,key] of [['komachi','room'],['kitchen','kitchen']]) {
+  test(fileName+' colour and depth share the plan projection with unclipped bounds', () => {
+    const {columns,rows} = JSON.parse(read('../src/pages/lab/komachi.json'))[key];
+    const {tilePx:[w,h]} = JSON.parse(read('komachi-room/manifest.json'));
+    const expected = [192+(columns+rows)*w/2, 527+(columns+rows)*h/2+96];
+    for (const file of [fileName+'.webp',fileName+'Depth.png']) {
+      assert.deepEqual(size('komachi-room/'+file),expected);
+    }
+    const {left,top,right,bottom} = JSON.parse(read('komachi-room/'+fileName+'.bounds.json'));
+    assert.ok(0 < left && left < right && right < expected[0]);
+    assert.ok(0 < top && top < bottom && bottom < expected[1]);
+  });
+}
 
 test('all layers of the service door fit the same uncropped portrait camera', () => {
   const {serviceDoor:{frame,anchor,span}} = JSON.parse(read('../src/pages/lab/komachi.json'));
   assert.equal(anchor[0]-span*64,frame[0]/2);
-  for (const base of ['komachi-room/serviceFrame','komachi-room/serviceLeaf','komachi-room/servicePassage']) {
+  for (const base of ['komachi-room/serviceFrame','komachi-room/serviceLeaf','komachi-room/servicePassage',
+    'komachi-room/diningFrame','komachi-room/diningLeaf']) {
     assert.deepEqual(size(base+'.webp'),frame);
     assert.deepEqual(size(base+'Depth.png'),frame);
     const {left,top,right,bottom} = JSON.parse(read(base+'.bounds.json'));
@@ -106,4 +109,64 @@ test('lobby layers fit the expandable floor plan', () => {
   for (const file of ['lobby.webp','lobbyDepth.png']) assert.deepEqual(size('home/'+file),dimensions);
   const {left,top,right,bottom}=JSON.parse(read('home/lobby.bounds.json'));
   assert.ok(left>0 && top>0 && right<dimensions[0] && bottom<dimensions[1]);
+});
+
+test('Komachi actor depth covers every cell in the matching animation sheets', () => {
+  for (const angle of [0,90,180,270]) {
+    for (const kind of ['shift','greens','work','noodles','serve','simmer']) {
+      const [w,h] = size('komachi-chef/crew/'+kind+'_'+angle+'.webp');
+      assert.deepEqual(size('komachi-depth/'+kind+'_'+angle+'.png'),[w*2/3,h*2/3]);
+    }
+    for (const kind of ['mechanic','courier']) {
+      const [w,h] = size('komachi-visitors/'+kind+'_0_'+angle+'.webp');
+      assert.deepEqual(size('komachi-depth/'+kind+'_'+angle+'.png'),[w*4,h]);
+    }
+  }
+  assert.deepEqual(size('komachi-depth/door_0.png'),[512,608]);
+  for (let step=1;step<=6;step++) {
+    assert.deepEqual(size('komachi-depth/door_'+step+'.png'),size('komachi-cold/door/door_0_'+step+'.png'));
+  }
+});
+
+test('underfloor duct, rim and sliding grille fit their shared projection', () => {
+  const {shaft,hatch,planter} = JSON.parse(read('../src/pages/home/duct.json'));
+  for (const [name,frame] of [['homeDuct',shaft],['ventRim',hatch],['ventGrate',hatch],['ventPlanter',planter]]) {
+    assert.deepEqual(size('home/'+name+'.webp'),frame);
+    assert.deepEqual(size('home/'+name+'Depth.png'),frame);
+    const {left,top,right,bottom}=JSON.parse(read('home/'+name+'.bounds.json'));
+    assert.ok(left>0 && top>0 && right<frame[0] && bottom<frame[1],name);
+  }
+});
+
+test('quarters layers fit the shared floor and landing projection', () => {
+  const { rows } = JSON.parse(read('../src/pages/home/quarters.json'));
+  const { landing, passage } = JSON.parse(read('../src/pages/lab/komachi.json'));
+  const total = landing.x - passage.x + rows;
+  const frame = [192 + 128 * total, 623 + 64 * total];
+  assert.deepEqual(size('home/quarters.webp'), frame);
+  assert.deepEqual(size('home/quartersDepth.png'), frame);
+  const { left, top, right, bottom } = JSON.parse(read('home/quarters.bounds.json'));
+  assert.ok(left > 0 && top > 0 && right < frame[0] && bottom < frame[1]);
+});
+
+test('movable locker leaf and stool stay within the same camera frame', () => {
+  for (const id of ['homeStool', ...Array.from({ length: 9 }, (_, i) => 'locker' + i)]) {
+    const layer = 'home/' + id;
+    assert.deepEqual(size(layer+'.webp'), [384,384]);
+    assert.deepEqual(size(layer+'Depth.png'), [384,384]);
+    const { left, top, right, bottom } = JSON.parse(read(layer+'.bounds.json'));
+    assert.ok(left>0 && top>0 && right<384 && bottom<384, id);
+  }
+});
+
+test('both public lift stops use an uncropped cabin and a shared set of leaves', () => {
+  const {cabin,landing,doors}=JSON.parse(read('../src/pages/home/transfer.json'));
+  const dimensions=({columns,rows})=>[192+128*(columns+rows),623+64*(columns+rows)];
+  for(const [name,frame] of [['liftCabin',dimensions(cabin)],['transferDeck',dimensions(landing)],['liftLeaves',[doors.width,doors.height]]]) {
+    const prefix='home/'+name;
+    assert.deepEqual(size(prefix+'.webp'),frame);
+    assert.deepEqual(size(prefix+'Depth.png'),frame);
+    const {left,top,right,bottom}=JSON.parse(read(prefix+'.bounds.json'));
+    assert.ok(left>0 && top>0 && right<frame[0] && bottom<frame[1],name);
+  }
 });

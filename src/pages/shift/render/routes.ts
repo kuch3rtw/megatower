@@ -1,3 +1,5 @@
+import { walkTrace, destinationRadius } from '../../../shared/ren/walk';
+import { tunnelRisk } from '../tunnel';
 import { floorExample, firstCell, lastCell, fixed, dist, type Game, type AimFlash, pt, type Point } from '../../../entities/shift';
 import { PatrolPreview } from '../preview';
 import type { SurfaceLayer } from './surface';
@@ -13,20 +15,18 @@ export function createRoutesLayer(surfaceLayer: SurfaceLayer, paintLayer: PaintL
 
   function drawRoute(g: Game) {
     if (g.ventilation.changingFloor || g.lift.moving || g.passages.waitingInside) return;
-    let prev = screen(g.player.pos);
-    for (const q of g.player.route) {
-      const now = screen(q);
-      output.c.setLineDash([3, 5]);
-      line(prev, now, g.zone.warehouse && g.vision.sees(q) ? red : mint, 2.4);
-      output.c.setLineDash([]);
-      prev = now;
+    if (g.passages.transit?.hold) {
+      ring(screen(fixed.tunnel), 52*camera.s, mint);
+      return;
     }
+    const end = walkTrace(output.c, screen(g.player.pos), g.player.route, screen,
+      q => g.zone.warehouse && g.vision.sees(q) ? red : mint);
     if (g.passages.transit?.id === 'tunnel') {
       const exit = g.passages.transit.to;
-      ring(screen(exit), 52 * camera.s, g.vision.sees(exit) ? red : mint, 2);
+      ring(screen(exit), 52 * camera.s, tunnelRisk(g, exit) ? red : mint, 2);
       if (g.player.route.length === 1) return;
     }
-    if (g.player.route.length) ring(prev, 52 * camera.s, mint);
+    if (end) ring(end,destinationRadius * camera.s,mint);
   }
   const preview = new PatrolPreview();
   function overlay(g: Game, aim: string, trail?: Point[], previewing = false) {

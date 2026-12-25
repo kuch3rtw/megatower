@@ -273,5 +273,6 @@ export async function makeFigures(depth: DepthPass, ventDepth: DepthPass, receiv
       obstruction,
     );
     ctx.drawImage(frame, a.u - 192, a.v - 304);
+    return {frame, x:a.u-192, y:a.v-304};
   };
 }

@@ -2,12 +2,14 @@ import { dimensions, project } from '../lab/camera';
 import type { Cell } from '../lab/path';
 import { rooms } from './route';
 
-// The landing belongs to the quarters. Its outer edge is the kitchen wall.
-export const origins = [
-  { x: -rooms[0].columns, y: rooms[1].exits[0].y - rooms[0].exits[0].y },
-  { x: 0, y: 0 },
-  { x: rooms[1].exits[1].x - rooms[2].exits[0].x, y: rooms[1].rows },
-];
+// Each landing ends at the next room's wall, exactly one step between cell centres.
+export const origins = [{x:0,y:0}];
+for (let i=1;i<rooms.length;i++) {
+  const a = rooms[i-1].exits.find(e=>e.to===i)!;
+  const b = rooms[i].exits.find(e=>e.to===i-1)!;
+  const east = a.x === rooms[i-1].columns-1;
+  origins.push({x:origins[i-1].x+a.x-b.x+Number(east),y:origins[i-1].y+a.y-b.y+Number(!east)});
+}
 
 export function world(i: number, p: Cell) {
   return { x: origins[i].x + p.x, y: origins[i].y + p.y };
@@ -37,31 +39,23 @@ export function position(trip: Crossing) {
   return { x: mix(trip.start.x,trip.end.x,t), y: mix(trip.start.y,trip.end.y,t) };
 }
 
-// The leaf is already retracted at the quarters threshold. Only the hall
-// end of a crossing needs a slide, reversed when walking back to quarters.
-export function serviceOpening(index: number, pos: Cell, trip?: Crossing) {
+function opening(front:number, index:number, pos:Cell, trip?:Crossing) {
   if (trip) {
-    if (Math.max(trip.from,trip.to) !== 1) return 0;
-    const t = trip.elapsed / duration;
-    const hallTime = trip.from === 1 ? t : 1-t;
-    return ease(Math.max(0, Math.min(1, hallTime/.27)));
+    if (Math.max(trip.from,trip.to) !== front) return 0;
+    const t = trip.elapsed/duration;
+    return ease(Math.max(0,Math.min(1,(trip.from === front ? t : 1-t)/.27)));
   }
-  if (index !== 0) return 0;
-  const door = rooms[0].exits[0];
-  const distance = Math.hypot(pos.x-door.x,Math.min(0,pos.y-door.y));
+  if (index !== front-1) return 0;
+  const door = rooms[index].exits.find(e=>e.to===front)!;
+  const east = door.x === rooms[index].columns-1;
+  const dx = pos.x-door.x, dy = pos.y-door.y;
+  const distance = Math.hypot(Math.max(0,-dx,dx-Number(!east)),Math.max(0,-dy,dy-Number(east)));
   return ease(Math.max(0,Math.min(1,1.8-distance)));
 }
 
-export function shopOpening(index:number, pos:Cell, trip?:Crossing) {
-  if (trip && Math.max(trip.from,trip.to) === 2) {
-    const t = trip.elapsed/duration;
-    return ease(Math.max(0,Math.min(1,(trip.from === 2 ? t : 1-t)/.27)));
-  }
-  if (index!==1 || trip) return 0;
-  const door = rooms[1].exits[1];
-  const distance = Math.hypot(Math.max(0,door.x-pos.x,pos.x-door.x-1),pos.y-door.y);
-  return ease(Math.max(0,Math.min(1,1.8-distance)));
-}
+export const serviceOpening = opening.bind(null,1);
+export const diningOpening = opening.bind(null,2);
+export const shopOpening = opening.bind(null,3);
 
 export function framing(i: number, w: number, h: number) {
   const {width,height} = dimensions(rooms[i]);

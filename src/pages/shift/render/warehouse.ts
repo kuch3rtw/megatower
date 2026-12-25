@@ -1,3 +1,4 @@
+import { tunnelRisk } from '../tunnel';
 import { receivingSign } from '../receiving-sign';
 import type { FrameOptions } from './frame-options';
 import { fixed, Game, items, names, pt, otherSide, type Point } from '../../../entities/shift';
@@ -339,7 +340,7 @@ export function createWarehouseLayer(inputs: Inputs) {
     tags.clear();
     if (g.passages.waitingInside && !options.arc) {
       const tr = g.passages.transit!;
-      for (const exit of [tr.from, tr.to]) ring(screen(exit), 57 * s, g.vision.sees(exit) ? red : mint, 2);
+      for (const exit of [tr.from, tr.to]) ring(screen(exit), 57 * s, tunnelRisk(g, exit) ? red : mint, 2);
       if (showAdvice) label(screen(fixed.tunnel, 1.7), 'В укрытии', mint);
     }
     if (box.kind === 'guard') label(screen(g.patrolGuard.pos, 2.77), 'К-17', amber);

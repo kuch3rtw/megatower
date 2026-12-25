@@ -1,0 +1,45 @@
+{
+  "quarters": {
+    "x": 0,
+    "y": 4
+  },
+  "lobby": {
+    "x": 2,
+    "y": 4
+  },
+  "depth": 2.45,
+  "opening": 0.78,
+  "shaft": [
+    3328,
+    2304
+  ],
+  "hatch": [
+    288,
+    180
+  ],
+  "radius": 1.8,
+  "planter": [
+    320,
+    576
+  ],
+  "slide": {
+    "quarters": {
+      "x": 0,
+      "y": -1
+    },
+    "lobby": {
+      "x": 1,
+      "y": 0
+    }
+  },
+  "approach": {
+    "quarters": {
+      "x": 1,
+      "y": 3
+    },
+    "lobby": {
+      "x": 1,
+      "y": 4
+    }
+  }
+}

@@ -1,6 +1,8 @@
+import { hall } from '../rooms';
+import type { Item } from '../world';
 import type { GuardView } from '../guard';
 import type {
-  CargoCommands, CargoView, DevicesCommands, EventsCommands, PatrolView, PlayerCommands, PlayerView,
+  CargoCommands, CargoView, DevicesCommands, EventsCommands, PatrolView, PlayerCommands, PlayerView, RoutesView, TargetsView,
   ReceivingDoorCommands, ReceivingDoorView, VentilationCommands, VentilationView,
 } from '../ports';
 import {
@@ -20,6 +22,8 @@ type Dependencies = {
   readonly patrolGuard: GuardView;
   readonly player: Pick<PlayerView, 'pos' | 'quiet'> &
     Pick<PlayerCommands, 'face' | 'finishStep' | 'headTo' | 'relocate' | 'select' | 'stop'>;
+  readonly routes: Pick<RoutesView, 'walkRoute' | 'clear'>;
+  readonly targets: Pick<TargetsView, 'near'>;
   readonly time: number;
   readonly ventilation: Pick<VentilationView, 'changingFloor' | 'inside'> &
     Pick<VentilationCommands, 'changeLevel'>;
@@ -67,13 +71,35 @@ export class PassageTraversal extends SessionSystem<Dependencies> {
     return !g.door10.inside && ((!g.patrolGuard.inside && dist(p, g.patrolGuard.pos) < 0.8) || !!(g.patrol.next && same(g.patrol.next, p)) ||
       (g.capture && !!duty && !duty.inside && dist(p, duty.pos) < .8));
   }
-  exitFor(target: Point) {
+  exitFor(target: Point, item?: Item) {
     if (!this.waitingInside) return;
+    const g = this.context;
     const { from, to } = this.transit!;
-    return dist(target, from) < dist(target, to) ? from : to;
+    // A fixture may occupy a solid tile. Compare the walks to usable
+    // positions, including the distance still to crawl. Ties keep heading.
+    const goals = item ? hall.tiles.filter(p => g.targets.near(item,p)) : [target];
+    let best: Point | undefined, length = Infinity;
+    for (const exit of [to,from]) {
+      if (this.blocked(exit) || !g.routes.clear(exit)) continue;
+      const crawl = dist(g.player.pos,exit);
+      for (const goal of goals) {
+        const path = g.routes.walkRoute(exit,goal);
+        if (path && crawl + path.length < length) {
+          length = crawl + path.length;
+          best = exit;
+        }
+      }
+    }
+    return best;
   }
-  exitTowards(target: Point) {
-    return this.leaveTunnel(this.exitFor(target) === this.transit?.from);
+  exitTowards(target: Point, item?: Item) {
+    const exit = this.exitFor(target,item);
+    if (!exit) {
+      const both = this.transit && [this.transit.from,this.transit.to].every(p => this.blocked(p));
+      this.context.events.note(both ? 'Оба выхода заняты охраной' : 'Из лаза нет пути к цели', 'feedback');
+      return false;
+    }
+    return this.leaveTunnel(exit === this.transit?.from);
   }
   leaveTunnel(back = false) {
     const g = this.context;

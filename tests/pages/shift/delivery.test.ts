@@ -169,3 +169,27 @@ it('only executes a paused pickup order when time resumes', () => {
   finishWalk(g);
   expect(g.cargo.carried).toBe(true);
 });
+
+it('allows leaving an empty platform only after arrival and records no outcome',()=>{
+  const g=new Game([]);
+  g.lift.board();
+  expect(g.lift.returnEmpty()).toBe(false);
+  g.advanceFrame(5);
+  expect(g.lift.returnEmpty()).toBe(true);
+  expect(g.lift.returned).toBe(false);
+  expect(g.lift.returnEmpty()).toBe(false);
+  g.advanceFrame(5);
+  expect(g.lift.returned).toBe(true);
+  expect(g.outcome).toBe('');
+});
+
+it('refuses an empty descent off the deck or under observation',()=>{
+  const g=mission();
+  const start=g.player.pos;
+  g.player.pos=pt(1,1);
+  expect(g.lift.returnEmpty()).toBe(false);
+  g.player.pos=start;
+  g.patrolGuard.suspicion=.5;
+  expect(g.lift.returnEmpty()).toBe(false);
+  expect(g.lift.departing).toBe(false);
+});

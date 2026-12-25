@@ -57,7 +57,7 @@ for left in (True,False):
         else:box(m,u,v,z,w,d,h)
     for i in range(rows if left else cols):
         a=i+.5
-        if left or not door['x']<=i<door['x']+door['span']:
+        if left or not any(d['x']<=i<d['x']+d['span'] for d in (door,plan['lift'])):
             wall(navy,a,-.094,1.51,1,.195,3.02)
             wall(steel,a,.019,1.553,.963,.046,2.52)
             for z in (.226,2.79):wall(iron,a,.061,z,.994,.088,.123)

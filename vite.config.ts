@@ -30,7 +30,7 @@ export default defineConfig({
     },
     workbox: {
       globPatterns: ['**/*.{html,js,css,png,webp,bin,svg,woff2}'],
-      ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^(from|descent|vent|fps)$/],
+      ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^(from|descent|vent|fps|service)$/],
       navigateFallback: 'index.html',
       navigateFallbackDenylist: [/\/(home|shift|workshop)\.html(?:\?|$)/],
       maximumFileSizeToCacheInBytes: 3 * 1024 * 1024

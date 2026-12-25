@@ -1,3 +1,4 @@
+import { floorMaskFromDepth } from '../../../shared/ren/depth';
 import { Game, pt } from '../../../entities/shift';
 import { visibleCells } from '../sight';
 import { roomWidth, roomHeight, centerU } from '../projection';
@@ -12,18 +13,7 @@ export function createConesLayer(surfaceLayer: SurfaceLayer) {
   const floorMask = document.createElement('canvas'), bayFloorMask = document.createElement('canvas');
   const overlays = new Map<boolean, { canvas: HTMLCanvasElement; key: string }>();
   function prepareFloor(target: HTMLCanvasElement, mask: Uint8ClampedArray, lift: boolean) {
-    const w = target.width = roomWidth / 2, h = target.height = roomHeight / 2;
-    const ctx = target.getContext('2d')!,
-      pixels = ctx.createImageData(w, h);
-    const center = world(pt(0, 0));
-    for (let i = 0; i < w * h; i++) {
-      const v = Math.floor(i / w) * 2,
-        u = (i % w) * 2;
-      const dz = center.depth - (32 + mask[v * roomWidth + u] / 16);
-      const height = dz * 0.5 - (Math.sqrt(3 / 8) * (v - center.v)) / 96;
-      if (Math.abs(height) < 0.145) pixels.data[4 * i + 3] = 255;
-    }
-    ctx.putImageData(pixels, 0, 0);
+    const ctx = floorMaskFromDepth(target,mask,roomWidth,roomHeight,world(pt(0,0)));
     if (!lift) return;
     // The mobile deck is absent from the static depth pass.
     ctx.beginPath();

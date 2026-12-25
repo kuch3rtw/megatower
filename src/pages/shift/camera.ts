@@ -12,6 +12,15 @@ type SceneSpace = { top: number; bottom: number };
 const limit = (value: number, max: number) => Math.max(-max, Math.min(max, value));
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
+const gap = 10;
+export function fitScale(width:number,available:number,total:number,span:number,extent:number,roof=0,rim=0) {
+    return Math.min(
+      Math.max(1, width - 4) / (span - 2 * rim),
+      Math.max(1, available - gap) / (extent - roof),
+      Math.max(1, total - gap) / extent,
+    );
+}
+
 // Drawing and hit testing use the same transform. Manual pan is relative to
 // the fitted scene, separate from the translation between two local grids.
 export class RoomCamera {
@@ -88,15 +97,11 @@ export class RoomCamera {
     const { width, y } = this.frame;
     const span = bounds.right - bounds.left, extent = bounds.bottom - bounds.top;
     const { roof = 0, rim = 0 } = bounds;
-    const gap = 10;
+
     // Fit the playable part below the HUD. A narrow roof can also occupy
     // unused header space, but the complete silhouette must fit vertically.
     const bottom = this.space.bottom - gap;
-    const scale = Math.min(
-      Math.max(1, width - 4) / (span - 2 * rim),
-      Math.max(1, bottom - y - gap) / (extent - roof),
-      Math.max(1, bottom - this.space.top - gap) / extent,
-    );
+    const scale = fitScale(width,bottom-y,bottom-this.space.top,span,extent,roof,rim);
     const top = Math.max(this.space.top, y - roof * scale) + gap;
     const half = extent * scale / 2;
     const center = Math.max(top + half, Math.min(this.h / 2, bottom - half));

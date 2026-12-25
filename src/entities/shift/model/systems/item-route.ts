@@ -26,7 +26,8 @@ export class ItemRoute extends SessionSystem<Dependencies> {
 
   plan(id: Item, command: RouteRules, append: boolean, requested: number) {
     const { routes, player, targets, door10 } = this.context;
-    const exit = this.context.passages.waitingInside && this.context.passages.exitFor(targets.at(id));
+    const exit = this.context.passages.waitingInside && this.context.passages.exitFor(targets.at(id), id);
+    if (this.context.passages.waitingInside && !exit) return;
     const keep = exit ? [exit] : routes.prefix(append);
     const from = keep.at(-1) ?? player.pos;
     const layout = door10.inside ? bay : hall;

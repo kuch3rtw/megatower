@@ -1,3 +1,4 @@
+import { tunnelRisk } from '../tunnel';
 import { barrelStop, fixed, fixtures, pt, relay, same, type Game, type Point } from '../../../entities/shift';
 import { accessInfo } from '../access';
 import type { ActionChoice } from './session';
@@ -76,9 +77,12 @@ export function consequence(g: Game, choice: ActionChoice, paused: boolean): Con
       if (!to) return blocked(title, 'Нет подхода');
       if (id === 'rail' && g.passages.blocked(to)) return blocked(title, 'Выход занят охраной');
       const loud = !!g.passages.noise(id);
-      const danger = g.passages.blocked(to) || g.guards.some(n => n.inside === g.door10.inside && n.drawsSector(g) && n.sees(g, to));
+      if (id === 'tunnel' && choice.preview === 'hide')
+        return { title, detail: loud ? 'Внутри · Скрежет кейса' : 'Остановиться внутри', noise:loud,
+          move:{kind:id,from,to:fixed.tunnel} };
+      const danger = tunnelRisk(g, to);
       const detail = id === 'rail' ? g.cargo.carried ? 'Бросок кейса' : g.player.quiet ? 'Прыжок тише' : 'Шумный прыжок'
-        : loud ? 'Скрежет кейса' : 'Можно затаиться';
+        : loud ? 'Скрежет кейса' : 'Сквозной проход';
       return { title, detail: detail + (danger ? ' · Выход на виду' : ''), noise: loud, warning: danger,
         move: { kind: id, from, to } };
     }

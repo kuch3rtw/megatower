@@ -1,0 +1,71 @@
+import plan from './quarters.json';
+import { project } from '../lab/camera';
+import { rooms } from './route';
+import { ease } from './transit';
+
+export const { actions, stool } = plan;
+export type Fixture = keyof typeof actions;
+export const names = { bunk:'Кровать', safe:'Сейф', desk:'Компьютер', board:'Доска Рэна' };
+export const use = { bunk:'Сесть', safe:'Открыть', desk:'Сесть', board:'Осмотреть' };
+export const hints = { bunk:'У окна', safe:'Личный тайник', desk:'Терминал K-17', board:'Схема и заметки' };
+export function focus(id:Fixture) {
+  const [x,y,z] = actions[id].focus;
+  return project(rooms[0],x,y,z);
+}
+
+// Local axes of the two walls on screen. The board and the terminal overlap
+// horizontally but occupy different elevations on the same wall.
+export function fixtureAt(u:number,v:number,slide=0) {
+  const [kx,ky]=project(rooms[0],stool.x,.75,1);
+  if (Math.abs(u-kx)<78 && Math.abs(v-ky-(u-kx)*.5)<37) return 'desk';
+  if (slide) {
+    const [sx,sy]=project(rooms[0],stool.x,stool.park+slide*(stool.out-stool.park),stool.height);
+    if (((u-sx)/58)**2+((v-sy)/32)**2<1) return 'desk';
+  }
+  let nearest: Fixture | undefined, distance = 1;
+  for (const id of Object.keys(actions) as Fixture[]) {
+    const [x,y] = focus(id), dx=u-x, dy=v-y;
+    const d = id==='bunk' ? (dx/165)**2 + ((dy+dx*.5)/105)**2 :
+      (dx/(id==='board'?155:97))**2 + ((dy-dx*.5)/(id==='desk'?76:96))**2;
+    if (d<distance) { nearest=id; distance=d; }
+  }
+  return nearest;
+}
+
+const phase = (p:number,a:number,b:number) => ease(Math.min(1,Math.max(0,(p-a)/(b-a))));
+export class FurnitureAction {
+  current?: Fixture;
+  progress = 0;
+  leaving = false;
+  start(id:Fixture) {
+    this.current=id;
+    this.leaving=false;
+    this.progress=0;
+  }
+  tick(dt:number) {
+    if (!this.current) return;
+    const duration = { bunk:.85, desk:1.55, safe:1.05, board:.48 }[this.current];
+    const prev = this.progress;
+    this.progress=Math.min(1,Math.max(0,prev+(this.leaving?-dt:dt)/duration));
+    if (this.leaving && !this.progress) {
+      this.current=undefined;
+      this.leaving=false;
+    }
+    if (prev<1 && this.progress===1) return this.current;
+  }
+  get slide() { return this.current==='desk' ? phase(this.progress,.14,.53) : 0; }
+  get door() { return this.current==='safe' ? phase(this.progress,.34,.94) : 0; }
+  get pose() {
+    const p=this.progress, desk=this.current==='desk';
+    const sit=desk ? phase(p,.56,1) : this.current==='bunk' ? phase(p,.22,1) : 0;
+    const reach=desk ? phase(p,.06,.24)*(1-phase(p,.45,.68)) : 0;
+    const crouch=this.current==='safe' ? phase(p,.05,.48) : 0;
+    return {
+      sit, desk, reach, crouch, door:this.door, slide:this.slide,
+      height:desk ? stool.height : actions.bunk.seatHeight,
+      // Step back before pulling the stool out, then settle over the seat.
+      dx:this.current==='bunk' ? -.31*sit : crouch*.08,
+      dy:desk ? .41*phase(p,0,.45)*(1-sit)+(stool.out-1.5)*sit : crouch*.19,
+    };
+  }
+}

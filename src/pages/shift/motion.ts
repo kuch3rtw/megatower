@@ -80,7 +80,9 @@ export class Motion {
     const stretch = Math.hypot(...delta) / len;
     for (let i = 8; i < 11; i++) this.bones[id * 16 + i] *= stretch;
   }
-  update(g: Game, previewTime = 0, npc: Guard | undefined = this.watch ? g.patrolGuard : undefined) {
+  update(g: Game, previewTime = 0, npc: Guard | undefined = this.watch ? g.patrolGuard : undefined,
+    duct?: {drop:number; height:number; crawl:number; stroke:number},
+    seat?: {sit:number; height:number; desk:boolean; crouch:number; reach:number; slide:number; door:number}) {
     const attendant = !!npc && npc === g.watch;
     const isPatrol = npc === g.patrolGuard;
     const pursuit = npc?.pursuit;
@@ -127,19 +129,19 @@ export class Motion {
     const crossing = !guard && g.passages.transit && !g.passages.beforeVault;
     const f = g.passages.progress;
     const vault = crossing && g.passages.transit?.id === 'rail' ? sin(PI * f) : 0;
-    const climb = crossing && g.ventilation.changingFloor ? beat(g.ventilation.descent, 0, 1, 0.135) : 0;
-    const rung = g.ventilation.ladderHeight / 0.309;
+    const climb = duct ? beat(duct.drop,0,1,.135) : crossing && g.ventilation.changingFloor ? beat(g.ventilation.descent, 0, 1, 0.135) : 0;
+    const rung = (duct?.height ?? g.ventilation.ladderHeight) / 0.309;
     // Drop the hips before extending the legs. Reverse the transfer at the
     // exit, keeping the chest low until Ren clears the far edge of cover.
     const tunnel = crossing && g.passages.transit?.id === 'tunnel';
-    const edge = tunnel ? Math.min(f / tunnelCover.start, (1 - f) / (1 - tunnelCover.end)) : 0;
+    const edge = duct?.crawl ?? (tunnel ? Math.min(f / tunnelCover.start, (1 - f) / (1 - tunnelCover.end)) : 0);
     const duck = ease(edge / 0.64);
     const crawl = ease((edge - 0.24) / 0.76);
     const brace = ease(edge / 0.55);
     const toss = !guard && g.cargo.parcel.kind === 'flight' ? beat(t - g.cargo.parcel.start, 0, 0.58, 0.16) : 0;
     const bolt = !guard && g.equipment.bolt ? beat(t - g.equipment.bolt.launched, 0, 0.46, 0.15) : 0;
     const fired = g.aim.fired ? beat(t - g.aim.fired.t, 0, 0.34, 0.06) : 0;
-    const quiet = !guard && (g.ventilation.changingFloor
+    const quiet = !guard && !seat && (g.ventilation.changingFloor
       ? g.ventilation.descent > .8 || (g.player.quiet && g.ventilation.descent < .12)
       : g.player.quiet || g.ventilation.inside);
     const turn = npc?.heading ?? g.player.facing;
@@ -218,7 +220,7 @@ export class Motion {
       0.14 * toss -
       0.17 * fired;
     this.lean = lerp(this.lean, leanTarget, damping(17));
-    const lean = lerp(lerp(lerp(this.lean, 0.96, vault), 0.98, duck), 1.33, crawl);
+    let lean = lerp(lerp(lerp(this.lean, 0.96, vault), 0.98, duck), 1.33, crawl);
     // The pelvis tracks the planted leg. Rise as the supporting ankle
     // passes beneath the hip and settle at heel strike, even in quiet mode.
     const sway = rest * (guard ? 2 : 2.5) * sin(t * 1.18) - move * weight * 1.65;
@@ -243,6 +245,12 @@ export class Motion {
       lerp(-11 * low - 6 * bent - 7 * climb, -16, duck) + 12 * crawl,
       lerp(lerp(height, 46, duck), 28, crawl),
     ];
+    if (seat) {
+      hip[2] = lerp(hip[2], seat.height/.0119+9, seat.sit);
+      hip[2] -= seat.crouch*39+seat.reach*15;
+      hip[1] -= seat.crouch*9;
+      lean = lerp(lean, seat.desk ? .18 : .08,seat.sit)+seat.crouch*.45+seat.reach*.64;
+    }
     const torsion =
       move * swing * 0.14 +
       (guard ? limit(yawLag, 0.45) * 0.58 + 0.19 * radio : this.look * 0.32) -
@@ -314,7 +322,7 @@ export class Motion {
       const release = side * cos(PI * rung);
       // Two strokes across two cells. Move a planted palm backwards by
       // exactly the distance travelled, then lift it for the return stroke.
-      const stroke = (2 * ease(f) + i * 0.5) % 1;
+      const stroke = ((duct?.stroke ?? 2 * ease(f)) + i * 0.5) % 1;
       const recovery = Math.max(0, 2 * stroke - 1);
       const pull = stroke < 0.5 ? 1 - 4 * stroke : 2 * ease(recovery) - 1;
       const ankle = mix(
@@ -326,6 +334,10 @@ export class Motion {
         ankle[0] = lerp(ankle[0], side * 14, climb);
         ankle[1] = lerp(ankle[1], 22 - 10 * Math.max(0, release), climb);
         ankle[2] = lerp(ankle[2], 23 - 13 * rungOffset, climb);
+      }
+      if (seat) {
+        ankle[1] = lerp(ankle[1], 35+side*3, seat.sit);
+        ankle[2] = lerp(ankle[2], Math.max(12, hip[2]-49), seat.sit);
       }
       const knee = joint(hipJoint, ankle, [side * (0.075 + 1.6 * crawl), 1, -0.65 * crawl], 40);
       this.segment(leg, hipJoint, knee, 40);
@@ -411,6 +423,11 @@ export class Motion {
         reachTo(vault, [side * 24, 45 - 96 * f, 47]);
         reachTo(brace, [side * 26, 55, 22]);
         if (crawl) reachTo(crawl, [side * 24, 61 + (0.25 / 0.0119) * pull, 15 + sin(PI * recovery) * 15]);
+        if (seat) {
+          reachTo(seat.sit,seat.desk ? [side*16,56,89+sin(9*t+i*3)] : [side*19,28,hip[2]+10]);
+          reachTo(seat.reach,[side*18,67-36*seat.slide,57]);
+          if (!i) reachTo(seat.crouch,[-21-22*seat.door,44-28*seat.door,57]);
+        }
       }
       if (!i && carried) hand = mix([guard ? -44 : -39, 5 + drive * 8, hip[2] + 1], [-12, 88, 45], crawl);
       const wristPos = (this.wrists[i] = init ? hand : mix(this.wrists[i], hand, handSpeed));

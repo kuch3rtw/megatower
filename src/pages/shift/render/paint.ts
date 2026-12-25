@@ -1,3 +1,5 @@
+import { labelWidth, paintLabel } from '../../../shared/ren/label';
+import { floorRing } from '../../../shared/ren/walk';
 import { pt, type Point } from '../../../entities/shift';
 import type { SurfaceLayer } from './surface';
 import type { GeometryLayer } from './geometry';
@@ -30,16 +32,10 @@ export function createPaintLayer(surfaceLayer: SurfaceLayer, geometryLayer: Geom
     ctx.fillRect(p.x - r, p.y - r, 2 * r, 2 * r);
   }
   function ring(p: Point, r: number, color: string, w = 1.6) {
-    output.c.beginPath();
-    output.c.ellipse(p.x, p.y, r, r * 0.5, 0, 0, Math.PI * 2);
-    output.c.strokeStyle = color;
-    output.c.lineWidth = w;
-    output.c.stroke();
+    floorRing(output.c,p,r,color,w);
   }
   function label(p: Point, text: string, color: string, anchor?: Point) {
-    output.c.font = '600 12px -apple-system, sans-serif';
-    output.c.textAlign = 'center';
-    const w = output.c.measureText(text).width + 18;
+    const w = labelWidth(output.c,text);
     const frame = camera.frame;
     const x = Math.max(frame.x + w / 2 + 2, Math.min(frame.x + frame.width - w / 2 - 2, p.x));
     const top = frame.y + 14,
@@ -63,15 +59,7 @@ export function createPaintLayer(surfaceLayer: SurfaceLayer, geometryLayer: Geom
       }
       line(anchor, pt(x, y), color);
     }
-    output.c.beginPath();
-    output.c.roundRect(x - w / 2, y - 12, w, 24, 7);
-    output.c.fillStyle = '#061521f5';
-    output.c.fill();
-    output.c.strokeStyle = color + 'ad';
-    output.c.lineWidth = 1;
-    output.c.stroke();
-    output.c.fillStyle = color;
-    output.c.fillText(text, x, y + 4);
+    paintLabel(output.c,x,y,w,text,color);
     return { x, y, half: w / 2 };
   }
   function shield(p: Point) {

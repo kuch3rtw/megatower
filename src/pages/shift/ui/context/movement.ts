@@ -33,9 +33,10 @@ export const movementContext: ContextRule<State> = ({ g }, panel) => {
     return true;
   }
   if (g.passages.waitingInside) {
-    panel.text('Под стеллажом', g.passages.transit!.to.y > fixed.tunnel.y ? 'Вперёд к лифту' : 'Вперёд к щитку', 'action', 'action');
-    panel.button('Назад', 'back');
-    panel.button('Вперёд', 'forward', 'primary');
+    panel.text('Под стеллажом', 'Выбери точку на полу или сторону выхода', 'action', 'action');
+    const liftAhead = g.passages.transit!.to.y > fixed.tunnel.y;
+    panel.button(liftAhead ? 'К щитку' : 'К лифту', 'back');
+    panel.button(liftAhead ? 'К лифту' : 'К щитку', 'forward', 'primary');
     return true;
   }
   if (g.passages.transit?.id === 'tunnel' && g.passages.progress < tunnelCover.end) {

@@ -1,3 +1,4 @@
+import { walkColor } from '../../../shared/ren/walk';
 import { receivingOrigin, pt, type Point } from '../../../entities/shift';
 import { shaftFrame } from '../framing';
 import { bridge } from '../transit';
@@ -9,7 +10,7 @@ export type SurfaceLayer = ReturnType<typeof createSurfaceLayer>;
 
 export function createSurfaceLayer(canvas: HTMLCanvasElement) {
   const output = { c: canvas.getContext('2d')!, standby: false, backgroundKey: '' };
-  const mint = '#7ff5dc',
+  const mint = walkColor,
     amber = '#ffca76',
     red = '#ff765d';
   const full = (p: Point, z = 0) => ({ ...p, z });

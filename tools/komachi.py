@@ -5,7 +5,9 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from komachi_kit import *
 
 plan=json.loads(Path('src/pages/lab/komachi.json').read_text())
-cols,rows=plan['room']['columns'],plan['room']['rows']
+kitchen = '--kitchen' in sys.argv
+room = plan['kitchen' if kitchen else 'room']
+cols,rows = room['columns'],room['rows']
 out=Path('/tmp/komachi-stage')
 out.mkdir(exist_ok=True)
 w,h=192+(cols+rows)*128,623+(cols+rows)*64
@@ -15,31 +17,59 @@ cam.location=Vector((cols/2,-rows/2,(527+64*(cols+rows)/2-h/2)/156.76734))+direc
 sc.cycles.samples=16
 sc.world.color=(.075,.127,.21)
 rng=random.Random(93)
-for item in plan['furniture']: furniture(**item)
+custom={'bench':booth_seat,'windowTable':window_table,'soloTable':window_table,'ticket':ticket_machine,'staffGate':staff_gate,'cupboard':cupboard}
+for item in plan['stations' if kitchen else 'furniture']:
+    kind=item['kind']
+    if kitchen and kind=='bar':
+        service_pass(item['x'],item['y'])
+    elif kind in custom:
+        w0,d0=plan['fixtures'][kind]
+        custom[kind](item['x']+w0/2,item['y']+d0/2,w0,d0)
+    else:
+        furniture(**item)
 
-rows -= plan['room']['landingDepth']
-entry=plan['room']['entranceX']
+if kitchen:
+    landing=room['sideLanding']
+    cols=landing['x']
+    box(navy,cols+.5,landing["y"]/2,-.25,1,landing["y"],.46)
+    box(teal,cols+.5,0,1.51,1,.13,3.02)
+    for z in (1.35,1.47,2.88,3.05): box(brass,cols+.5,.077,z,1,.055,.054)
+    for j in range(5): box(wood,cols+.1+j*.2,.082,2.16,.145,.061,1.28)
+    entry=None
+    door=plan['passage']['y']
+else:
+    rows -= room['landingDepth']
+    entry=room['entranceX']
+    door=plan['diningDoorY']
 # Slate floor, brass expansion joints and a wave crest set into the stone.
 slate=[mat('Deck',pigment(hexcode),.32,.29,grain=True) for hexcode in ('36515c','324c57','384e58')]
 box(ink,cols/2,rows/2,-.257,cols,rows,.44)
 for x in range(cols):
     for y in range(rows):
-        box(rng.choice(slate) if x>2 else floors[0],x+.5,y+.5,-.05,.994,.994,.1,.011)
-        if x>2: drum(brass,x+.01,y+.01,.001,.04,.003)
-for y in (.05,8.94): box(brass,(cols+3)/2,y,0,cols-3.05,.024,.004)
-for x in (3,cols-.06): box(brass,x,4.5,0,.026,8.94,.004)
-for radius in (1.13,1.22):
-    cord(brass,[(4.56+radius*math.cos(i*math.pi/24),2.52+radius*math.sin(i*math.pi/24),.008) for i in range(49)],.014)
-for row in range(3):
-    for col in range(3-row%2):
-        for r in (.12,.21,.3):
-            cord(gold,[(4.56+(col-1+row%2*.5)*.6+r*math.cos(i*math.pi/12),2.27+.34*row-r*math.sin(i*math.pi/12),.009) for i in range(13)],.012)
+        box(floors[(x+y)%len(floors)] if kitchen and y<door else rng.choice(slate),x+.5,y+.5,-.05,.994,.994,.1,.011)
+        drum(brass,x+.01,y+.01,.001,.04,.003)
+for y in (.05,rows-.06): box(brass,cols/2,y,0,cols-.1,.024,.004)
+for x in (.06,cols-.06): box(brass,x,rows/2,0,.026,rows-.1,.004)
+if kitchen:
+    for i in range(cols*6):
+        box(gold if i%2 else ink,(i+.5)/6,door,.004,.155,.066,.008)
+    for x in (1.5,2.5,3.5):
+        for i in (-1,1): pipe(ice,(x-.1,door+1+.12*i,.008),(x+.02,door+1,.008),.013)
+else:
+    for r in (.38,.445):
+        cord(brass,[(3.5+r*math.cos(i*math.pi/24),3+r*math.sin(i*math.pi/24),.008) for i in range(49)],.011)
+
 for left in (True,False):
     def front(m,u,v,z,w,d,h):
         if left: box(m,u,rows+v,z,w,d,h)
         else: box(m,cols+v,u,z,d,w,h)
     for i in range(cols if left else rows):
-        if left and entry<=i<entry+2: continue
+        if not kitchen and left and entry<=i<entry+2: continue
+        if kitchen and not left:
+            if i>=landing['y']: continue
+            box(steel,cols+1,i+.5,-.227,.042,.98,.412)
+            box(ice,cols+1.025,i+.5,-.16,.02,.57,.029)
+            continue
         front(steel,i+.5,0,-.243,.976,.048,.42)
         front(navy,i+.5,.03,-.25,.89,.036,.32)
         for z in (-.34,-.29,-.24): front(ink,i+.5,.052,z,.7,.014,.026)
@@ -47,57 +77,68 @@ for left in (True,False):
         front(ice if i%3 else honey,i+.5,.056,-.161,.49,.022,.024)
         for a in (.12,.88):front(silver,i+a,.06,-.25,.032,.019,.042)
 
-# Two-cell landing along the front edge, beyond the dining room.
-box(navy,entry+1,rows+.5,-.226,2,1,.418)
-for lane in range(2):
-    x=entry+lane+.5
-    box(steel,x,rows+.5,-.036,.984,.989,.072)
-    box(iron,x,rows+1.018,-.22,.93,.055,.32)
-    for z in (-.234,-.298): box(ink,x,rows+1.05,z,.753,.016,.028)
-    box(honey,x,rows+1.05,-.149,.53,.024,.021)
-    for i in range(6):box(silver,x,rows+.095+i*.16,.004,.825,.021,.009)
-for x in (entry+.045,entry+1.955):
-    box(gold,x,rows+.5,.017,.058,.98,.034)
-    for i in range(5):box(ice,x,rows+.1+i*.2,.041,.039,.115,.012)
-for side in (-1,1):
-    pipe(honey,(entry+1+.24*side,rows+.34,.019),(entry+1,rows+.53,.019),.025)
-# Recess with a real floor and return wall behind the kitchen opening.
-y=plan['passage']['y']
-x=plan['passage']['x']
-box(iron,x/2,y+1,-.05,-x,2,.1)
-box(navy,x,y+1,1.19,.08,2,2.38)
-box(steel,x/2,y,1.19,-x,.09,2.38)
-box(ink,x/2,y+1,2.43,-x,2,.12)
-for i in range(8): box(silver,-.0625-i*.125,y+1,.002,.058,2,.005)
-for a in (y+.045,y+1.955):
+# The east landing uses the same independent passage layer as the quarters.
+if not kitchen:
+    box(navy,entry+1,rows+.5,-.226,2,1,.418)
+    for lane in range(2):
+        x=entry+lane+.5
+        box(steel,x,rows+.5,-.036,.984,.989,.072)
+        box(iron,x,rows+1.018,-.22,.93,.055,.32)
+        for z in (-.234,-.298): box(ink,x,rows+1.05,z,.753,.016,.028)
+        box(honey,x,rows+1.05,-.149,.53,.024,.021)
+        for i in range(6):box(silver,x,rows+.095+i*.16,.004,.825,.021,.009)
+    for x in (entry+.045,entry+1.955):
+        box(gold,x,rows+.5,.017,.058,.98,.034)
+        for i in range(5):box(ice,x,rows+.1+i*.2,.041,.039,.115,.012)
+    for side in (-1,1):
+        pipe(honey,(entry+1+.24*side,rows+.34,.019),(entry+1,rows+.53,.019),.025)
+# Both doorways now end at the cut edge. The independent landing and
+# animated leaf supply the depth without a second floor behind the wall.
+y=door
+span=plan['serviceDoor']['span']
+for a in (y+.045,y+span-.045):
     box(iron,0,a,1.2,.19,.09,2.4)
     box(honey,.105,a,1.18,.012,.016,2.34)
-    box(warm,x/2,a,.022,-x,.032,.022)
-box(ink,0,y+1,2.7,.18,2,.66)
-box(warm,.105,y+1,2.44,.023,1.84,.045)
-
-lamp((-.48,1,1.91),24,1,(1,.36,.09),(-.54,.34,0))
-
-# Kitchen pass and lacquered slats.
-box(ink,-.094,5.5,1.51,.19,7,3.04)
-for i in range(56):
-    box(wood,.017,2.064+i*.125,1.6,.062,.098,2.98)
-for i in range(28):
-    for j in range(4):box(teal,.055,2.125+i*.25,1.26+j*.186,.05,.244,.18)
-for z in (1.94,2.96,3.08): box(lacquer,0,5.5,z,.23,7,.1)
-box(iron,.108,5,2.48,.134,3.24,.829)
-box(lacquer,.18,5,2.48,.035,3.16,.754)
-for z in (2.146,2.814): box(warm,.204,5,z,.018,3.05,.02)
-stamp(honey,'K O M A C H I',.209,5,2.477,.385,True)
-for i,s in enumerate(('醤油','味噌','塩麺','焼豚','玉子')):
-    a=2.2+i*.215
-    box(cream,.1,a,2.47,.05,.201,.735)
-    for j,t in enumerate(s): stamp(ink,t,.129,a,2.68-j*.188,.15,True)
-    stamp(lacquer,str(300+100*i),.129,a,2.252,.091,True)
-box(steel,.23,7.56,2.515,.49,1.63,.69,.05)
-for i in range(9): box(ink,.48,7.56,2.297+i*.054,.037,1.44,.032)
-box(honey,.45,7.56,2.176,.059,1.49,.051)
-for a in plan["lanterns"]: lantern(a,2.444)
+box(ink,0,y+span/2,2.7,.18,span,.66)
+box(warm,.105,y+span/2,2.44,.023,span-.16,.045)
+lamp((.28,y+.91,2.26),27,1,(1,.36,.09),(.65,y+.34,0))
+for z in (2.43,2.96,3.08): box(lacquer,0,y/2,z,.23,y,.1)
+if kitchen:
+    box(ink,-.094,y/2,1.51,.19,y,3.04)
+    for i in range(y*8): box(wood,.017,.064+i*.125,1.6,.062,.098,2.98)
+    for i in range(y*4):
+        for j in range(5):box(teal,.055,.125+i*.25,1.26+j*.186,.05,.244,.18)
+    box(steel,.23,2,2.58,.49,1.91,.64,.05)
+    for i in range(9): box(ink,.48,2,2.38+i*.054,.037,1.69,.032)
+    box(honey,.45,2,2.245,.059,1.72,.051)
+    for i,s in enumerate(('醤油','味噌','塩麺')):
+        a=.33+i*.215
+        box(cream,.1,a,2.47,.05,.201,.735)
+        for j,t in enumerate(s): stamp(ink,t,.129,a,2.68-j*.188,.15,True)
+        stamp(lacquer,str(300+100*i),.129,a,2.252,.091,True)
+else:
+    # The pass is genuinely open. The live kitchen is composited behind it.
+    box(ink,-.08,y/2,.557,.16,y,1.12)
+    box(wood,-.08,y/2,2.72,.19,y,.65)
+    box(iron,-.08,.5,1.66,.19,1,1.61)
+    for i in range(6):box(wood,.035,.075+i*.15,1.72,.063,.116,1.46)
+    for a in (1,y-.04):box(brass,.026,a,1.76,.13,.06,1.34)
+    box(steel,-.033,3,1.123,.102,4,.119)
+    box(honey,-.074,3,2.367,.062,3.95,.046)
+    for i in range(8):
+        a=1.25+i*.49
+        box(lacquer if i%2 else teal,-.04,a,2.284,.04,.468,.216)
+        stamp(cream,'麺' if i%2 else '小',-.011,a,2.285,.14,True)
+    mid=2.57
+    box(iron,.108,mid,2.73,.134,3.24,.665)
+    box(lacquer,.18,mid,2.73,.035,3.16,.604)
+    for z in (2.478,2.991): box(warm,.204,mid,z,.018,3.05,.02)
+    stamp(honey,'K O M A C H I',.209,mid,2.726,.385,True)
+    for i in (1.05,3,4.92):
+        for j,m in enumerate((orange,cream,teal)):
+            drum(m,.17+j*.147,i,1.198,.061,.163)
+            drum(iron,.17+j*.147,i,1.36,.055,.035)
+for a in plan['kitchenLanterns' if kitchen else 'lanterns']: lantern(a,2.444)
 
 # Panoramic illuminated skyline behind the hanging koi.
 sky=mat('Dusk',(.01,.085,.17),.06,.36,.82)
@@ -116,31 +157,34 @@ box(navy,cols/2,0,.42,cols,.21,.84)
 for i in range(cols*5):box(wood,.1+.2*i,.115,.38,.158,.074,.72)
 for z in (.12,.811,3.048):box(iron,cols/2,0,z,cols,.325,.169)
 for z in (.19,.9,2.96):box(ice,cols/2,.141,z,cols-.12,.032,.026)
-for a in (0,1.35,3.08,4.81,6.55,7.94):
+for a in [cols*i/4 for i in range(5)]:
     box(steel,a,0,1.91,.068,.186,2.12)
     box(brass,a,.101,1.91,.022,.041,2.07)
 for i in range(cols):
     box(steel,i+.5,0,3.126,.985,.283,.035)
     box(brass,i+.5,.167,3.072,.981,.014,.025)
     box(ice,i+.5,.17,3.025,.795,.017,.013)
-box(steel,0,1,3.06,.21,2,.087)
-for a,b in [(0,9),(cols,0),(0,0)]:
+box(steel,0,door+1,3.06,.21,2,.087)
+for a,b in [(0,rows),(cols,0),(0,0)]:
     box(iron,a,b,1.548,.175,.175,3.096)
     for z in (.23,1.01,2.94):box(brass,a,b,z,.192,.192,.056)
-koi(*plan["koi"])
-for a in plan['shelves']:
-    box(wood,a,.269,.863,.54,.56,.08)
-    box(brass,a,.413,.799,.062,.234,.06)
-    drum(cream,a,.33,.903,.147,.217)
-    for j in range(11):
-        u=rng.uniform(-.24,.24)
-        cord(teal,[(a,.33,1.1),(a+u*.44,.33,1.295),(a+u,.36,1.26+rng.random()*.32)],.019)
-# Worktop lights, spill from the aquarium and pendant.
-lamp((3.42,.68,2.12),59,1.86,(1,.186,.033),(3.68,2,0))
-for a in (1.36,5.99):lamp((a,.4,2.47),104,1.86,(.045,.59,1),(a,2.36,0))
-lamp((1.17,5.55,4.6),264,4,(1,.674,.407),(1,5,0))
-lamp((5.72,6.66,4.48),291,3,(1,.557,.272),(6.9,6,.5))
-lamp((7.31,2.4,4.6),207,2.6,(1,.57,.27),(7,2,1))
-lamp((9.61,4.72,3.23),206,3,(.183,.624,1),(4.5,4.2,.21))
-lamp((4.7,10,3.82),163,4,(.45,.67,1),(2,6,1))
-render_room(out,'komachi')
+if kitchen:
+    # Copper steam lines and a glowing enamel kitchen sign across the transom.
+    for z in (2.82,2.96):
+        pipe(brass,(.1,.22,z),(cols-.1,.22,z),.045)
+        for i in range(cols): pipe(iron,(i+.43,.22,z),(i+.56,.22,z),.065)
+    box(iron,2.5,.23,2.2,2.67,.17,.81,.045)
+    box(teal,2.5,.33,2.2,2.54,.06,.71,.036)
+    stamp(honey,'K O M A C H I',2.5,.371,2.27,.286)
+    stamp(ice,'仕 込 み',2.5,.371,2.025,.155)
+    lamp((.72,2,2.12),38,1.1,(1,.38,.09),(.5,2.36,1.35))
+else:
+    koi(*plan['koi'])
+    lamp((2.42,.68,2.12),59,1.86,(1,.186,.033),(2.68,2,0))
+for a in (1.36,cols-1):lamp((a,.4,2.47),92,1.86,(.045,.59,1),(a,2.36,0))
+lamp((1.17,4.55,4.6),264,4,(1,.674,.407),(1,4,0))
+lamp((cols-.9,4.66,4.48),238,3,(1,.557,.272),(cols-2,4,.5))
+lamp((cols-1,2.4,4.6),174,2.6,(1,.57,.27),(cols-2,2,1))
+lamp((cols+.61,3.72,3.23),206,3,(.183,.624,1),(cols/2,3,.21))
+lamp((3.7,7,3.82),163,4,(.45,.67,1),(2,5,1))
+render_room(out,'kitchen' if kitchen else 'komachi')

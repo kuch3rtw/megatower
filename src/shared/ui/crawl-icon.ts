@@ -1,0 +1,1 @@
+export const crawlPath = 'M3 19V5H29V19M8 16H24M19 11L24 16L19 21M3 26H29';

@@ -1,4 +1,4 @@
-@import './action-arc.css';
+main:has(#action-arc.scout:not([hidden])) #detail { visibility: hidden; }
 :root {
   color-scheme: dark;
   --a: #79f1da;
@@ -333,7 +333,8 @@ footer > .feedback {
 #steal.cancel::after {
   display: none;
 }
-#drop {
+#return-deck { white-space:nowrap; }
+#return-deck, #drop {
   color: var(--amber);
   background: #101e2bf5;
   border-color: #ffc16f88;

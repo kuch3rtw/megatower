@@ -1,6 +1,6 @@
 import { onSign, receivingSign } from '../receiving-sign';
 import { portal, dist, fixtures, hitPanel, names, pt, relay, type InteractionId, type Item, type Game, type Point } from '../../../entities/shift';
-import { doorwayStep, hitsCase, vaultFloor } from '../vaultTap';
+import { doorwayStep, hitsCase } from '../vaultTap';
 import { ventHit, ventScreen } from '../ventilation';
 import { inspectItem } from '../ui/context/items';
 import type { ShiftSession, Sync, View } from './session';
@@ -43,9 +43,6 @@ export function sceneTarget(g: Game, view: Picking, { p, origin, pressedGuard }:
   if (g.door10.inside) return { cell: floor(p) };
   const cell = floor(p);
   const q = doorwayStep(g, cell, p, screen, camera.s, paused) ?? cell;
-  // Keep the walkable cell behind the load usable even inside the stop radius.
-  if (!g.passages.waitingInside && g.player.route.length && !paused && dist(p, screen(g.player.pos, 1 + g.lift.platformHeight)) < 17 &&
-      !g.targets.near('lift', q) && !vaultFloor(g, q)) return { stop: true } as const;
   return { cell: q };
 }
 
@@ -75,7 +72,7 @@ export function createTap(state: Pick<ShiftSession, 'game' | 'paused' | 'aim' | 
       if (typeof target === 'string') {
         const cell = relay[target];
         state.choice = { room: 'vent', id: target, position: cell, cell, offset: offset(p, ventScreen(screen, cell)) };
-      } else if (target) g.player.go(target, paused);
+      } else if (target) g.player.walk(target, paused);
       sync();
       return;
     }
@@ -101,8 +98,7 @@ export function createTap(state: Pick<ShiftSession, 'game' | 'paused' | 'aim' | 
             position: id === '10' ? g.door10.landing : fixtures[id].def.at(g),
             offset: offset(sign ? screen(portal, 1.2) : p, base),
           };
-        } else if (target.stop) g.player.stop();
-        else if (target.cell) g.player.go(target.cell, paused);
+        } else if (target.cell) g.player.walk(target.cell, paused);
       }
       sync();
       return;

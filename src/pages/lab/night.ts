@@ -20,13 +20,13 @@ function light(c: Brush, x: number, y: number, r: number, tint: string, aspect =
 export function komachiLight(c: Brush, room: Room) {
   c.save();
   c.globalCompositeOperation = 'screen';
-  for (const y of plan.lanterns) {
+  for (const y of room.sideLanding ? plan.kitchenLanterns : plan.lanterns) {
     const [u,v] = project(room,.52,y,2.444);
     light(c,u,v,174,'#ff63088c');
     light(c,u,v,64,'#ffb03d75');
   }
   const [x,y,z] = plan.koi;
-  for (const dx of [.1,.82,1.95]) {
+  if (!room.sideLanding) for (const dx of [.1,.82,1.95]) {
     const [u,v] = project(room,x+dx,y,z);
     light(c,u,v,196,'#ff4a124c');
   }

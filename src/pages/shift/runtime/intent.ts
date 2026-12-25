@@ -1,3 +1,4 @@
+import { tunnelRisk } from '../tunnel';
 import type { GuardPlan } from './guard';
 import { ventHit } from '../ventilation';
 import { ventCaption } from './action-arc';
@@ -15,7 +16,7 @@ export type Intent = {
 
 export function previewTap(g: Game, view: Picking, press: Press, paused: boolean): Intent | undefined {
   if (!g.started || g.locked || g.door10.progress < 1 ||
-      g.passages.transit || g.player.hidden || g.ventilation.changingFloor) return;
+      (g.passages.transit && !g.passages.waitingInside) || g.player.hidden || g.ventilation.changingFloor) return;
   if (g.ventilation.inside) {
     if (g.devices.cutting) return;
     const vent = ventHit(view.camera, g, press.p);
@@ -25,13 +26,15 @@ export function previewTap(g: Game, view: Picking, press: Press, paused: boolean
   }
   const target = sceneTarget(g, view, press, paused);
   if (target.scenery) return;
-  if (target.stop) return { label: 'Стоп', steps: g.routes.prefix(false) };
   if (target.guard) return { label: target.guard === 'watch' ? 'Дежурный · №10' : 'Патрульный · №09' };
   if (target.receiving) return previewItem(g, '10', paused);
   if (target.id) return previewItem(g, target.id, paused);
   if (target.cell) {
     const steps = g.player.planWalk(target.cell, paused);
-    if (steps) return { label: 'Идти', steps };
+    if (steps) {
+      const exposed = g.passages.waitingInside && steps.some(p => tunnelRisk(g, p));
+      return { label: exposed ? 'Путь на виду' : 'Идти', steps };
+    }
     if (!g.routes.blockedByVault(target.cell)) return { label: 'Нет прохода', blocked: true };
   }
   return lockedDoor(g);

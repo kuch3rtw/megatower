@@ -77,7 +77,7 @@ function caption(g: Game, choice: ActionChoice) {
     case 'barrel': return 'Сдвинуть';
     case 'light': return g.props.power ? 'Погасить' : 'Включить';
     case 'radio': return g.props.radioAt ? 'Отменить' : 'Завести';
-    case 'tunnel': return g.passages.waitingInside ? 'Выйти' : g.cargo.carried ? 'Протолкнуть' : 'Проползти';
+    case 'tunnel': return g.passages.waitingInside ? 'Выйти' : 'Проползти';
     case 'rail': return g.cargo.carried ? 'Перебросить' : 'Прыгнуть';
     default: return g.actions.label(id);
   }
@@ -92,16 +92,18 @@ export function arcActions(g: Game, choice: ActionChoice, paused: boolean) {
       : choice.room !== 'guard' && choice.id !== '10' && isItem(choice.id) ? g.actions.planInteraction(choice.id, paused) : true;
     if (!reachable) effect = { ...effect, blocked: true, warning: true, noise: false, detail: 'Нет подхода' };
   }
-  const exit = g.passages.exitFor(choice.position);
-  if (exit && effect && !effect.blocked && g.passages.blocked(exit))
-    effect = { ...effect, warning: true, blocked: true, detail: 'У выхода охранник', move: undefined, noise: false };
+  if (g.passages.waitingInside && id === 'tunnel' && !g.passages.exitFor(fixed.tunnel,'tunnel') && effect)
+    effect = { ...effect, warning:true, blocked:true, detail:'Оба выхода заняты охраной' };
   const use = choice.room === 'guard'
     ? !!plan && !plan.inspect && !plan.disabled && !!(plan.steal || plan.meeting)
     : !!effect && !effect.blocked;
-  const walkSteps = plan ? plan.walkSteps : g.player.planWalk(cell, paused);
+  const hide = id === 'tunnel' && !g.passages.waitingInside && use;
+  const walkSteps = id === 'tunnel'
+    ? (hide ? g.actions.planInteraction('tunnel', paused)?.steps : undefined)
+    : plan ? plan.walkSteps : g.player.planWalk(cell, paused);
   const walk = !!walkSteps?.length && !(g.passages.waitingInside && g.passages.blocked(walkSteps[0])) && !(id === 'case' && g.cargo.behindDoor);
   const steps = plan && use && choice.preview !== 'walk' ? plan.steps : walk ? walkSteps : undefined;
-  return { effect, use, walk, steps };
+  return { effect, use, walk, steps, hide };
 }
 
 export function updateActionArc(state: State, { camera, screen, itemPin }: View) {
@@ -131,7 +133,7 @@ export function updateActionArc(state: State, { camera, screen, itemPin }: View)
   const plan = choice.room === 'guard' ? choice.plan : undefined;
   const base = choice.room === 'vent' ? ventScreen(screen, cell) : screen(cell);
   const p = pt(base.x + offset.x * camera.s, base.y + offset.y * camera.s);
-  const { effect, use, walk, steps } = arcActions(g, choice, paused);
+  const { effect, use, walk, steps, hide } = arcActions(g, choice, paused);
   const cardOnly = !walk && !use;
   const target = plan ? screen(guardFor(g, plan.id)!.pos, 1.15)
     : choice.room === 'vent' ? ventPin(camera, choice.id)
@@ -139,6 +141,7 @@ export function updateActionArc(state: State, { camera, screen, itemPin }: View)
   // The reticle follows a walking guard, but the controls stay at the original tap.
   const anchor = plan ? screen(choice.position, 1.15) : target;
   const layout = arcLayout(anchor, camera.arcFrame, walk && use, cardOnly, Math.min(55, (plan ? 129 : 80) * camera.s));
+  if (hide && walk) layout.x = Math.max(camera.arcFrame.x+138,Math.min(layout.x,camera.arcFrame.x+camera.arcFrame.width-138));
   if (plan?.forecast && !layout.below) {
     const post = screen(plan.forecast.stop.p);
     const silhouette = Math.min(1.35, Math.max(.8, camera.s * 4)) * 58;
@@ -151,7 +154,7 @@ export function updateActionArc(state: State, { camera, screen, itemPin }: View)
   const name = arcTitle(choice) + (plan ? ' · ' + (plan.id === 'watch' ? '№10' : '№09') : '');
   const hint = choice.preview === 'walk' ? plan ? 'Без ожидания и кражи' : 'Только подойти'
     : choice.room === 'guard' && plan ? guardHint(g, plan) : choice.effect?.detail;
-  paintArc(layout, target, name, hint || caption(g, choice), walk, use, !!plan, camera.s);
+  paintArc(layout, target, name, hint || caption(g, choice), walk, use, !!plan, camera.s, hide);
   const label = element('arc-label');
   const text = use ? caption(g, choice) : '';
   if (label.textContent !== text) label.textContent = text;
@@ -177,7 +180,7 @@ export function bindActionArc(state: State, sync: Sync, finish: () => void, sign
     if (state.choice && e.target instanceof Element && !e.target.closest('#action-arc,canvas')) dismiss();
   }, { signal, capture: true });
   element('arc-dismiss').addEventListener('click', dismiss, { signal });
-  for (const action of ['walk', 'use'] as const) {
+  for (const action of ['walk', 'hide', 'use'] as const) {
     const button = element('arc-' + action);
     function preview(active: boolean) {
       if (!state.choice) return;
@@ -195,10 +198,15 @@ export function bindActionArc(state: State, sync: Sync, finish: () => void, sign
         if (choice.room === 'guard') {
           const plan = choice.plan ?? guardPlan(g, choice.id, choice.cell, paused);
           if (action === 'walk') {
-            if (plan.walk) g.player.go(plan.walk, paused);
+            if (plan.walk) g.player.walk(plan.walk, paused);
           } else if (plan.meeting && !plan.disabled) g.theft.intercept(plan.meeting, paused);
           else if (plan.steal && !plan.disabled) g.theft.approachPass(choice.id, plan.steal, paused);
-        } else if (action === 'walk') g.player.go(choice.cell, paused);
+        } else if (action === 'hide' && choice.id === 'tunnel') g.actions.hideInTunnel(paused);
+        else if (action === 'walk') {
+          const cell = choice.id === 'tunnel' && !g.passages.waitingInside
+            ? g.actions.planInteraction('tunnel',paused)?.steps.at(-1) : choice.cell;
+          if (cell) g.player.walk(cell, paused);
+        }
         else if (choice.room === 'vent') g.ventilation.operate(choice.id, paused);
         else if (choice.id === '10') g.transfer.approach(paused);
         else fixtures[choice.id].activate(g, paused);

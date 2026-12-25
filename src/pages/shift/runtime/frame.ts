@@ -1,3 +1,4 @@
+import type { createRenMenu } from '../../../shared/ren/menu';
 import { createOrientation } from '../orientation';
 import { createAccessFocus, createCargoFocus } from '../access';
 import { updateActionArc } from './action-arc';
@@ -12,7 +13,7 @@ const receivingSounds = new Set(['step', 'alarm', 'siren', 'dispatch', 'coin', '
 type Gestures = { zoomTo: Zoom; cancel(): void; readonly throwAt?: Point; readonly pressed?: Item; readonly press?: Press };
 
 export function createFrame(state: ShiftSession, view: View,
-  gestures: Gestures, dialog: Pick<HTMLDialogElement, 'open'>, sync: Sync, finish: () => void,
+  gestures: Gestures, menu: ReturnType<typeof createRenMenu>, dialog: Pick<HTMLDialogElement, 'open'>, sync: Sync, finish: () => void,
   audio: Pick<SessionSound, 'motor' | 'step' | 'cue'>, sample?: (now: number, continuous: boolean) => void) {
   const { camera, draw } = view;
   const orientation = createOrientation();
@@ -51,10 +52,11 @@ export function createFrame(state: ShiftSession, view: View,
       g,
       guide && !g.chase.local && g.zone.warehouse && !g.locked && !g.security.alarm && !paused && !aim && !throwAt,
     );
-    const showAdvice = shows(hintMode, 'advice');
+    if (g.locked || paused || dialog.open || g.player.route.length) menu.close();
+    const showAdvice = !menu.layout && shows(hintMode, 'advice');
     const arc = updateActionArc(state, view);
     const choice = state.choice;
-    const holding = press && g.started && !g.passages.transit && !g.player.hidden;
+    const holding = press && g.started && (!g.passages.transit || g.passages.waitingInside) && !g.player.hidden;
     const selected = pressed === 'rail' || pressed === 'tunnel' ? pressed : g.player.focus;
     const focus = choice?.id ?? selected;
     const pass = !g.started && state.inspectPass ? state.inspectPass : focus === '10' ? '10' :
@@ -65,7 +67,7 @@ export function createFrame(state: ShiftSession, view: View,
     const guiding = !!state.goal || !!state.access;
     sync(guiding ? undefined : hint, true);
     draw(g, now, {
-      arc, access: pass ? state.access : undefined, effect: choice?.effect,
+      arc: arc ?? menu.layout, access: pass ? state.access : undefined, effect: choice?.effect,
       intro: orientation(g, showAdvice && !guiding && !g.theft.pending && !aim && !choice && !holding && !paused),
       preview: choice && arc
         ? () => {

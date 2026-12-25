@@ -1,9 +1,12 @@
-import type { CargoView, ChaseView, EquipmentCommands, EventsCommands, PatrolView, SecurityView } from '../ports';
+import type { PlayerView, TargetsView, CargoView, ChaseView, EquipmentCommands, EventsCommands, PatrolView, SecurityView } from '../ports';
 import { pace, rideDuration, liftDrop, pt, Sound } from '../world';
 import { SessionSystem } from './mission-system';
 
 type Dependencies = {
   readonly capture: boolean;
+  readonly locked: boolean;
+  readonly player: Pick<PlayerView,'route'|'hidden'|'queued'>;
+  readonly targets: Pick<TargetsView,'near'>;
   readonly cargo: Pick<CargoView, 'carried'>;
   readonly chase: Pick<ChaseView, 'local'>;
   readonly equipment: Pick<EquipmentCommands, 'disableOptic'>;
@@ -21,9 +24,21 @@ type Dependencies = {
 export class Lift extends SessionSystem<Dependencies> {
   private ride = 1;
   // The trip is outside mission time. Keep Ren and the cargo on the deck
-  // until the lower stop, then let the result screen consume the win.
+  // until the lower stop, where the hub can take over the platform.
   departing = false;
   private settling = 0;
+  returned = false;
+  get canReturn() {
+    const g=this.context;
+    return g.started && !g.locked && !this.moving && !g.cargo.carried && !g.player.hidden &&
+      !g.player.route.length && !g.player.queued && g.targets.near('lift');
+  }
+
+  returnEmpty() {
+    if (!this.canReturn || !this.depart()) return false;
+    this.context.events.play('power');
+    return true;
+  }
   get moving() {
     return this.ascending || (this.departing && this.ride > 0);
   }
@@ -62,7 +77,10 @@ export class Lift extends SessionSystem<Dependencies> {
       if (this.ride > 0) {
         this.ride = Math.max(0, this.ride - dt / rideDuration);
         if (this.ride === 0) g.events.play('impact');
-      } else if ((this.settling += dt) >= 0.2 * pace) g.win();
+      } else if ((this.settling += dt) >= 0.2 * pace) {
+        if (g.cargo.carried) g.win();
+        else this.returned=true;
+      }
       return;
     }
     if (this.ascending) {
@@ -72,30 +90,33 @@ export class Lift extends SessionSystem<Dependencies> {
     }
   }
 
-  use(): Sound | false {
-    const g = this.context;
-    if (g.cargo.carried) {
-      if (g.patrol.mode === 'aim' || g.patrolGuard.suspicion > 0 || (g.capture && (g.watch?.visible || g.chase.local))) {
-        g.events.note('Сначала уйди из поля зрения', 'feedback', 'Рэн на виду');
-        return false;
-      }
-      if (g.security.alarm) {
-        g.events.note(g.security.title + '. Лифт заблокирован');
-        return false;
-      }
-      this.departing = true;
-      g.equipment.disableOptic();
-      g.events.clearMessage();
-      g.patrolGuard.loseSight();
-      return 'power';
-    } else {
-      const heard = g.events.noise(pt(6, 6), 10);
-      g.events.note(heard ? 'Охранник идёт проверять лифт' : 'Звонок остался без ответа');
-      return 'radio';
+  private depart() {
+    const g=this.context;
+    if (g.patrol.mode === 'aim' || g.patrolGuard.suspicion > 0 || (g.capture && (g.watch?.visible || g.chase.local))) {
+      g.events.note('Сначала уйди из поля зрения', 'feedback', 'Рэн на виду');
+      return false;
     }
+    if (g.security.alarm) {
+      g.events.note(g.security.title + '. Лифт заблокирован');
+      return false;
+    }
+    this.departing = true;
+    g.equipment.disableOptic();
+    g.events.clearMessage();
+    g.patrolGuard.loseSight();
+    return true;
+  }
+
+  use(): Sound | false {
+    const g=this.context;
+    if (g.cargo.carried) return this.depart() ? 'power' : false;
+    const heard = g.events.noise(pt(6, 6), 10);
+    g.events.note(heard ? 'Охранник идёт проверять лифт' : 'Звонок остался без ответа');
+    return 'radio';
   }
 
   restoreForForecast(source: this) {
+    this.returned = source.returned;
     this.ride = source.ride;
     this.departing = source.departing;
     this.settling = source.settling;

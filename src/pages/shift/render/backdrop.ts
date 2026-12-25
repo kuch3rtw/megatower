@@ -1,3 +1,4 @@
+import { rearOpacity } from '../../../shared/ren/levels';
 import { fixed, Game, pt } from '../../../entities/shift';
 import { passingTrain } from '../transit';
 import { roomWidth, roomHeight, centerU } from '../projection';
@@ -92,7 +93,6 @@ export function createBackdropLayer(surfaceLayer: SurfaceLayer, paintLayer: Pain
 
   // Fade whole floors in the same order at a doorway or a vertical connection.
   const frontOpacity = (blend: number) => ease((1 - blend) * 2);
-  const rearOpacity = (blend: number) => ease(blend * 3);
 
   return { rearOpacity, drawSky, frontOpacity, paintBackdrop };
 }
