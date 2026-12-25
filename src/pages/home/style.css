@@ -39,3 +39,21 @@ nav.lift-controls button { pointer-events:auto; position:static; transform:none;
 nav.lift-controls button:last-child { background:#312114; color:#ffd997; border-color:#ffb451 }
 nav .exit-sign { position:absolute; padding:0; border-radius:0; background:transparent; touch-action:manipulation }
 nav .exit-sign:focus-visible { outline:2px solid #b7faff }
+
+.speech-mark { position:absolute; top:0; left:0; width:38px; height:38px; padding:4px; background:transparent; color:#88ffe4; touch-action:manipulation }
+.speech-mark.lead { color:#ffcb78 }
+.speech-mark svg { display:block; stroke:currentColor; stroke-width:1.75; stroke-linejoin:round; fill:#061c29; filter:drop-shadow(0 2px 3px #00101a) }
+.speech-mark.lead svg { filter:drop-shadow(0 0 4px #ff832979) }
+.speech-mark path+path { stroke-width:3; stroke-linecap:round }
+.conversation { width:min(356px,92vw); margin:auto auto max(5dvh,env(safe-area-inset-bottom)); color:#edf9ff; background:#0a1c2afc; border:1px solid #639398; border-radius:16px; padding:18px; box-shadow:0 12px 50px #010811ab }
+.conversation::backdrop { background:#02091366 }
+.speaker,.replies { display:flex; align-items:center; gap:12px }
+.speaker canvas { width:56px; height:56px; border-radius:12px; border:1px solid #69e2c4; background:#102f40 }
+.speaker h2 { font-size:19px; margin:3px 0 0 }
+.speaker small { font-size:11px }
+.conversation p { line-height:1.5; margin:14px 0 18px }
+.replies button { flex:1; padding:12px 6px; min-height:44px }
+.replies button+button { background:#153448; color:#c4e7f2 }
+.objective { color:#ffcf88; font-size:14px; font-weight:650 }
+footer:has(button:not([hidden])) .objective { display:none }
+@media(max-height:520px){.conversation{margin:auto}.objective{font-size:12px}}

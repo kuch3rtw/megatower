@@ -3,7 +3,8 @@ import type { Cell } from '../lab/path';
 import type { Fixture } from './furnishings';
 import { planWalk, walk, type Area, type Exit } from './route';
 
-type Goal = Exit | Fixture | 'floor';
+export type Interaction = Exit | Fixture | 'cook' | 'customer';
+type Goal = Interaction | 'floor';
 type Route = { steps: Cell[]; goal: Goal };
 const empty: readonly Cell[] = [];
 

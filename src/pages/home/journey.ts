@@ -22,7 +22,7 @@ export function journey(canvas:HTMLCanvasElement,nav:HTMLElement,status:HTMLElem
   const c=canvas.getContext('2d')!;
   let mode:Mode='enter', heading=Math.PI, intent:'lift'|'platform'|undefined;
   let camera={x:0,y:0,scale:1};
-  let ready=false, delivered=false;
+  let ready=false, carrying=false;
   function controls(text:string,buttons:[string,()=>void][]=[]){
     nav.classList.toggle('lift-controls',mode==='select');
     status.textContent=text;
@@ -134,7 +134,7 @@ export function journey(canvas:HTMLCanvasElement,nav:HTMLElement,status:HTMLElem
       view.docking=Math.max(0,view.docking-dt/1.15);
       if(!view.docking) {
         floor();
-        status.textContent=delivered ? 'К-17 доставлен · Вылазка завершена' : 'Можно вернуться в Komachi или снова подняться';
+        status.textContent=carrying ? 'Кейс К-17 у Рэна' : 'Можно вернуться в Komachi или снова подняться';
       }
     } else if(mode==='dock'){
       view.docking=Math.min(1,view.docking+dt/1.15);
@@ -155,7 +155,7 @@ export function journey(canvas:HTMLCanvasElement,nav:HTMLElement,status:HTMLElem
     pick,
     fromWarehouse(trip:ReturnTrip) {
       mode='loading';
-      delivered=trip.won;
+      carrying=trip.carrying;
       heading=trip.facing;
       view.technical=true;
       view.docking=1;
@@ -165,7 +165,7 @@ export function journey(canvas:HTMLCanvasElement,nav:HTMLElement,status:HTMLElem
       intent=undefined;
       title.textContent='Технический этаж';
       label.textContent='СЛУЖЕБНЫЙ УРОВЕНЬ';
-      controls(delivered ? 'К-17 доставлен' : 'Возвращение со склада');
+      controls(carrying ? 'Возвращение с К-17' : 'Возвращение со склада');
     },
     undock(){mode='unload';},
     suspend:hooks.suspend,

@@ -37,3 +37,24 @@ it('refreshes workshop attachments in place even with motion reduction enabled',
     for (let id = 20; id <= 25; id++) expect(model.bones[id * 16 + 15]).toBe(Number(enabled));
   }
 });
+
+it('keeps K-17 attached to the same hand after extraction and clears it on handoff',()=>{
+  const kit:Kit={loadout:[],armored:false};
+  const game=new Game(kit.loadout,kit.armored);
+  const mission=new Motion(false), hub=new RenMotion(kit);
+  game.cargo.parcel={kind:'ren'};
+  for(let i=0;i<60;i++){
+    const t=i/20;
+    const pos=pt(6,7-i/20);
+    game.player.pos=pos;
+    game.player.facing=t;
+    game.player.route=i>5 ? [pos] : [];
+    game.player.quiet=i>30;
+    mission.update(game,t);
+    hub.update(t,t,pos,i>5,game.player.quiet,undefined,true);
+    expect(hub.bones[19*16+15]).toBe(1);
+    expect(hub.bones).toEqual(mission.bones);
+  }
+  hub.update(3,3,game.player.pos);
+  expect(hub.bones[19*16+15]).toBe(0);
+});

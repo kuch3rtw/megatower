@@ -1,8 +1,6 @@
 import { createRenControls } from '../../shared/ren/controls';
 import type { Cell } from '../lab/path';
-import type { Fixture } from './furnishings';
-import type { HubWalk } from './hub-walk';
-import type { Exit } from './route';
+import type { HubWalk, Interaction } from './hub-walk';
 
 type Hub = {
   walk(): Pick<HubWalk, 'moving' | 'paused' | 'go' | 'stop' | 'resume' | 'cancel'>;
@@ -18,13 +16,13 @@ export function createHubRen(hub: Hub) {
     hub.status(hub.walk().moving ? 'Коснись Рэна, чтобы остановиться' : 'Коснись Рэна, чтобы открыть меню');
   }
 
-  function go(to: Cell, goal?: Exit | Fixture) {
+  function go(to: Cell, goal?: Interaction) {
     if (!hub.walk().go(to, goal)) return;
     hub.leave();
     showDestination();
   }
 
-  return createRenControls<{ to: Cell; goal: Exit | Fixture }>({
+  return createRenControls<{ to: Cell; goal: Interaction }>({
     get moving() { return hub.walk().moving; },
     get canResume() { return hub.walk().paused; },
     get quiet() { return hub.quiet(); },

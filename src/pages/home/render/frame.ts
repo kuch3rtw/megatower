@@ -8,7 +8,7 @@ import type { Exit } from '../route';
 
 export type Brush = CanvasRenderingContext2D;
 export type Viewport = Readonly<{ scale: number; left: number; top: number }>;
-export type DiningView = Readonly<Pick<Diners, 'visits' | 'walker' | 'door' | 'sightlines'>>;
+export type DiningView = Readonly<Pick<Diners, 'visits' | 'walker' | 'carrier' | 'door' | 'sightlines'>>;
 export type WalkView = Readonly<Pick<HubWalk, 'pos' | 'moving' | 'exit' | 'path' | 'previewPath'>>;
 
 // The hub supplies live getters once. No snapshot or writable session per draw.
@@ -18,6 +18,7 @@ export type HubFrame = Viewport & Readonly<{
   time: number;
   angle: number;
   quiet: boolean;
+  carrying: boolean;
   trip: RoomPassage['trip'];
   planter: number;
   preview?: Cell | Exit;

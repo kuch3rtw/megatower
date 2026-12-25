@@ -14,9 +14,11 @@ import { origins } from '../transit';
 import runnerUrl from '../../../../art/shift/runner.bin?url';
 import quartersDepth from '../../../../art/home/quartersDepth.png';
 import { interior } from './backdrops';
-import type { Brush, HubFrame } from './frame';
+import contactUrl from '../../../../art/home/contact.bin?url';
+import { seatHeights } from '../../lab/komachi.json';
+import type { Brush, HubFrame, DiningView } from './frame';
 
-type RunnerView = Pick<HubFrame, 'time' | 'angle' | 'quiet' | 'furniture' | 'movement' | 'trip' | 'scale' | 'left' | 'top'>;
+type RunnerView = Pick<HubFrame, 'time' | 'angle' | 'quiet' | 'carrying' | 'furniture' | 'movement' | 'trip' | 'scale' | 'left' | 'top'>;
 
 // A lying actor spans several tiles. Test the actual mesh against the mattress
 // instead of treating the whole body as a vertical plane through the feet.
@@ -28,6 +30,7 @@ async function bunkDepth() {
 }
 
 export function createRunner(view: RunnerView) {
+  const contact = new RenMotion({loadout:[],armored:false});
   const motion = new RenMotion(readKit());
   const silhouette = createSilhouette();
   const ground = Object.assign(document.createElement('canvas'), { width: 240, height: 120 }).getContext('2d')!;
@@ -35,18 +38,18 @@ export function createRunner(view: RunnerView) {
 
   async function load(signal: AbortSignal) {
     const [depth, bunk] = await Promise.all([loadDuct(),bunkDepth()]);
-    stage = await createStage([runnerUrl], undefined, 384, depth, bunk, signal);
+    stage = await createStage([runnerUrl,contactUrl], undefined, 384, depth, bunk, signal);
   }
   function release() {
     releaseDuct();
     stage = undefined;
   }
   function travel(p: Cell, heading: number, moving: boolean) {
-    motion.update(view.time, heading, p, moving, view.quiet);
+    motion.update(view.time, heading, p, moving, view.quiet, undefined, view.carrying);
     return stage!(0, motion.bones, motion.yaw);
   }
   function duct(vent: DuctFrame) {
-    motion.update(view.time, vent.angle, vent.p, false, view.quiet, vent.pose);
+    motion.update(view.time, vent.angle, vent.p, false, view.quiet, vent.pose, view.carrying);
     return stage!(0, motion.bones, motion.yaw, ductAnchor(vent), true);
   }
   function draw(ctx: Brush, index: number, feet: Cell) {
@@ -61,7 +64,7 @@ export function createRunner(view: RunnerView) {
     const gx = Math.round(u - ground.canvas.width/2), gy = Math.round(v - ground.canvas.height/2);
     scene.occlude(ground, x, y, gx, gy, 'floor');
     ctx.drawImage(ground.canvas, gx, gy);
-    motion.update(view.time, view.angle*(1-(pose?.turn ?? 0)), feet, !!trip || (!pose && view.movement.moving), view.quiet, pose);
+    motion.update(view.time, view.angle*(1-(pose?.turn ?? 0)), feet, !!trip || (!pose && view.movement.moving), view.quiet, pose, view.carrying);
     let visible;
     if (furniture.current==='bunk') {
       const depth=32+depthPlane(rooms[index],x,y)(v,'body').foot/16;
@@ -74,11 +77,28 @@ export function createRunner(view: RunnerView) {
     // Komachi uses 256 px per tile, the warehouse uses 192.
     if (!trip) silhouette.paint(visible, view.left + (u - 256)*scale, view.top + (v - 304*4/3)*scale, 512*scale);
   }
+  function drawCarrier(ctx:Brush, frame:NonNullable<DiningView['carrier']>) {
+    const {x,y,sit,angle,alpha}=frame;
+    if (!alpha) return;
+    const seat=sit ? {sit,height:seatHeights.bench,desk:false,crouch:0,reach:0,slide:0,door:0} : undefined;
+    contact.update(view.time,angle*Math.PI/180,frame,!sit,false,seat,true);
+    const [u,v]=project(rooms[2],x,y);
+    ctx.save();
+    ctx.globalAlpha*=alpha;
+    groundContact(ground,view.scale*4/3,'transparent');
+    const left=Math.round(u-120), top=Math.round(v-60);
+    const scene=interior(2);
+    scene.occlude(ground,x,y,left,top,'floor');
+    ctx.drawImage(ground.canvas,left,top);
+    const visible=scene.drawRunner(ctx,stage!(1,contact.bones,contact.yaw),x,y);
+    cover(visible,Math.round(u-256),Math.round(v-304*4/3),ctx.globalAlpha);
+    ctx.restore();
+  }
   function cover(frame: HTMLCanvasElement | HTMLImageElement, x: number, y: number, alpha: number) {
     const { left, top, scale } = view;
     silhouette.cover(frame, left + x*scale, top + y*scale, frame.width*scale, frame.height*scale, alpha);
   }
-  return { load, release, travel, duct, draw, cover, silhouette };
+  return { load, release, travel, duct, draw, drawCarrier, cover, silhouette };
 }
 
 export type Runner = ReturnType<typeof createRunner>;

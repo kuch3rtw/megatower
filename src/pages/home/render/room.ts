@@ -52,7 +52,7 @@ export function paintLobby(ctx: Brush, shifted: number) {
   if (plant) ctx.drawImage(plant.image, plant.left, plant.top);
 }
 
-export function createRoomPainter(view: HubFrame, diners: DiningView, runner: Pick<Runner, 'draw' | 'cover'>) {
+export function createRoomPainter(view: HubFrame, diners: DiningView, runner: Pick<Runner, 'draw' | 'cover' | 'drawCarrier'>) {
   const actors = createActors(view, diners, runner);
   let doorFaded = false;
 

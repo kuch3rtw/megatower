@@ -155,6 +155,12 @@ export class Visit {
     return !!this.seated && this.state === 'waiting';
   }
 
+  takeCase() {
+    if (!this.seated) return;
+    this.meal = new Guest();
+    this.leave();
+  }
+
   leave() {
     if (this.hasOrder) this.leaving = true;
   }
@@ -172,7 +178,7 @@ export class Visit {
       }
       const dining = this.state !== 'waiting';
       this.meal.tick(seconds);
-      if (dining && this.meal.state === 'waiting') this.leaving = true;
+      if (dining && !holdSeat && this.meal.state === 'waiting') this.leaving = true;
     } else if (this.leaving) {
       this.time -= seconds;
       if (this.time <= 0) {
@@ -206,7 +212,7 @@ export class Visit {
       const pose = 8 + Math.min(3,Math.floor(t*4));
       return {
         x:x+(place.x-x)*t, y:y+(place.y-y)*t,
-        look:this.look, tint:this.tint, sprite:'guest_'+pose+'_'+place.seat.angle, alpha:1, rotated, lift:t*place.lift
+        angle:place.seat.angle, sit:t, look:this.look, tint:this.tint, sprite:'guest_'+pose+'_'+place.seat.angle, alpha:1, rotated, lift:t*place.lift
       };
     }
     const a = path[i], b = path[i+1];
@@ -218,7 +224,7 @@ export class Visit {
     return {
       x:a.x+.5 + ((b ? b.x+.5 : x)-a.x-.5)*t,
       y:a.y+.5 + ((b ? b.y+.5 : y)-a.y-.5)*t,
-      look:this.look, tint:this.tint, sprite:'guest_'+(this.leaving ? 7-step : step)+'_'+angle,
+      angle, sit:0, look:this.look, tint:this.tint, sprite:'guest_'+(this.leaving ? 7-step : step)+'_'+angle,
       alpha:smooth(this.time/.45), rotated:false, lift:0
     };
   }

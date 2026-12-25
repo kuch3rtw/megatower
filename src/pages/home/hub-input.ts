@@ -7,6 +7,7 @@ import { project } from '../lab/camera';
 import type { Cell } from '../lab/path';
 import { hitsServiceDoor } from '../lab/service-door';
 import { crawlPath } from '../../shared/ui/crawl-icon';
+import { speechIcon, type SpeakerPoint } from './first-job';
 import { hatch } from './duct';
 import { plantFrame } from './duct-view';
 import { marker, sideDoor } from './exit-controls';
@@ -21,6 +22,8 @@ type View = {
 type Travel = { pick(point: Cell, commit?: boolean): void; cancel(): void };
 type Input = {
   view(): View;
+  speaker(): SpeakerPoint | undefined;
+  speech: HTMLButtonElement;
   blocked(): boolean;
   travel(): Travel | undefined;
   walk(): { readonly pos: Cell; readonly moving: boolean };
@@ -54,13 +57,23 @@ function pickWalk({ index, displaced, doorFaded }: View, u: number, v: number): 
 }
 
 export function bindHubInput(canvas: HTMLCanvasElement, nav: HTMLElement, input: Input, signal: AbortSignal) {
-  function openMenu({id,self,passage}:{id?:Fixture; self?:SelfMenu; passage?:Exit}) {
+  function openMenu({id,self,passage,person}:{id?:Fixture; self?:SelfMenu; passage?:Exit; person?:SpeakerPoint}) {
     const bounds = canvas.getBoundingClientRect();
     const y = document.querySelector('header')!.getBoundingClientRect().bottom;
     const frame = { x: bounds.x, y, width: bounds.width, height: bounds.bottom - y };
     const avoid = Array.from(nav.children);
     const { pos, moving } = input.walk();
-    if (passage) {
+    if (person) {
+      const {left,top,scale}=input.view();
+      const {at,name,who,u,v}=person;
+      const nearby=!moving && pos.x===at.x && pos.y===at.y;
+      input.menu.open({x:bounds.x+left+u*scale,y:bounds.y+top+v*scale,scale},{
+        frame,avoid,quiet:false,
+        subject:{title:name,hint:who==='cook' ? 'Кухня Komachi' : 'Дальний стол',action:'Поговорить',walkLabel:'Подойти',icon:speechIcon},
+        resume:nearby ? undefined : ()=>input.ren.move(at),
+        toggle:()=>input.ren.interact({to:at,goal:who}),
+      });
+    } else if (passage) {
       const {index,left,top,scale,displaced}=input.view();
       const plant=passage.movePlant;
       const cover=plant && plantFrame(index,Number(displaced));
@@ -104,6 +117,10 @@ export function bindHubInput(canvas: HTMLCanvasElement, nav: HTMLElement, input:
     }
     const view = input.view();
     const u = (point.x - view.left) / view.scale, v = (point.y - view.top) / view.scale;
+    const person=input.speaker();
+    if (person && Math.abs(u-person.u)<103 && v>person.v-127 && v<person.v+117) {
+      return ()=>openMenu({person});
+    }
     const id = view.index === 0 && fixtureAt(u, v, input.fixtures.state.slide);
     if (id) {
       input.preview({ ...actions[id].at, label: names[id], to: view.index });
@@ -118,6 +135,10 @@ export function bindHubInput(canvas: HTMLCanvasElement, nav: HTMLElement, input:
     return () => input.ren.move(target);
   }
 
+  input.speech.addEventListener('click',()=>{
+    const person=input.speaker();
+    if (person && !input.blocked()) openMenu({person});
+  },{signal});
   return bindPointerTap(canvas, begin, () => {
     input.preview();
     input.travel()?.cancel();

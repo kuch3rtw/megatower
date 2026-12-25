@@ -189,3 +189,12 @@ test('title poster matches the first full frame of the looping meal', () => {
   assert.equal(loop.toString('ascii', 44, 48), 'ANMF');
   assert.ok(loop.subarray(68, 52 + loop.readUInt32LE(48)).equals(poster.subarray(poster.indexOf('ALPH'))));
 });
+
+test('the departing guest carries the runner case instead of chopsticks',()=>{
+  const mesh=read('home/contact.bin');
+  const end=4+14*mesh.readUInt32LE(0);
+  const joints=new Set();
+  for(let i=4;i<end;i+=14) joints.add(mesh[i+9]);
+  assert.deepEqual([...joints].sort((a,b)=>a-b),[...Array(15).keys(),19]);
+  assert.equal((mesh.length-end)%6,0);
+});

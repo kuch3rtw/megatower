@@ -1,17 +1,18 @@
 import { entrance, type Point } from '../../entities/shift';
-import { ActorRig, Pose, type DuctPose, type SeatPose } from './actor-rig';
+import { ActorRig, MissionCues, Pose, type DuctPose, type SeatPose } from './actor-rig';
 import type { Kit } from './kit';
 
 // Preserve the original idle gaze and standing position on the workshop platform.
 const platform = { x: 6, y: 7 };
 
 export class RenMotion extends ActorRig {
+  private readonly cues = new MissionCues();
   private readonly pose = new Pose(entrance.p);
 
   constructor(private readonly kit: Readonly<Kit>) { super(); }
 
   update(time: number, facing: number, pos: Point = platform, moving = false, quiet = false,
-    action?: SeatPose | DuctPose) {
+    action?: SeatPose | DuctPose, carrying = false) {
     const { pose, kit } = this;
     pose.pos = pos;
     pose.facing = facing;
@@ -20,6 +21,7 @@ export class RenMotion extends ActorRig {
     pose.loadout = kit.loadout;
     pose.armor = kit.armored;
     pose.chance = kit.loadout.includes('chance');
-    this.animate(this, time, pose, undefined, action);
+    this.cues.carrying = carrying;
+    this.animate(this, time, pose, this.cues, action);
   }
 }

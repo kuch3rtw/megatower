@@ -1,3 +1,6 @@
+import { firstJob } from '../lab/komachi.json';
+import { FirstJob, speakerAt } from './first-job';
+import { createDialogue } from './dialogue';
 import { createHubRen } from './hub-ren';
 import type { ReturnTrip } from '../shift/runtime';
 import hubCss from './style.css?inline';
@@ -42,7 +45,14 @@ const status = document.querySelector('output')!;
 const launch = document.querySelector('footer button') as HTMLButtonElement;
 let quiet = false;
 const [,kitchen,hall] = rooms;
-const diners = new Diners(new URLSearchParams(location.search).get('service'));
+const diners = new Diners(new URLSearchParams(location.search).get('service'),firstJob.seat);
+const job=new FirstJob();
+const dialogue=createDialogue(canvas,job,()=>diners.customer?.takeCase());
+function speaker() {
+  const seat=diners.customer?.seated;
+  if (passage || travel || docking || (area!==kitchen && area!==hall)) return;
+  return speakerAt(index,chef.frame,seat);
+}
 let index = 0, area = rooms[0];
 let movement: HubWalk;
 const ren = createHubRen({
@@ -74,6 +84,7 @@ const scene = createHubScene(canvas, {
   get planter() { return passage?.planter ?? Number(displaced); },
   get preview() { return preview; },
   get quiet() { return quiet; },
+  get carrying() { return job.carrying; },
   get angle() { return angle; },
   get time() { return time; },
   get scale() { return scale; },
@@ -135,6 +146,16 @@ function move(dt: number) {
   if (!goal) return;
   if (goal === 'floor') {
     if (moving) status.textContent = 'Коснись пола, чтобы идти, или выбери выход';
+    return;
+  }
+  if (goal==='cook' || goal==='customer') {
+    const person=speaker();
+    if (person?.who===goal) {
+      angle=person.angle;
+      menu.close();
+      status.textContent='Коснись пола, чтобы идти';
+      dialogue.talk(person,{left,top,scale});
+    }
     return;
   }
   if (typeof goal === 'string') {
@@ -214,16 +235,18 @@ function render(now: number) {
   time += dt;
   if (!travel) move(dt);
   if (travel) {
+    dialogue.marker.hidden=true;
     travel.frame(dt);
     if (!docking) requestAnimationFrame(render);
     return;
   }
   const trip = passage?.trip;
   if (area === hall || area === kitchen || trip) {
-    chef.tick(dt);
-    diners.tick(dt);
+    if (area!==kitchen || (!dialogue.open && !menu.layout)) chef.tick(dt);
+    diners.tick(dt,area===hall && dialogue.open);
   }
   angle = scene.draw();
+  dialogue.update(speaker(),{left,top,scale});
   requestAnimationFrame(render);
 }
 
@@ -233,7 +256,7 @@ function bindInput() {
     blocked: () => !!passage || docking,
     travel: () => travel,
     walk: () => movement,
-    silhouette: scene.silhouette, fixtures, menu, ren,
+    silhouette: scene.silhouette, fixtures, menu, ren, speaker, speech:dialogue.marker,
     preview: target => { preview = target; },
   }, lifetime.signal);
 }
@@ -247,6 +270,8 @@ async function prepareReturn() {
 }
 
 export function restoreReturn(trip:ReturnTrip) {
+  job.returned(trip.carrying);
+  dialogue.refresh();
   quiet = trip.quiet;
   travel!.fromWarehouse(trip);
   resize();

@@ -26,7 +26,7 @@ export type ReturnTrip = {
   offset:{x:number;y:number};
   facing:number;
   quiet:boolean;
-  won:boolean;
+  carrying:boolean;
 };
 export type Arrival = {
   leave(trip:ReturnTrip):Promise<void>;
@@ -79,7 +79,7 @@ export function mountShift(canvas: HTMLCanvasElement, arrival?:Arrival) {
     const p=g.player.pos;
     const trip={
       pivot:deck(), offset:{x:p.x-fixed.lift.x,y:p.y-fixed.lift.y},
-      facing:g.player.facing,quiet:g.player.quiet,won:g.outcome==='won',
+      facing:g.player.facing,quiet:g.player.quiet,carrying:g.cargo.carried,
     };
     void arrival.leave(trip).catch(error=>{
       console.error(error);

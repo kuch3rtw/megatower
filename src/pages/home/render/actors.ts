@@ -10,14 +10,14 @@ import type { Brush, DiningView, HubFrame } from './frame';
 import { DepthLayers } from './layers';
 import type { Runner } from './runner';
 
-type Layer = 'ren' | 'courier' | Parameters<typeof drawActor>[1] | {
+type Layer = { carrier: NonNullable<DiningView['carrier']> } | 'ren' | 'courier' | Parameters<typeof drawActor>[1] | {
   image: HTMLCanvasElement | HTMLImageElement; left: number; top: number;
 };
 
 export function createActors(
   view: Pick<HubFrame, 'time' | 'trip' | 'movement'>,
-  diners: Pick<DiningView, 'visits' | 'walker'>,
-  runner: Pick<Runner, 'draw' | 'cover'>,
+  diners: Pick<DiningView, 'visits' | 'walker' | 'carrier'>,
+  runner: Pick<Runner, 'draw' | 'cover' | 'drawCarrier'>,
 ) {
   const layers = new DepthLayers<Layer>();
   return function paint(ctx: Brush, index: number, feet: Cell, shifted: number, cook?: HubFrame['cook']) {
@@ -37,6 +37,8 @@ export function createActors(
         const seat = seatedLayer(area, guest);
         if (seat) layers.add(seat.depth, seat);
       }
+      const carrier = diners.carrier;
+      if (carrier) layers.add(carrier.x + carrier.y, {carrier});
       const walker = diners.walker;
       if (walker) layers.add(walker.x + walker.y, walker);
     } else if (courierX > 0) {
@@ -53,6 +55,8 @@ export function createActors(
         const courier = sprite(ctx, key, ...project(area, courierX, expansion.y + .5));
         runner.cover(courier.image, courier.x, courier.y, ctx.globalAlpha);
         ctx.restore();
+      } else if ('carrier' in layer) {
+        runner.drawCarrier(ctx,layer.carrier);
       } else if ('image' in layer) {
         ctx.drawImage(layer.image, layer.left, layer.top);
         if (!view.trip) runner.cover(layer.image, layer.left, layer.top, ctx.globalAlpha);
