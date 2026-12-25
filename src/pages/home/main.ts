@@ -26,8 +26,8 @@ import { chef, cooking } from '../lab/main';
 import { Diners, diningStart } from '../lab/komachi';
 import type { Cell } from '../lab/path';
 import { inside } from '../lab/layout';
-import { Game, walkStillOpen } from '../../entities/shift';
-import { Motion } from '../shift/motion';
+import { walkStillOpen } from '../../entities/shift';
+import { RenMotion } from '../shift/ren-motion';
 import { createStage } from '../shift/figures';
 import { readKit } from '../shift/kit';
 import runner from '../../../art/shift/runner.bin?url';
@@ -68,9 +68,8 @@ let press: {id:number; x:number; y:number; command?:RenCommand; fixture?:Fixture
 const nav = document.querySelector('nav')!;
 const status = document.querySelector('output')!;
 const launch = document.querySelector('footer button') as HTMLButtonElement;
-const kit = readKit();
-const actor = new Game(kit.loadout, kit.armored);
-const motion = new Motion(false);
+const motion = new RenMotion(readKit());
+let quiet = false;
 let stage: Awaited<ReturnType<typeof createStage>> | undefined;
 const [,kitchen,hall] = rooms;
 const diners = new Diners(new URLSearchParams(location.search).get('service'));
@@ -222,7 +221,7 @@ function move(dt: number) {
   }
   if (path.length) {
     const next = path[0], dx = next.x - pos.x, dy = next.y - pos.y;
-    const distance = Math.hypot(dx, dy), step = Math.min(distance, dt * (actor.player.quiet ? 1.56 : 2.7));
+    const distance = Math.hypot(dx, dy), step = Math.min(distance, dt * (quiet ? 1.56 : 2.7));
     angle = Math.atan2(dx, dy);
     if (step === distance) {
       pos = path.shift()!;
@@ -274,7 +273,7 @@ launch.onclick = () => inspect('desk',quarters.interior);
 function startTravel() {
   menu.close();
   press=preview=undefined;
-  actor.player.quiet=false;
+  quiet = false;
   let reload:ReturnType<typeof suspendKomachi>|undefined;
   travel=journey(canvas,nav,status,{
     suspend(){
@@ -302,10 +301,7 @@ function startTravel() {
       enter(3,pos,displaced);
     },
     runner(p,heading,moving){
-      actor.player.pos=p;
-      actor.player.route=moving ? [p] : [];
-      actor.player.facing=heading;
-      motion.update(actor,time);
+      motion.update(time, heading, p, moving, quiet);
       return stage!(0,motion.bones,motion.yaw);
     },
     lobby(){
@@ -373,10 +369,7 @@ function player(roomIndex = index) {
   const gx = Math.round(u-ground.canvas.width/2), gy = Math.round(v-ground.canvas.height/2);
   scene.occlude(ground,x,y,gx,gy,'floor');
   ctx.drawImage(ground.canvas,gx,gy);
-  actor.player.pos = p;
-  actor.player.route = trip ? [trip.end] : pose ? [] : path;
-  actor.player.facing = angle;
-  motion.update(actor,time,undefined,undefined,pose);
+  motion.update(time, angle, p, !!trip || (!pose && path.length > 0), quiet, pose);
   // Komachi uses 256 px per tile, the warehouse uses 192.
   const frame = stage!(0, motion.bones, motion.yaw);
   const visible = scene.drawRunner(ctx,frame,x,y);
@@ -583,10 +576,8 @@ function render(now: number) {
   silhouette.clear();
   const openings = [0,serviceOpening(index,pos,trip),diningOpening(index,pos,trip),shopOpening(index,pos,trip)];
   if (vent) {
-    actor.player.pos = vent.p;
-    actor.player.route = [];
-    actor.player.facing = angle = vent.angle;
-    motion.update(actor,time,undefined,vent.pose);
+    angle = vent.angle;
+    motion.update(time, angle, vent.p, false, quiet, vent.pose);
     drawDuct(ctx,vent,c=>paintRoom(vent.side,1,[0,0,0,0],vent,c),stage!(0,motion.bones,motion.yaw,ductAnchor(vent),true));
   } else if (trip) {
     const front = Math.max(trip.from,trip.to);
@@ -669,7 +660,7 @@ async function prepareReturn() {
 }
 
 export function restoreReturn(trip:ReturnTrip) {
-  actor.player.quiet=trip.quiet;
+  quiet = trip.quiet;
   travel!.fromWarehouse(trip);
   resize();
   time+=1;
@@ -734,15 +725,15 @@ export const hubReady=Promise.all([ready(), loadRunner(), quarters.interiorReady
       return;
     }
     if (down.command === 'menu') {
-      const anchor = silhouette.anchor(actor.player.quiet);
+      const anchor = silhouette.anchor(quiet);
       const bounds = canvas.getBoundingClientRect();
       // The room title is decorative. Borrow its space before covering an exit.
       const y = document.querySelector('header')!.getBoundingClientRect().bottom;
       menu.open({...anchor,x:bounds.x+anchor.x,y:bounds.y+anchor.y},{
         frame:{x:bounds.x,y,width:bounds.width,height:bounds.bottom-y},
         avoid:Array.from(nav.children),
-        quiet:actor.player.quiet,
-        toggle:() => actor.player.toggleQuiet(),
+        quiet,
+        toggle:() => { quiet = !quiet; },
         resume:saved ? resume : undefined,
       });
       return;

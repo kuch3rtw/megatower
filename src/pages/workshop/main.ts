@@ -1,17 +1,16 @@
 import {
-  Game, gear, mods, hints, svg,
+  gear, mods, hints, svg,
 } from '../../entities/shift';
 import { installed, readKit, saveKit, togglePart, type Part } from '../shift/kit';
 import { createStage } from '../shift/figures';
-import { Motion } from '../shift/motion';
+import { RenMotion } from '../shift/ren-motion';
 import runner from '../../../art/shift/runner.bin?url';
 
 const $ = (id: string) => document.getElementById(id)!;
 const canvas = document.querySelector('canvas')!;
 const ctx = canvas.getContext('2d')!;
 const kit = readKit();
-const actor = new Game(kit.loadout, kit.armored);
-const motion = new Motion(false);
+const motion = new RenMotion(kit);
 const labels = { ...gear, armor: 'Броня' };
 let selected: Part | undefined;
 const angles: Record<Part, number> = { magnet: 1.75, blink: 2.1, optic: 0.74, chance: 3.62, armor: 1.1 };
@@ -21,29 +20,28 @@ let yaw = 0.55,
   close = false;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 function sync() {
-  actor.equipment.armor = actor.armored;
   for (const [id, b] of buttons) {
-    b.setAttribute('aria-pressed', String(installed(actor, id)));
+    b.setAttribute('aria-pressed', String(installed(kit, id)));
     b.classList.toggle('selected', selected === id);
   }
   if (selected) {
-    const on = installed(actor, selected);
+    const on = installed(kit, selected);
     $('partName').textContent = labels[selected];
     $('state').textContent = on ? 'Установлено' : 'Снято';
     $('state').classList.toggle('on', on);
     $('description').textContent = hints[selected];
   }
-  $('count').textContent = actor.loadout.length + Number(actor.armored) + ' / ' + buttons.size;
+  $('count').textContent = kit.loadout.length + Number(kit.armored) + ' / ' + buttons.size;
 }
 for (const id of [...mods, 'armor'] as const) {
   const button = document.createElement('button');
   button.innerHTML = svg(id) + '<span>' + labels[id] + '</span>';
   button.onclick = () => {
     selected = id;
-    togglePart(actor, id);
+    togglePart(kit, id);
     sync();
     target += Math.atan2(Math.sin(angles[id] - target), Math.cos(angles[id] - target));
-    if (!saveKit(actor)) $('status').textContent = 'Хранилище недоступно. Комплект не сохранён для миссии.';
+    if (!saveKit(kit)) $('status').textContent = 'Хранилище недоступно. Комплект не сохранён для миссии.';
   };
   buttons.set(id, button);
   $('parts').append(button);
@@ -51,7 +49,7 @@ for (const id of [...mods, 'armor'] as const) {
 sync();
 addEventListener('pageshow', (e) => {
   if (e.persisted) {
-    Object.assign(actor, readKit());
+    Object.assign(kit, readKit());
     sync();
   }
 });
@@ -97,8 +95,7 @@ async function preview() {
     if (dt < 0.015) return;
     last = now;
     yaw += (target - yaw) * (reduced ? 1 : 1 - Math.exp(-dt * 15));
-    actor.player.facing = yaw;
-    motion.update(actor, reduced ? 0 : now / 1000);
+    motion.update(reduced ? 0 : now / 1000, yaw);
     ctx.clearRect(0, 0, size, size);
     ctx.drawImage(stage(0, motion.bones, yaw), 0, 0, size, size);
   }
