@@ -1,0 +1,63 @@
+import { createSilhouette } from '../../../shared/ren/tap';
+import { groundContact } from '../../../shared/ren/walk';
+import { project } from '../../lab/camera';
+import type { Cell } from '../../lab/path';
+import { createStage } from '../../shift/figures';
+import { readKit } from '../../shift/kit';
+import { RenMotion } from '../../shift/ren-motion';
+import { ductAnchor, type DuctFrame } from '../duct';
+import { loadDuct, releaseDuct } from '../duct-view';
+import { rooms } from '../route';
+import { origins } from '../transit';
+import runnerUrl from '../../../../art/shift/runner.bin?url';
+import { interior } from './backdrops';
+import type { Brush, HubFrame } from './frame';
+
+type RunnerView = Pick<HubFrame, 'time' | 'angle' | 'quiet' | 'furniture' | 'movement' | 'trip' | 'scale' | 'left' | 'top'>;
+
+export function createRunner(view: RunnerView) {
+  const motion = new RenMotion(readKit());
+  const silhouette = createSilhouette();
+  const ground = Object.assign(document.createElement('canvas'), { width: 240, height: 120 }).getContext('2d')!;
+  let stage: Awaited<ReturnType<typeof createStage>> | undefined;
+
+  async function load(signal: AbortSignal) {
+    const depth = await loadDuct();
+    stage = await createStage([runnerUrl], undefined, 384, depth, undefined, signal);
+  }
+  function release() {
+    releaseDuct();
+    stage = undefined;
+  }
+  function travel(p: Cell, heading: number, moving: boolean) {
+    motion.update(view.time, heading, p, moving, view.quiet);
+    return stage!(0, motion.bones, motion.yaw);
+  }
+  function duct(vent: DuctFrame) {
+    motion.update(view.time, vent.angle, vent.p, false, view.quiet, vent.pose);
+    return stage!(0, motion.bones, motion.yaw, ductAnchor(vent), true);
+  }
+  function draw(ctx: Brush, index: number, feet: Cell) {
+    const { furniture, scale, trip } = view;
+    const pose = furniture.current ? furniture.pose : undefined;
+    const x = feet.x - origins[index].x + .5 + (pose?.dx ?? 0);
+    const y = feet.y - origins[index].y + .5 + (pose?.dy ?? 0);
+    const scene = interior(index);
+    const [u, v] = project(rooms[index], x, y);
+    groundContact(ground, scale * 4/3, pose ? 'transparent' : undefined);
+    const gx = Math.round(u - ground.canvas.width/2), gy = Math.round(v - ground.canvas.height/2);
+    scene.occlude(ground, x, y, gx, gy, 'floor');
+    ctx.drawImage(ground.canvas, gx, gy);
+    motion.update(view.time, view.angle, feet, !!trip || (!pose && view.movement.moving), view.quiet, pose);
+    const visible = scene.drawRunner(ctx, stage!(0, motion.bones, motion.yaw), x, y);
+    // Komachi uses 256 px per tile, the warehouse uses 192.
+    if (!trip) silhouette.paint(visible, view.left + (u - 256)*scale, view.top + (v - 304*4/3)*scale, 512*scale);
+  }
+  function cover(frame: HTMLCanvasElement | HTMLImageElement, x: number, y: number, alpha: number) {
+    const { left, top, scale } = view;
+    silhouette.cover(frame, left + x*scale, top + y*scale, frame.width*scale, frame.height*scale, alpha);
+  }
+  return { load, release, travel, duct, draw, cover, silhouette };
+}
+
+export type Runner = ReturnType<typeof createRunner>;
