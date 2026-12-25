@@ -33,23 +33,26 @@ export function fixtureAt(u:number,v:number,slide=0) {
 }
 
 const phase = (p:number,a:number,b:number) => ease(Math.min(1,Math.max(0,(p-a)/(b-a))));
+const durations = { bunk: .85, desk: 1.55, safe: 1.05, board: .48 };
 export class FurnitureAction {
   current?: Fixture;
   progress = 0;
-  leaving = false;
+  private reversing = false;
+  get leaving() { return this.reversing; }
+  leave() { this.reversing = !!this.current; }
   start(id:Fixture) {
     this.current=id;
-    this.leaving=false;
+    this.reversing=false;
     this.progress=0;
   }
   tick(dt:number) {
     if (!this.current) return;
-    const duration = { bunk:.85, desk:1.55, safe:1.05, board:.48 }[this.current];
+    const duration = durations[this.current];
     const prev = this.progress;
     this.progress=Math.min(1,Math.max(0,prev+(this.leaving?-dt:dt)/duration));
     if (this.leaving && !this.progress) {
       this.current=undefined;
-      this.leaving=false;
+      this.reversing=false;
     }
     if (prev<1 && this.progress===1) return this.current;
   }

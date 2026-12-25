@@ -51,7 +51,7 @@ function movingLayer() {
   };
 }
 const leaf=movingLayer(), seat=movingLayer();
-export function furnishings(ctx:CanvasRenderingContext2D,depth:Uint8Array,state:FurnitureAction) {
+export function furnishings(ctx:CanvasRenderingContext2D,depth:Uint8Array,state:Readonly<Pick<FurnitureAction, 'door' | 'slide'>>) {
   const [x,y,z]=plan.hinge;
   leaf(ctx,depth,1+Math.round(state.door*8),x-.43,y+.43,z);
   const sy=stool.park+state.slide*(stool.out-stool.park);

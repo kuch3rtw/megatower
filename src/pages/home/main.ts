@@ -3,22 +3,24 @@ import hubCss from './style.css?inline';
 import { journey } from './journey';
 import { liftDoors, liftReady, cabinReady, releaseLift, reloadLift, loadLanding } from './lift-view';
 import { arrive } from './arrival';
-import { FurnitureAction, actions, fixtureAt, focus, hints, names, use, type Fixture } from './furnishings';
+import type { Fixture } from './furnishings';
+import { createFixtureActions } from './fixture-actions';
+import { bindHubInput } from './hub-input';
 import { furnitureReady, furnishings } from './furniture-view';
 import { inspect } from './inspect';
 import { RoomPassage } from './passage';
-import { createExitControls, marker, sideDoor } from './exit-controls';
-import { ductAnchor, ductFrame, hatch, type DuctFrame } from './duct';
+import { createExitControls, sideDoor } from './exit-controls';
+import { ductAnchor, ductFrame, type DuctFrame } from './duct';
 import { releaseDuct, loadDuct, drawDuct, drawHatch, plantFrame } from './duct-view';
 import { labelWidth, paintLabel } from '../../shared/ren/label';
 import { releaseGuidance, showWalk } from './guidance';
 import { groundContact, walkColor } from '../../shared/ren/walk';
-import { createSilhouette, renCommand, type RenCommand } from '../../shared/ren/tap';
+import { createSilhouette } from '../../shared/ren/tap';
 import { createRenMenu } from '../../shared/ren/menu';
 import { doorVisibility } from '../lab/sightline';
 import { shopDoor, shopReady } from './shop-door';
 import lobbyPlan from './lobby.json';
-import { hitsServiceDoor, serviceDoor, serviceLanding } from '../lab/service-door';
+import { serviceDoor, serviceLanding } from '../lab/service-door';
 import { clearJambs, rebuildJambs, createInterior, sceneFor } from '../lab/interior';
 import { paintSkyline } from '../../shared/lib/skyline';
 import { dimensions, project } from '../lab/camera';
@@ -32,7 +34,7 @@ import { RenMotion } from '../shift/ren-motion';
 import { createStage } from '../shift/figures';
 import { readKit } from '../shift/kit';
 import runner from '../../../art/shift/runner.bin?url';
-import { approach, rooms, spawn, type Exit } from './route';
+import { rooms, spawn, type Exit } from './route';
 import { glow, lobby, sprite } from './interior';
 import { camera, duration, ease, offsets, origins, position, diningOpening, serviceOpening, shopOpening, world } from './transit';
 import { clipOpening } from './threshold';
@@ -59,7 +61,7 @@ let passage: RoomPassage | undefined;
 let doorFaded = false;
 let displaced = false;
 
-let press: {id:number; x:number; y:number; command?:RenCommand; fixture?:Fixture} | undefined;
+let cancelTap: (() => void) | undefined;
 const nav = document.querySelector('nav')!;
 const status = document.querySelector('output')!;
 const launch = document.querySelector('footer button') as HTMLButtonElement;
@@ -70,7 +72,15 @@ const [,kitchen,hall] = rooms;
 const diners = new Diners(new URLSearchParams(location.search).get('service'));
 let index = 0, area = rooms[0];
 let movement: HubWalk;
-const furniture = new FurnitureAction();
+const fixtures = createFixtureActions({
+  go,
+  inspect: id => inspect(id, quarters.interior),
+  status: text => { status.textContent = text; },
+  mail: visible => { launch.hidden = !visible; },
+});
+const furniture = fixtures.state;
+launch.textContent = 'Читать почту';
+launch.onclick = fixtures.readMail;
 let preview: Cell | Exit | undefined;
 const silhouette = createSilhouette();
 let menu = createRenMenu(lifetime.signal);
@@ -98,6 +108,7 @@ function layoutControls() {
 }
 
 function enter(next: number, start?: Cell, revealed=false) {
+  cancelTap?.();
   displaced = revealed;
   preview = undefined;
   menu.close();
@@ -117,8 +128,7 @@ function enter(next: number, start?: Cell, revealed=false) {
 function go(target: Cell, goal?: Exit | Fixture) {
   if (!movement.go(target, goal)) return;
   menu.close();
-  if (furniture.current) furniture.leaving = true;
-  launch.hidden = true;
+  fixtures.leave();
   showDestination();
 }
 
@@ -135,21 +145,7 @@ function resume() {
 }
 
 function move(dt: number) {
-  if (furniture.current) {
-    const done=furniture.tick(dt);
-    if (done) {
-      status.textContent=done==='safe' ? 'Сейф открыт' : done==='board' ? 'Записи Рэна' : 'Коснись пола, чтобы встать';
-      if (done==='board') {
-        inspect(done,quarters.interior);
-        furniture.leaving=true;
-      }
-      if (done==='desk') {
-        launch.textContent='Читать почту';
-        launch.hidden=false;
-      }
-    }
-    return;
-  }
+  if (fixtures.advance(dt)) return;
   if (passage) {
     const entry = passage.advance(dt);
     if (entry) {
@@ -168,9 +164,7 @@ function move(dt: number) {
     return;
   }
   if (typeof goal === 'string') {
-    furniture.start(goal);
-    angle = goal === 'bunk' ? Math.PI / 2 : goal === 'board' ? Math.atan2(.88, -1.34) : Math.PI;
-    status.textContent = names[goal];
+    angle = fixtures.start(goal);
     menu.close();
     return;
   }
@@ -185,7 +179,8 @@ function beginExit(goal: Exit) {
     return;
   }
   angle = passage.angle;
-  press = preview = undefined;
+  cancelTap?.();
+  preview = undefined;
   nav.hidden = true;
   if (!passage.trip) {
     status.textContent = 'Сдвигаем кашпо';
@@ -198,11 +193,11 @@ function beginExit(goal: Exit) {
   }
   canvas.classList.add('travelling');
 }
-launch.onclick = () => inspect('desk',quarters.interior);
 
 function startTravel() {
   menu.close();
-  press=preview=undefined;
+  cancelTap?.();
+  preview = undefined;
   quiet = false;
   let reload:ReturnType<typeof suspendKomachi>|undefined;
   travel=journey(canvas,nav,status,{
@@ -526,55 +521,20 @@ function render(now: number) {
   requestAnimationFrame(render);
 }
 
-function pickWalk(point:Cell):Cell|Exit {
-  const u = (point.x - left) / scale, v = (point.y - top) / scale;
-  const vent = hatch(index);
-  if (vent) {
-    if (plantFrame(index,Number(displaced))?.hit(u,v)) {
-      return {...approach(area),to:index,movePlant:true,label:displaced ? 'Задвинуть' : 'Сдвинуть'};
-    }
-    const [x,y] = at(vent);
-    if (displaced && Math.abs(u-x)+2*Math.abs(v-y)<=128) return vent;
-  }
-  const exit = area.exits.find(e => {
-    if (index===0 && doorFaded) return false;
-    if (sideDoor(index, e)) return hitsServiceDoor(area,e.to > index ? area.columns : 0,e.y,u,v);
-    const [a, b] = marker(index, e);
-    const elevation = b+(u-a)/2-v;
-    return Math.abs(u-a)<128 && elevation >= -12 && elevation < (index===3 ? 465 : 122);
-  });
-  if (exit) return exit;
-  const [a, b] = project(area, 0, 0);
-  return { x: Math.floor((u - a) / 256 + (v - b) / 128), y: Math.floor((v - b) / 128 - (u - a) / 256) };
-}
-
-const icons = {
-  safe:'M4 4h24v24H4z M8 9h3m-3 14h3M21 16a5 5 0 1 1-10 0 5 5 0 1 1 10 0M16 11v4m7-5v12',
-  board:'M4 7l8-3 8 3 8-3v21l-8 3-8-3-8 3z M12 4v21m8-18v21M7 17l3-3 6 5 9-9',
-  desk:'M3 5h26v18H3z M9 28h14m-7-5v5M8 11l4 3-4 3m7 0h7',
-};
-
-function furnitureMenu(id:Fixture) {
-  const bounds=canvas.getBoundingClientRect();
-  const [u,v]=focus(id);
-  const active=furniture.current===id && !furniture.leaving;
-  const atDesk=active && id==='desk' && furniture.progress===1;
-  const stand=active && (id==='bunk'||id==='desk');
-  const action=stand ? 'Встать' : active && id==='safe' ? 'Закрыть сейф' : use[id];
-  const y=document.querySelector('header')!.getBoundingClientRect().bottom;
-  const cell=actions[id].at;
-  const nearby=!movement.moving && movement.pos.x===cell.x && movement.pos.y===cell.y;
-  menu.open({x:bounds.x+left+u*scale,y:bounds.y+top+v*scale,scale},{
-    frame:{x:bounds.x,y,width:bounds.width,height:bounds.bottom-y},
-    avoid:Array.from(nav.children), quiet:stand,
-    subject:{title:names[id],hint:hints[id],action,walkLabel:atDesk?'Почта':'Подойти',
-      icon:stand || id==='bunk' ? undefined : icons[id]},
-    resume:atDesk ? ()=>inspect('desk',quarters.interior) : nearby ? undefined : ()=>go(cell),
-    toggle:()=>{
-      if (active) go(movement.pos);
-      else go(cell,id);
+function bindInput() {
+  cancelTap = bindHubInput(canvas, nav, {
+    view: () => ({ index, displaced, doorFaded, left, top, scale }),
+    blocked: () => !!passage || docking,
+    travel: () => travel,
+    walk: () => movement,
+    silhouette, fixtures, menu, go, resume,
+    preview: target => { preview = target; },
+    stop() {
+      if (movement.stop()) status.textContent = 'Путь сохранён · Коснись Рэна, чтобы продолжить';
     },
-  });
+    quiet: () => quiet,
+    toggle: () => { quiet = !quiet; },
+  }, lifetime.signal);
 }
 
 function loadRunner() {
@@ -587,6 +547,7 @@ async function prepareReturn() {
   const [runnerStage]=await Promise.all([loadRunner(),reloadLift()]);
   stage=runnerStage;
   menu=createRenMenu(lifetime.signal);
+  bindInput();
 }
 
 export function restoreReturn(trip:ReturnTrip) {
@@ -615,57 +576,7 @@ export const hubReady=Promise.all([ready(), loadRunner(), quarters.interiorReady
   else enter(0);
   if (!direct) observer.observe(canvas);
 
-  canvas.onpointerdown = e => {
-    press = preview = undefined;
-    if (passage || !e.isPrimary || e.button !== 0) return;
-    canvas.setPointerCapture(e.pointerId);
-    const point = {x:e.offsetX,y:e.offsetY};
-    if (travel) {
-      press={id:e.pointerId,...point};
-      travel.pick(point);
-      return;
-    }
-    press = {id:e.pointerId,...point,command:silhouette.hit(point) ? renCommand(movement.moving) : undefined};
-    if (!press.command) {
-      if (index===0) press.fixture=fixtureAt((point.x-left)/scale,(point.y-top)/scale,furniture.slide);
-      preview=press.fixture ? {...actions[press.fixture].at,label:names[press.fixture],to:index} : pickWalk(point);
-    }
-  };
-  canvas.onpointercancel = canvas.onlostpointercapture = () => { press = preview = undefined; travel?.cancel(); };
-  canvas.onpointermove = e => {
-    if (press && Math.hypot(e.offsetX-press.x,e.offsetY-press.y)>=7) { press = preview = undefined; travel?.cancel(); }
-  };
-  canvas.onpointerup = e => {
-    const down = press, target = preview;
-    press = preview = undefined;
-    if (!down || down.id !== e.pointerId || passage || Math.hypot(e.offsetX-down.x,e.offsetY-down.y)>=7) return;
-    if (travel) { travel.cancel(); travel.pick(down,true); return; }
-    if (down.command === 'stop') {
-      if (movement.stop()) {
-        status.textContent = 'Путь сохранён · Коснись Рэна, чтобы продолжить';
-      }
-      return;
-    }
-    if (down.fixture || (down.command==='menu' && furniture.current)) {
-      furnitureMenu(down.fixture ?? furniture.current!);
-      return;
-    }
-    if (down.command === 'menu') {
-      const anchor = silhouette.anchor(quiet);
-      const bounds = canvas.getBoundingClientRect();
-      // The room title is decorative. Borrow its space before covering an exit.
-      const y = document.querySelector('header')!.getBoundingClientRect().bottom;
-      menu.open({...anchor,x:bounds.x+anchor.x,y:bounds.y+anchor.y},{
-        frame:{x:bounds.x,y,width:bounds.width,height:bounds.bottom-y},
-        avoid:Array.from(nav.children),
-        quiet,
-        toggle:() => { quiet = !quiet; },
-        resume:movement.paused ? resume : undefined,
-      });
-      return;
-    }
-    if (target) go(target,'to' in target ? target : undefined);
-  };
+  bindInput();
   if (!direct) requestAnimationFrame(render);
 }).catch(error => {
   console.error(error);

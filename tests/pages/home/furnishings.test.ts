@@ -21,7 +21,7 @@ describe('Мебель в каморке', () => {
     const state=new FurnitureAction();
     state.start('desk');
     for (const leaving of [false,true]) {
-      state.leaving=leaving;
+      if (leaving) state.leave();
       for(let i=0;i<100;i++) {
         state.tick(.02);
         if(state.pose.sit>0) expect(state.slide).toBe(1);
@@ -37,7 +37,7 @@ describe('Мебель в каморке', () => {
     state.start('safe');
     state.tick(.65);
     expect(state.door).toBeGreaterThan(0);
-    state.leaving=true;
+    state.leave();
     state.tick(.7);
     expect(state.door).toBe(0);
     expect(state.current).toBeUndefined();
