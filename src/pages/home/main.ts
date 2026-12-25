@@ -6,8 +6,9 @@ import { arrive } from './arrival';
 import { FurnitureAction, actions, fixtureAt, focus, hints, names, use, type Fixture } from './furnishings';
 import { furnitureReady, furnishings } from './furniture-view';
 import { inspect } from './inspect';
-import { crawlPath } from '../../shared/ui/crawl-icon';
-import { ductAnchor, ductFrame, ductTime, ductTrip, hatch, type DuctFrame } from './duct';
+import { RoomPassage } from './passage';
+import { createExitControls, marker, sideDoor } from './exit-controls';
+import { ductAnchor, ductFrame, hatch, type DuctFrame } from './duct';
 import { releaseDuct, loadDuct, drawDuct, drawHatch, plantFrame } from './duct-view';
 import { labelWidth, paintLabel } from '../../shared/ren/label';
 import { releaseGuidance, showWalk } from './guidance';
@@ -26,14 +27,14 @@ import { chef, cooking } from '../lab/main';
 import { Diners, diningStart } from '../lab/komachi';
 import type { Cell } from '../lab/path';
 import { inside } from '../lab/layout';
-import { walkStillOpen } from '../../entities/shift';
+import { HubWalk } from './hub-walk';
 import { RenMotion } from '../shift/ren-motion';
 import { createStage } from '../shift/figures';
 import { readKit } from '../shift/kit';
 import runner from '../../../art/shift/runner.bin?url';
-import { approach, rooms, spawn, walk, planWalk, type Exit } from './route';
+import { approach, rooms, spawn, type Exit } from './route';
 import { glow, lobby, sprite } from './interior';
-import { camera, crossing, duration, ease, offsets, origins, position, diningOpening, serviceOpening, shopOpening, world, type Crossing } from './transit';
+import { camera, duration, ease, offsets, origins, position, diningOpening, serviceOpening, shopOpening, world } from './transit';
 import { clipOpening } from './threshold';
 import quartersUrl from '../../../art/home/quarters.webp';
 import quartersDepth from '../../../art/home/quartersDepth.png';
@@ -54,15 +55,9 @@ const ctx = canvas.getContext('2d')!;
 const display = ctx;
 const backgrounds = rooms.map(room => Object.assign(document.createElement('canvas'), dimensions(room)));
 const cacheKeys = rooms.map(() => '');
-let trip: (Crossing & {duct?:boolean}) | undefined;
+let passage: RoomPassage | undefined;
 let doorFaded = false;
 let displaced = false;
-let sliding = 0;
-const slideDuration = .65;
-function exits() {
-  const door = displaced && hatch(index);
-  return door ? [...area.exits,door] : area.exits;
-}
 
 let press: {id:number; x:number; y:number; command?:RenCommand; fixture?:Fixture} | undefined;
 const nav = document.querySelector('nav')!;
@@ -73,21 +68,16 @@ let quiet = false;
 let stage: Awaited<ReturnType<typeof createStage>> | undefined;
 const [,kitchen,hall] = rooms;
 const diners = new Diners(new URLSearchParams(location.search).get('service'));
-let index = 0, area = rooms[0], pos: Cell = { ...spawn }, path: Cell[] = [];
+let index = 0, area = rooms[0];
+let movement: HubWalk;
 const furniture = new FurnitureAction();
-let pending:Fixture | undefined;
-let destination: Exit | undefined;
 let preview: Cell | Exit | undefined;
 const silhouette = createSilhouette();
 let menu = createRenMenu(lifetime.signal);
-let saved: { path: Cell[]; destination?: Exit; pending?:Fixture } | undefined;
 let scale = 1, left = 0, top = 0, time = 0, previous = 0, angle = Math.PI / 2;
 
 const at = (p: Cell) => project(area, p.x + .5, p.y + .5);
-const sideDoor = (e: Cell) => 'to' in e && typeof e.to === 'number' && Math.max(index,e.to) <= 2;
-const marker = (e: Exit) => sideDoor(e)
-  ? project(area,e.to < index ? 0 : area.columns,e.y+1)
-  : project(area,e.x+1,index === 2 ? area.rows : 0);
+const controls = createExitControls(nav, exit => { preview = exit; }, exit => go(exit, exit));
 
 function resize() {
   const { clientWidth: w, clientHeight: h } = canvas;
@@ -104,90 +94,44 @@ function layoutControls() {
   scale = view.scale;
   left = w/2 + (offsets[index].x-view.x)*scale;
   top = (h-42)/2 + (offsets[index].y-view.y)*scale;
-  for (const [i, button] of Array.from(nav.children as HTMLCollectionOf<HTMLElement>).entries()) {
-    const exit = exits()[i];
-    const [u, v] = exit.duct ? at(exit) : marker(exit);
-    let x = left + scale * u;
-    // The short front edge in the quarters carries two adjacent controls.
-    if (exit.duct && index===0) {
-      const door = nav.firstElementChild as HTMLElement;
-      x = Math.min(x,door.offsetLeft-(door.offsetWidth+button.offsetWidth)/2-8);
-    }
-    button.style.left = Math.max(button.offsetWidth / 2 + 4, Math.min(w - button.offsetWidth / 2 - 4, x)) + 'px';
-    if (exit.duct) {
-      button.style.top = index===0 ? (nav.firstElementChild as HTMLElement).style.top
-        : Math.min(h-button.offsetHeight,top+scale*(v+178))+'px';
-      continue;
-    }
-    const recessed = index === 3 || exit.to < index;
-    button.style.top = Math.max(0, Math.min(h - 40, top + scale * (v + (recessed ? -465 : 85)) - (recessed ? 36 : 0))) + 'px';
-  }
+  controls.layout({ w, h, left, top, scale });
 }
 
 function enter(next: number, start?: Cell, revealed=false) {
   displaced = revealed;
-  saved = preview = undefined;
+  preview = undefined;
   menu.close();
-  const origin = index;
   index = next;
   area = rooms[index];
-  const entry = start ?? area.exits.find(e => e.to === origin) ?? spawn;
-  pos = { x: entry.x, y: entry.y };
-  trip = undefined;
-  nav.hidden = false;
+  movement = new HubWalk(area, start ?? spawn, displaced);
+  passage = undefined;
+  controls.show(index, displaced);
   canvas.classList.remove('travelling');
-  path = [];
-  destination = undefined;
   document.querySelector('h1')!.textContent = area.title;
   document.querySelector('small')!.textContent = index === 3 ? 'MEGATOWER' : 'KOMACHI';
-  nav.replaceChildren();
-  for (const exit of exits()) {
-    const button = document.createElement('button');
-    button.className = exit.duct ? 'duct' : exit.to < index ? 'back' : '';
-    button.textContent = exit.duct ? exit.label : exit.to < index ? '← ' + exit.label : exit.label + ' →';
-    if (exit.duct) {
-      const icon = document.createElementNS('http://www.w3.org/2000/svg','svg');
-      icon.setAttribute('viewBox','0 0 32 32');
-      icon.setAttribute('aria-hidden','true');
-      const arrow = document.createElementNS(icon.namespaceURI,'path');
-      arrow.setAttribute('d',crawlPath);
-      icon.append(arrow);
-      button.prepend(icon);
-    }
-    button.onpointerdown = e => {
-      if (e.isPrimary && e.button===0) preview = exit;
-    };
-    button.onpointerup = button.onpointercancel = button.onpointerleave = () => { preview = undefined; };
-    button.onclick = () => go(exit, exit);
-    nav.append(button);
-  }
   launch.hidden = true;
   status.textContent = index===0 ? 'Коснись предмета, чтобы выбрать действие' : 'Пол — идти · Рэн — меню или остановка';
   if (!travel) layoutControls();
 }
 
-function go(target: Cell, exit?: Exit, action?:Fixture) {
-  const route = planWalk(area,pos,path[0],target,displaced);
-  if (!route) return;
-  saved = undefined;
+function go(target: Cell, goal?: Exit | Fixture) {
+  if (!movement.go(target, goal)) return;
   menu.close();
-  if (furniture.current) furniture.leaving=true;
-  pending=action;
-  path = route;
-  destination = exit;
+  if (furniture.current) furniture.leaving = true;
   launch.hidden = true;
-  status.textContent = exit ? 'Идём · ' + exit.label : path.length ? 'Коснись Рэна, чтобы остановиться' : 'Коснись Рэна, чтобы открыть меню';
+  showDestination();
+}
+
+function showDestination() {
+  const exit = movement.exit;
+  status.textContent = exit ? 'Идём · ' + exit.label
+    : movement.moving ? 'Коснись Рэна, чтобы остановиться' : 'Коснись Рэна, чтобы открыть меню';
 }
 
 function resume() {
-  if (!saved || trip) return;
-  if (!walkStillOpen(pos,saved.path,(a,b) => walk(area,a,b,displaced))) {
-    status.textContent = 'Проход закрыт · Выбери другой путь';
-    return;
-  }
-  ({path,destination,pending} = saved);
-  saved = undefined;
-  status.textContent = destination ? 'Идём · '+destination.label : 'Коснись Рэна, чтобы остановиться';
+  if (!movement.paused || passage) return;
+  if (movement.resume()) showDestination();
+  else status.textContent = 'Проход закрыт · Выбери другой путь';
 }
 
 function move(dt: number) {
@@ -206,67 +150,53 @@ function move(dt: number) {
     }
     return;
   }
-  if (sliding) {
-    sliding = Math.max(0,sliding-dt);
-    if (!sliding) {
-      enter(index,pos,!displaced);
-      status.textContent = displaced ? 'Коснись люка, чтобы спуститься' : 'Кашпо на месте';
+  if (passage) {
+    const entry = passage.advance(dt);
+    if (entry) {
+      const movedPlant = !passage.trip;
+      enter(entry.index, entry.start, entry.revealed);
+      if (movedPlant) status.textContent = displaced ? 'Коснись люка, чтобы спуститься' : 'Кашпо на месте';
     }
     return;
   }
-  if (trip) {
-    trip.elapsed += dt;
-    if (trip.elapsed >= (trip.duct ? ductTime : duration)) enter(trip.to,trip.duct ? hatch(trip.to) : undefined,!!trip.duct);
+  const moving = movement.moving;
+  const goal = movement.advance(dt, quiet);
+  if (moving) angle = movement.angle;
+  if (!goal) return;
+  if (goal === 'floor') {
+    if (moving) status.textContent = 'Коснись пола, чтобы идти, или выбери выход';
     return;
   }
-  if (path.length) {
-    const next = path[0], dx = next.x - pos.x, dy = next.y - pos.y;
-    const distance = Math.hypot(dx, dy), step = Math.min(distance, dt * (quiet ? 1.56 : 2.7));
-    angle = Math.atan2(dx, dy);
-    if (step === distance) {
-      pos = path.shift()!;
-      if (!path.length && !destination) status.textContent = 'Коснись пола, чтобы идти, или выбери выход';
-    }
-    else pos = { x: pos.x + dx * step / distance, y: pos.y + dy * step / distance };
-  }
-  if (!path.length && pending) {
-    const id=pending;
-    pending=undefined;
-    furniture.start(id);
-    angle=id==='bunk' ? Math.PI/2 : id==='board' ? Math.atan2(.88,-1.34) : Math.PI;
-    status.textContent=names[id];
+  if (typeof goal === 'string') {
+    furniture.start(goal);
+    angle = goal === 'bunk' ? Math.PI / 2 : goal === 'board' ? Math.atan2(.88, -1.34) : Math.PI;
+    status.textContent = names[goal];
     menu.close();
     return;
   }
-  if (!path.length && destination) {
-    if (destination.movePlant) {
-      destination = undefined;
-      press = preview = undefined;
-      nav.hidden = true;
-      sliding = slideDuration;
-      const door = hatch(index)!;
-      angle = Math.atan2(door.x-pos.x,door.y-pos.y);
-      status.textContent = 'Сдвигаем кашпо';
-      return;
-    }
-    const { to, duct } = destination;
-    destination = undefined;
-    if (to < rooms.length) {
-      press = preview = undefined;
-      trip = duct ? ductTrip(index) : crossing(index,to);
-      if (duct) {
-        document.querySelector('h1')!.textContent = 'Вентиляция';
-        status.textContent = 'По лазу · ' + rooms[to].title;
-        document.querySelector('small')!.textContent = 'MEGATOWER';
-      }
-      angle = Math.atan2(trip.end.x-trip.start.x, trip.end.y-trip.start.y);
-      nav.hidden = true;
-      canvas.classList.add('travelling');
-      return;
-    }
+  beginExit(goal);
+}
+
+function beginExit(goal: Exit) {
+  passage = RoomPassage.begin(index, goal, movement.pos, displaced);
+  if (!passage) {
     angle = Math.PI;
     startTravel();
+    return;
   }
+  angle = passage.angle;
+  press = preview = undefined;
+  nav.hidden = true;
+  if (!passage.trip) {
+    status.textContent = 'Сдвигаем кашпо';
+    return;
+  }
+  if (passage.trip.duct) {
+    document.querySelector('h1')!.textContent = 'Вентиляция';
+    status.textContent = 'По лазу · ' + rooms[passage.trip.to].title;
+    document.querySelector('small')!.textContent = 'MEGATOWER';
+  }
+  canvas.classList.add('travelling');
 }
 launch.onclick = () => inspect('desk',quarters.interior);
 
@@ -298,7 +228,7 @@ function startTravel() {
       travel=undefined;
       nav.classList.remove('lift-controls');
       angle=0;
-      enter(3,pos,displaced);
+      enter(3,movement.pos,displaced);
     },
     runner(p,heading,moving){
       motion.update(time, heading, p, moving, quiet);
@@ -357,7 +287,8 @@ function interior(i:number) {
   return i===0 ? quarters : i===3 ? lobby : sceneFor(rooms[i]);
 }
 function player(roomIndex = index) {
-  const p = trip ? position(trip) : world(index,pos);
+  const trip = passage?.trip;
+  const p = trip ? position(trip) : world(index,movement.pos);
   const pose = furniture.current ? furniture.pose : undefined;
   const x = p.x-origins[roomIndex].x+.5+(pose?.dx??0), y = p.y-origins[roomIndex].y+.5+(pose?.dy??0);
   const room = rooms[roomIndex];
@@ -369,7 +300,7 @@ function player(roomIndex = index) {
   const gx = Math.round(u-ground.canvas.width/2), gy = Math.round(v-ground.canvas.height/2);
   scene.occlude(ground,x,y,gx,gy,'floor');
   ctx.drawImage(ground.canvas,gx,gy);
-  motion.update(time, angle, p, !!trip || (!pose && path.length > 0), quiet, pose);
+  motion.update(time, angle, p, !!trip || (!pose && movement.moving), quiet, pose);
   // Komachi uses 256 px per tile, the warehouse uses 192.
   const frame = stage!(0, motion.bones, motion.yaw);
   const visible = scene.drawRunner(ctx,frame,x,y);
@@ -401,7 +332,7 @@ function guidance() {
     ctx.restore();
   }
   for (const p of area.exits) {
-    if (sideDoor(p) || p===destination || p===preview) continue;
+    if (sideDoor(index, p) || p===movement.exit || p===preview) continue;
     const [u, v] = at(p);
     ctx.fillStyle = '#73ffde77';
     ctx.beginPath();
@@ -411,8 +342,8 @@ function guidance() {
     ctx.stroke();
     ctx.fill();
   }
-  const steps = preview && planWalk(area,pos,path[0],preview,displaced);
-  showWalk(ctx,area,interior(index).depth,scale,pos,path,steps);
+  const steps = preview && movement.previewPath(preview);
+  showWalk(ctx,area,interior(index).depth,scale,movement.pos,movement.path,steps);
   if (preview && inside(preview.x,preview.y,area)) {
     const text = steps ? ('label' in preview ? preview.label : 'Идти') : 'Нет прохода';
     ctx.save();
@@ -420,7 +351,7 @@ function guidance() {
     paintLabel(ctx,(canvas.clientWidth/2-left),20-top,labelWidth(ctx,text),text,steps ? walkColor : '#ffca76');
     ctx.restore();
   }
-  return steps ? preview : path.at(-1);
+  return steps ? preview : movement.path.at(-1);
 }
 
 function cover(frame: HTMLCanvasElement | HTMLImageElement, x:number, y:number, alpha:number) {
@@ -452,6 +383,7 @@ function kitchenWindow() {
 }
 
 function paintRoom(i: number, opacity: number, openings: number[], vent?:DuctFrame, ctx=display) {
+  const trip = passage?.trip;
   const sharedDoor = trip && i === Math.max(trip.from,trip.to);
   if (opacity <= 0 && !sharedDoor) return;
   ctx.save();
@@ -475,10 +407,7 @@ function paintRoom(i: number, opacity: number, openings: number[], vent?:DuctFra
   ctx.restore();
   ctx.translate(offsets[i].x,offsets[i].y);
   const area = rooms[i];
-  const progress = ease(sliding/slideDuration);
-  const shifted = vent ? 1 : i!==index ? 0 : sliding
-    ? (displaced ? progress : 1-progress)
-    : Number(displaced);
+  const shifted = vent ? 1 : i !== index ? 0 : passage?.planter ?? Number(displaced);
   if (shifted>0) drawHatch(ctx,i,vent?.open ?? 0);
   // The rear jamb restores part of the floor. Finish it before painting the route.
   if (area === kitchen || area === hall) {
@@ -493,7 +422,7 @@ function paintRoom(i: number, opacity: number, openings: number[], vent?:DuctFra
     ctx.drawImage(plant.image,plant.left,plant.top);
     if (!trip) cover(plant.image,plant.left,plant.top,ctx.globalAlpha);
   }});
-  if (!trip) actors.push({depth:pos.x+pos.y+1,paint:()=>{
+  if (!trip) actors.push({depth:movement.pos.x+movement.pos.y+1,paint:()=>{
     ctx.save();
     ctx.translate(-offsets[i].x,-offsets[i].y);
     player();
@@ -532,7 +461,7 @@ function paintRoom(i: number, opacity: number, openings: number[], vent?:DuctFra
     });
   }
   actors.sort((a, b) => a.depth - b.depth).forEach(a => a.paint());
-  const feet = vent?.p ?? (trip ? position(trip) : world(index,pos));
+  const feet = vent?.p ?? (trip ? position(trip) : world(index,movement.pos));
   const playerFeet = {x:feet.x-origins[i].x+.5,y:feet.y-origins[i].y+.5};
   if (i <= 1 && (!trip || vent || Math.max(trip.from,trip.to) === i)) {
     const y = area.exits.at(-1)!.y;
@@ -560,6 +489,7 @@ function render(now: number) {
     if (!docking) requestAnimationFrame(render);
     return;
   }
+  const trip = passage?.trip;
   if (area === hall || area === kitchen || trip) {
     chef.tick(dt);
     diners.tick(dt);
@@ -574,7 +504,7 @@ function render(now: number) {
   ctx.scale(view.scale,view.scale);
   ctx.translate(-view.x,-view.y);
   silhouette.clear();
-  const openings = [0,serviceOpening(index,pos,trip),diningOpening(index,pos,trip),shopOpening(index,pos,trip)];
+  const openings = [0,serviceOpening(index,movement.pos,trip),diningOpening(index,movement.pos,trip),shopOpening(index,movement.pos,trip)];
   if (vent) {
     angle = vent.angle;
     motion.update(time, angle, vent.p, false, quiet, vent.pose);
@@ -608,8 +538,8 @@ function pickWalk(point:Cell):Cell|Exit {
   }
   const exit = area.exits.find(e => {
     if (index===0 && doorFaded) return false;
-    if (sideDoor(e)) return hitsServiceDoor(area,e.to > index ? area.columns : 0,e.y,u,v);
-    const [a, b] = marker(e);
+    if (sideDoor(index, e)) return hitsServiceDoor(area,e.to > index ? area.columns : 0,e.y,u,v);
+    const [a, b] = marker(index, e);
     const elevation = b+(u-a)/2-v;
     return Math.abs(u-a)<128 && elevation >= -12 && elevation < (index===3 ? 465 : 122);
   });
@@ -633,7 +563,7 @@ function furnitureMenu(id:Fixture) {
   const action=stand ? 'Встать' : active && id==='safe' ? 'Закрыть сейф' : use[id];
   const y=document.querySelector('header')!.getBoundingClientRect().bottom;
   const cell=actions[id].at;
-  const nearby=!path.length && pos.x===cell.x && pos.y===cell.y;
+  const nearby=!movement.moving && movement.pos.x===cell.x && movement.pos.y===cell.y;
   menu.open({x:bounds.x+left+u*scale,y:bounds.y+top+v*scale,scale},{
     frame:{x:bounds.x,y,width:bounds.width,height:bounds.bottom-y},
     avoid:Array.from(nav.children), quiet:stand,
@@ -641,8 +571,8 @@ function furnitureMenu(id:Fixture) {
       icon:stand || id==='bunk' ? undefined : icons[id]},
     resume:atDesk ? ()=>inspect('desk',quarters.interior) : nearby ? undefined : ()=>go(cell),
     toggle:()=>{
-      if (active) go(pos);
-      else go(cell,undefined,id);
+      if (active) go(movement.pos);
+      else go(cell,id);
     },
   });
 }
@@ -687,7 +617,7 @@ export const hubReady=Promise.all([ready(), loadRunner(), quarters.interiorReady
 
   canvas.onpointerdown = e => {
     press = preview = undefined;
-    if (trip || sliding || !e.isPrimary || e.button !== 0) return;
+    if (passage || !e.isPrimary || e.button !== 0) return;
     canvas.setPointerCapture(e.pointerId);
     const point = {x:e.offsetX,y:e.offsetY};
     if (travel) {
@@ -695,7 +625,7 @@ export const hubReady=Promise.all([ready(), loadRunner(), quarters.interiorReady
       travel.pick(point);
       return;
     }
-    press = {id:e.pointerId,...point,command:silhouette.hit(point) ? renCommand(!!path.length) : undefined};
+    press = {id:e.pointerId,...point,command:silhouette.hit(point) ? renCommand(movement.moving) : undefined};
     if (!press.command) {
       if (index===0) press.fixture=fixtureAt((point.x-left)/scale,(point.y-top)/scale,furniture.slide);
       preview=press.fixture ? {...actions[press.fixture].at,label:names[press.fixture],to:index} : pickWalk(point);
@@ -708,14 +638,10 @@ export const hubReady=Promise.all([ready(), loadRunner(), quarters.interiorReady
   canvas.onpointerup = e => {
     const down = press, target = preview;
     press = preview = undefined;
-    if (!down || down.id !== e.pointerId || trip || Math.hypot(e.offsetX-down.x,e.offsetY-down.y)>=7) return;
+    if (!down || down.id !== e.pointerId || passage || Math.hypot(e.offsetX-down.x,e.offsetY-down.y)>=7) return;
     if (travel) { travel.cancel(); travel.pick(down,true); return; }
     if (down.command === 'stop') {
-      if (path.length) {
-        saved = {path,destination,pending};
-        pending=undefined;
-        path = [];
-        destination = undefined;
+      if (movement.stop()) {
         status.textContent = 'Путь сохранён · Коснись Рэна, чтобы продолжить';
       }
       return;
@@ -734,7 +660,7 @@ export const hubReady=Promise.all([ready(), loadRunner(), quarters.interiorReady
         avoid:Array.from(nav.children),
         quiet,
         toggle:() => { quiet = !quiet; },
-        resume:saved ? resume : undefined,
+        resume:movement.paused ? resume : undefined,
       });
       return;
     }

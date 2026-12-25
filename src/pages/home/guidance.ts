@@ -29,7 +29,7 @@ function furnitureMask(room:Room, depth:Uint8Array) {
 
 const layer = document.createElement('canvas').getContext('2d')!;
 export function showWalk(ctx:CanvasRenderingContext2D, room:Room, depth:Uint8Array|undefined,
-  scale:number, pos:Cell, path:Cell[], steps?:Cell[]) {
+  scale:number, pos:Cell, path:readonly Cell[], steps?:readonly Cell[]) {
   if (!path.length && !steps) return;
   const {width,height} = dimensions(room);
   const screen = (cell:Cell) => {
