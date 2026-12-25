@@ -2,13 +2,31 @@ import type { ReturnTrip } from '../shift/runtime';
 import { ease, mix } from './transit';
 import { dockCamera } from './transfer';
 
+const missionUrl = './shift.html?from=komachi';
+
+function importMission() {
+  return Promise.all([import('../shift/page'), import('../shift/style.css?inline')]);
+}
+
+export async function loadMission(load = importMission) {
+  // A tab without a controlling worker can outlive its hashed chunks.
+  // Recover before detaching the hub, never after the simulation has started.
+  try {
+    return await load();
+  } catch (error) {
+    if (!navigator.onLine || !(error instanceof TypeError)) throw error;
+    console.warn('Mission module unavailable, opening the standalone mission', error);
+    location.replace(missionUrl);
+  }
+}
+
 // Keep the live deck in front until the warehouse can render its own platform
 // at the same pivot and scale. The simulation clock starts only after docking.
 export async function arrive(canvas:HTMLCanvasElement,prepare:()=>Promise<void>,restore:(trip:ReturnTrip)=>()=>void) {
   const before=location.href, title=document.title;
-  const [{startMission},{default:css}]=await Promise.all([
-    import('../shift/page'),import('../shift/style.css?inline'),
-  ]);
+  const modules = await loadMission();
+  if (!modules) return;
+  const [{startMission},{default:css}] = modules;
   const sky=document.querySelector<HTMLCanvasElement>('#sky')!;
   const rect=canvas.getBoundingClientRect();
   const {x,y,scale}=dockCamera(rect.width,rect.height);
@@ -92,7 +110,7 @@ export async function arrive(canvas:HTMLCanvasElement,prepare:()=>Promise<void>,
     overlay.remove();
     sky.width=0;
     document.title='Тихий груз · MEGATOWER';
-    history.replaceState(null,'','./shift.html?from=komachi');
+    history.replaceState(null,'',missionUrl);
   } catch(err) {
     restoreHub();
     throw err;

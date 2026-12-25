@@ -11,7 +11,8 @@ export default defineConfig({
     }
   },
   plugins: [VitePWA({
-    registerType: 'autoUpdate',
+    // Keep lazy mission chunks available to open tabs until their session ends.
+    registerType: 'prompt',
     manifest: {
       id: './',
       start_url: './',
@@ -29,6 +30,8 @@ export default defineConfig({
       ]
     },
     workbox: {
+      clientsClaim: true,
+      skipWaiting: false,
       globPatterns: ['**/*.{html,js,css,png,webp,bin,svg,woff2}'],
       ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^(from|descent|vent|fps|service)$/],
       navigateFallback: 'index.html',
