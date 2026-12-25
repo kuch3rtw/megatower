@@ -56,3 +56,24 @@ it('interrupts opening the safe without firing the completed interaction', () =>
   expect(fixtures.state.door).toBe(0);
   expect(status).not.toHaveBeenCalledWith('Сейф открыт');
 });
+
+it('finishes waking before a queued walk and preserves normal bunk interactions', () => {
+  const { fixtures, status } = setup();
+  fixtures.wake();
+  const { state } = fixtures;
+  expect(state.pose).toMatchObject({ recline:1, legs:1, turn:1, sit:1 });
+  expect(spawn.x+.5+state.pose.dx).toBeCloseTo(actions.bunk.rest[0]);
+  expect(spawn.y+.5+state.pose.dy).toBeCloseTo(actions.bunk.rest[1]);
+  fixtures.leave();
+  fixtures.advance(.8);
+  expect(state.pose.recline).toBeLessThan(1);
+  expect(state.pose.legs).toBe(1);
+  fixtures.advance(.8);
+  expect(state.pose).toMatchObject({ recline:0, legs:0, turn:0, sit:1 });
+  fixtures.advance(1);
+  expect(fixtures.advance(.01)).toBe(false);
+  expect(status).not.toHaveBeenCalled();
+  fixtures.start('bunk');
+  fixtures.advance(3);
+  expect(state.pose).toMatchObject({ recline:0, sit:1 });
+});

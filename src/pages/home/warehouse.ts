@@ -11,7 +11,7 @@ const stop=startMission(root,{
     const [{reverse},{default:html}]=await Promise.all([import('./arrival'),import('../../../index.html?raw')]);
     const warehouse=root.querySelector('canvas')!;
     const parsed=new DOMParser().parseFromString(html,'text/html');
-    parsed.querySelectorAll('script').forEach(node=>node.remove());
+    parsed.querySelectorAll('script, #title-screen').forEach(node=>node.remove());
     stop();
     style.remove();
     document.title=parsed.title;

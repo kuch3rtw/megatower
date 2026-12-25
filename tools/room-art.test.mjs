@@ -170,3 +170,22 @@ test('both public lift stops use an uncropped cabin and a shared set of leaves',
     assert.ok(left>0 && top>0 && right<frame[0] && bottom<frame[1],name);
   }
 });
+
+test('title poster matches the first full frame of the looping meal', () => {
+  const loop = read('home/renMeal.webp');
+  const poster = read('home/renMealStart.webp');
+  const plan = JSON.parse(read('../src/pages/home/title-scene.json'));
+  assert.deepEqual(size('home/renMeal.webp'), plan.actor);
+  for (const layer of ['titleStall.webp', 'titleStallDepth.png']) {
+    assert.deepEqual(size('home/'+layer), plan.size);
+  }
+  const {left,top,right,bottom} = JSON.parse(read('home/titleStall.bounds.json'));
+  assert.ok(left>0 && top>0 && right<plan.size[0] && bottom<plan.size[1]);
+  const [x,y] = plan.seat.map((v,i)=>v-plan.feet[i]);
+  assert.ok(x>=0 && y>=0 && x+plan.actor[0]<=plan.size[0] && y+plan.actor[1]<=plan.size[1]);
+  assert.deepEqual(size('home/renMealStart.webp'), size('home/renMeal.webp'));
+  assert.equal(loop.toString('ascii', 30, 34), 'ANIM');
+  assert.equal(loop.readUInt16LE(42), 0);
+  assert.equal(loop.toString('ascii', 44, 48), 'ANMF');
+  assert.ok(loop.subarray(68, 52 + loop.readUInt32LE(48)).equals(poster.subarray(poster.indexOf('ALPH'))));
+});

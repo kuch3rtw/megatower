@@ -63,5 +63,5 @@ export function createFixtureActions({ go, inspect, status, mail }: Actions) {
     };
   }
 
-  return { state, start, leave, advance, menu, readMail };
+  return { state, wake:()=>action.wake(), start, leave, advance, menu, readMail };
 }

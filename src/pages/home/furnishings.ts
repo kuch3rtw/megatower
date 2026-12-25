@@ -38,15 +38,30 @@ export class FurnitureAction {
   current?: Fixture;
   progress = 0;
   private reversing = false;
+  private waking?: number;
+  wake() {
+    this.start('bunk');
+    this.progress=1;
+    this.waking=0;
+  }
   get leaving() { return this.reversing; }
-  leave() { this.reversing = !!this.current; }
+  leave() { if (this.waking===undefined) this.reversing = !!this.current; }
   start(id:Fixture) {
+    this.waking=undefined;
     this.current=id;
     this.reversing=false;
     this.progress=0;
   }
   tick(dt:number) {
     if (!this.current) return;
+    // A destination can already be queued, but keep the legs on the bed until the turn.
+    if (this.waking!==undefined) {
+      this.waking+=dt;
+      if (this.waking<1.65) return;
+      dt=this.waking-1.65;
+      this.waking=undefined;
+      this.reversing=true;
+    }
     const duration = durations[this.current];
     const prev = this.progress;
     this.progress=Math.min(1,Math.max(0,prev+(this.leaving?-dt:dt)/duration));
@@ -63,12 +78,16 @@ export class FurnitureAction {
     const sit=desk ? phase(p,.56,1) : this.current==='bunk' ? phase(p,.22,1) : 0;
     const reach=desk ? phase(p,.06,.24)*(1-phase(p,.45,.68)) : 0;
     const crouch=this.current==='safe' ? phase(p,.05,.48) : 0;
+    const t=this.waking ?? 1.65;
+    const recline=1-phase(t,.12,1.07), legs=1-phase(t,1.01,1.53);
+    const turn=1-phase(t,.62,1.46);
+    const {at,rest}=actions.bunk;
     return {
-      sit, desk, reach, crouch, door:this.door, slide:this.slide,
+      recline, legs, turn, sit, desk, reach, crouch, door:this.door, slide:this.slide,
       height:desk ? stool.height : actions.bunk.seatHeight,
       // Step back before pulling the stool out, then settle over the seat.
-      dx:this.current==='bunk' ? -.31*sit : crouch*.08,
-      dy:desk ? .41*phase(p,0,.45)*(1-sit)+(stool.out-1.5)*sit : crouch*.19,
+      dx:this.current==='bunk' ? -.31*sit+turn*(rest[0]-at.x-.5+.31) : crouch*.08,
+      dy:desk ? .41*phase(p,0,.45)*(1-sit)+(stool.out-1.5)*sit : crouch*.19+turn*(rest[1]-at.y-.5),
     };
   }
 }

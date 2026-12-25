@@ -4,15 +4,53 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#09131d">
-  <title>KOMACHI · MEGATOWER</title>
+  <title>MEGATOWER 2099</title>
   <link rel="icon" href="./icons/pwa-192.png">
+  <link rel="stylesheet" href="./src/pages/home/title.css">
 </head>
-<body data-start="dining">
-  <canvas id="sky"></canvas>
-  <header><a href="./home.html">Дом</a><strong>MEGATOWER</strong><a href="./workshop.html">Мастерская</a><a href="./shift.html">Миссия ↗</a></header>
-  <section><small>KOMACHI</small><h1>Зал</h1></section>
+<body data-start="menu">
+  <canvas id="sky" aria-hidden="true"></canvas>
+  <div id="title-screen" role="main" aria-label="MEGATOWER 2099">
+    <div class="title-wordmark" aria-hidden="true">
+      <svg viewBox="0 0 640 94" fill="currentColor">
+        <g transform="translate(15 5) skewX(-8)" fill-rule="evenodd">
+          <path d="M0 82V0H21L37 37 53 0H74V82H55V35L43 64H31L19 35V82Z"/>
+          <path d="M82 0H141V17H102V32H134V49H102V65H141V82H82Z"/>
+          <path d="M161 0H210V17H169V65H191V50H180V33H210V82H161L149 70V12Z"/>
+          <path d="M216 82L236 0H269L289 82H268L265 67H240L237 82ZM244 50H261L253 14Z"/>
+          <g fill="#78f3cd">
+            <path d="M282 0H346V18H324V82H304V18H282Z"/>
+            <path d="M365 0H405L417 12V70L405 82H365L353 70V12ZM373 17V65H397V17Z"/>
+            <path d="M423 0H444L451 53 462 0H480L491 53 498 0H519L504 82H481L471 37 461 82H438Z"/>
+            <path d="M525 0H575V17H544V32H570V49H544V65H575V82H525Z"/>
+            <path d="M583 82V0H617L628 11V43L619 52 631 82H611L601 55V82ZM601 16V38H611V16Z"/>
+          </g>
+        </g>
+      </svg>
+      <div class="title-year">2099</div>
+    </div>
+    <div class="title-art" aria-hidden="true">
+      <div class="meal"></div>
+    </div>
+    <div class="title-actions">
+      <button id="begin" type="button" disabled>
+        <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M5 3.8Q5 2 7 3L21 11Q22.5 12 21 13L7 21Q5 22 5 20Z" fill="currentColor"/></svg>
+        <span aria-live="polite">Загрузка…</span>
+      </button>
+      <button id="instructions" type="button" aria-controls="title-help">Как играть</button>
+    </div>
+    <dialog id="title-help" aria-labelledby="help-title">
+      <h2 id="help-title">Как играть</h2>
+      <p>Коснись пола, чтобы идти. Удерживай палец или кнопку мыши, чтобы увидеть маршрут.</p>
+      <p>Коснись Рэна на ходу, чтобы остановиться. Коснись стоящего Рэна, чтобы открыть меню действий.</p>
+      <p>Начни в каморке Рэна. Через кухню и зал Komachi выйди в холл. Лифт A ведёт на технический этаж, откуда можно подняться на склад.</p>
+      <form method="dialog"><button>Понятно</button></form>
+    </dialog>
+  </div>
+  <header><a href="./">← Меню</a><strong>MEGATOWER</strong><a href="./workshop.html">Мастерская</a><a href="./shift.html">Миссия ↗</a></header>
+  <section><small>KOMACHI</small><h1>Каморка</h1></section>
   <main><canvas id="scene" aria-label="Коснись пола, чтобы идти"></canvas><nav></nav></main>
   <footer><output>Загружаем этаж…</output><button hidden></button></footer>
-  <script type="module" src="/src/pages/home/main.ts"></script>
+  <script type="module" src="/src/pages/home/title.ts"></script>
 </body>
 </html>

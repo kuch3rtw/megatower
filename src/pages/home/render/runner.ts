@@ -1,19 +1,31 @@
 import { createSilhouette } from '../../../shared/ren/tap';
 import { groundContact } from '../../../shared/ren/walk';
+import { readDepthPass } from '../../../shared/ren/depth';
+import { depthPlane } from '../../lab/depth';
 import { project } from '../../lab/camera';
 import type { Cell } from '../../lab/path';
 import { createStage } from '../../shift/figures';
 import { readKit } from '../../shift/kit';
 import { RenMotion } from '../../shift/ren-motion';
-import { ductAnchor, type DuctFrame } from '../duct';
+import { ductAnchor, stageScale, type DuctFrame } from '../duct';
 import { loadDuct, releaseDuct } from '../duct-view';
 import { rooms } from '../route';
 import { origins } from '../transit';
 import runnerUrl from '../../../../art/shift/runner.bin?url';
+import quartersDepth from '../../../../art/home/quartersDepth.png';
 import { interior } from './backdrops';
 import type { Brush, HubFrame } from './frame';
 
 type RunnerView = Pick<HubFrame, 'time' | 'angle' | 'quiet' | 'furniture' | 'movement' | 'trip' | 'scale' | 'left' | 'top'>;
+
+// A lying actor spans several tiles. Test the actual mesh against the mattress
+// instead of treating the whole body as a vertical plane through the feet.
+async function bunkDepth() {
+  const image=new Image();
+  image.src=quartersDepth;
+  await image.decode();
+  return readDepthPass(image,0,0,stageScale);
+}
 
 export function createRunner(view: RunnerView) {
   const motion = new RenMotion(readKit());
@@ -22,8 +34,8 @@ export function createRunner(view: RunnerView) {
   let stage: Awaited<ReturnType<typeof createStage>> | undefined;
 
   async function load(signal: AbortSignal) {
-    const depth = await loadDuct();
-    stage = await createStage([runnerUrl], undefined, 384, depth, undefined, signal);
+    const [depth, bunk] = await Promise.all([loadDuct(),bunkDepth()]);
+    stage = await createStage([runnerUrl], undefined, 384, depth, bunk, signal);
   }
   function release() {
     releaseDuct();
@@ -48,8 +60,16 @@ export function createRunner(view: RunnerView) {
     const gx = Math.round(u - ground.canvas.width/2), gy = Math.round(v - ground.canvas.height/2);
     scene.occlude(ground, x, y, gx, gy, 'floor');
     ctx.drawImage(ground.canvas, gx, gy);
-    motion.update(view.time, view.angle, feet, !!trip || (!pose && view.movement.moving), view.quiet, pose);
-    const visible = scene.drawRunner(ctx, stage!(0, motion.bones, motion.yaw), x, y);
+    motion.update(view.time, view.angle*(1-(pose?.turn ?? 0)), feet, !!trip || (!pose && view.movement.moving), view.quiet, pose);
+    let visible;
+    if (furniture.current==='bunk') {
+      const depth=32+depthPlane(rooms[index],x,y)(v,'body').foot/16;
+      const anchor={u:u*stageScale,v:v*stageScale,depth};
+      visible=stage!(0,motion.bones,motion.yaw,anchor,false,false,0,0,true);
+      ctx.drawImage(visible,Math.round(u-256),Math.round(v-304/stageScale),512,512);
+    } else {
+      visible=scene.drawRunner(ctx,stage!(0,motion.bones,motion.yaw),x,y);
+    }
     // Komachi uses 256 px per tile, the warehouse uses 192.
     if (!trip) silhouette.paint(visible, view.left + (u - 256)*scale, view.top + (v - 304*4/3)*scale, 512*scale);
   }

@@ -73,10 +73,9 @@ def oval(m,x,y,z,a,b,c):
     for f in mesh.polygons: f.use_smooth=True
     return o
 
-def lantern(y,z):
-    x=.52
-    pipe(iron,(0,y,3.01),(x,y,3.01),.03)
-    pipe(ink,(x,y,z),(x,y,3.01),.014)
+def lantern(y,z,x=.52,top=3.01,bracket=0):
+    pipe(iron,(bracket,y,top),(x,y,top),.03)
+    pipe(ink,(x,y,z),(x,y,top),.014)
     oval(scarlet,x,y,z,.218,.218,.373)
     for i in range(-7,8):
         drum(warm,x,y,z+i*.043,.22*math.sqrt(1-(i*.043/.375)**2),.009)

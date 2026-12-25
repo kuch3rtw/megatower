@@ -11,7 +11,7 @@ import { cells, inside } from '../../../src/pages/lab/layout';
 import { heightUnit, project } from '../../../src/pages/lab/camera';
 import { camera, diningOpening, crossing, duration, offsets, origins, position, serviceOpening, shopOpening } from '../../../src/pages/home/transit';
 import { describe, expect, it } from 'vitest';
-import { approach, planterCell, rooms, spawn, walk, planWalk } from '../../../src/pages/home/route';
+import { hubEntry, approach, planterCell, rooms, spawn, walk, planWalk } from '../../../src/pages/home/route';
 
 describe('Путь из каморки на склад', () => {
   it('проходит по полу в обе стороны от каждой двери', () => {
@@ -320,4 +320,11 @@ it('связывает оба входа каморки и все места д�
   for (const open of [false,true]) for (const from of points) for (const to of points) {
     if (from !== to) expect(walk(room, from, to, open)).toBeDefined();
   }
+});
+
+it('начинает игру в каморке и сохраняет отдельный маршрут возврата со склада',()=>{
+  for (const start of ['menu',undefined,'dining']) {
+    expect(hubEntry(start)).toEqual({index:0,point:quarters.actions.bunk.at});
+  }
+  expect(hubEntry('technical')).toMatchObject({index:3,point:{x:lobby.lift.x,y:lobby.lift.y,to:4}});
 });

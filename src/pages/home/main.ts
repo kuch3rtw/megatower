@@ -17,10 +17,10 @@ import { shopReady } from './shop-door';
 import { paintSkyline } from '../../shared/lib/skyline';
 import { ready } from '../lab/room';
 import { chef } from '../lab/main';
-import { Diners, diningStart } from '../lab/komachi';
+import { Diners } from '../lab/komachi';
 import type { Cell } from '../lab/path';
 import { HubWalk } from './hub-walk';
-import { rooms, spawn, type Exit } from './route';
+import { hubEntry, rooms, spawn, type Exit } from './route';
 import { lobby } from './interior';
 import { camera, offsets } from './transit';
 
@@ -209,7 +209,7 @@ function startTravel() {
 }
 
 function render(now: number) {
-  const dt = Math.min(.08,(now-previous)/1000);
+  const dt = Math.max(0,Math.min(.08,(now-previous)/1000));
   previous = now;
   time += dt;
   if (!travel) move(dt);
@@ -261,19 +261,30 @@ export function restoreReturn(trip:ReturnTrip) {
   };
 }
 
+function startHome() {
+  enter(entry.index,entry.point);
+  fixtures.wake();
+  previous=performance.now();
+  resize();
+  scene.draw();
+  bindInput();
+  observer.observe(canvas);
+  requestAnimationFrame(render);
+}
+
+const entry=hubEntry(document.body.dataset.start);
 const direct=document.body.dataset.start==='technical';
 export const hubReady=Promise.all([ready(), scene.load(lifetime.signal), quarters.interiorReady, lobby.interiorReady, shopReady, furnitureReady, liftReady, cabinReady, direct && loadLanding()]).then(() => {
   if (direct) {
-    enter(3,rooms[3].exits[1]);
+    enter(entry.index,entry.point);
     startTravel();
     travel!.suspend();
-  } else if (document.body.dataset.start === 'dining') enter(2,diningStart);
-  else enter(0);
-  if (!direct) observer.observe(canvas);
-
-  bindInput();
-  if (!direct) requestAnimationFrame(render);
+    bindInput();
+  } else if (document.body.dataset.start==='menu') {
+    return { start:startHome };
+  } else startHome();
 }).catch(error => {
+  if (direct || document.body.dataset.start==='menu') throw error;
   console.error(error);
   status.textContent = 'Не удалось загрузить этаж. Обнови страницу.';
 });

@@ -105,4 +105,18 @@ LAB_URL=http://localhost:5174/shift.html node tools/bake-chef.cjs --depth
 
 Режим `--depth` использует Node 22.2+ с `zlib.crc32`, буфер глубины программного рендера и исходные `mechanic.bin` и `courier.bin` из `../megastack-materials/night-crew/art/shift/`. При изменении анимаций пересобирай соответствующие цветовые кадры и глубину вместе. Для холодильника Blender считывает `Komachi.blend` из архива и запекает семь положений створки в проекции кухни. Повтори запекание при переносе холодильника или изменении размеров кухни. Перенеси проверенные 39 карт из `/tmp/komachi-stage/depth/` в `art/komachi-depth/`.
 
-Проверь результаты, затем перенеси комплекты `/tmp/komachi-stage/service{Frame,Leaf,Passage}*` и `/tmp/komachi-stage/dining{Frame,Leaf}*` в `art/komachi-room/` и 24 листа `/tmp/komachi-stage/chef/*.webp` в `art/komachi-chef/crew/`. На главной проверь готовку и выдачу заказа. На home.html проверь обе стороны двери и видимость выхода из кухни за передней дверью зала.
+Проверь результаты, затем перенеси комплекты `/tmp/komachi-stage/service{Frame,Leaf,Passage}*` и `/tmp/komachi-stage/dining{Frame,Leaf}*` в `art/komachi-room/` и 24 листа `/tmp/komachi-stage/chef/*.webp` в `art/komachi-chef/crew/`. На главной нажми «Начать игру», выйди из каморки на кухню и проверь готовку и выдачу заказа. На home.html проверь обе стороны двери и видимость выхода из кухни за передней дверью зала.
+
+## Заставка меню
+
+План неигровой сцены хранится в `src/pages/home/title-scene.json`. Центр табурета совмещай с точкой `seat` на полу. Используй действующий `art/shift/runner.bin`, табурет Komachi и посуду из `tools/crew_kit.py`. Blender собирает временную модель в `/tmp/komachi-stage`. В Chrome с WebGL 2 скрипт воспроизводит позы через рендерер миссии. Нужны запущенный Vite и доступный из Node пакет Playwright.
+
+```sh
+"$blender" -b --factory-startup --disable-autoexec --python-exit-code 1 -P tools/title_stall.py
+"$blender" -b --factory-startup --disable-autoexec --python-exit-code 1 -P tools/title_meal.py
+LAB_URL=http://127.0.0.1:5187 node tools/bake-title.cjs
+cp /tmp/komachi-stage/titleStall{.webp,Depth.png,.bounds.json} art/home/
+cp /tmp/komachi-stage/renMeal{,Start}.webp art/home/
+```
+
+При запекании каждого кадра проверяются досягаемость запястий и зазоры между курткой, краем миски и палочками. Визуально проверь контакт лапши со ртом. Переноси цикл и первый кадр вместе. Проверь лапшу, раскрытие экрана, стык цикла и посадку у стойки Komachi. Первый кадр встроен в CSS меню и остаётся при сокращённой анимации. Загрузка цикла не блокирует старт игры.

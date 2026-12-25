@@ -26,11 +26,11 @@ function ShiftPage({arrival}:{arrival?:Arrival}) {
     />
     <main>
       <header>
-        <a className="brand" href="./" aria-label="Вернуться в LAB">
+        <a className="brand" href="./" aria-label="Вернуться в меню">
           <svg viewBox="0 0 32 32">
             <path fill="currentColor" d="M2 25V9l6-3v16zm10 3V5l6-3v23zm10-5V10l6 3v13z" />
           </svg>
-          ← LAB <span>/ 09</span>
+          ← Меню <span>/ 09</span>
         </a>
         <Toolbar />
       </header>

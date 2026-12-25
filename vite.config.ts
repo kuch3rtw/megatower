@@ -6,6 +6,8 @@ export default defineConfig({
     fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/tests/**'] }
   },
   build: {
+    // Ship the opening pose with the title stylesheet even on a cold start.
+    assetsInlineLimit: file => file.endsWith('/renMealStart.webp') ? true : undefined,
     rollupOptions: {
       input: ['index.html', 'home.html', 'shift.html', 'workshop.html']
     }

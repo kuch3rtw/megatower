@@ -41,6 +41,7 @@ export function badgeOffset(check: number, hip: Vec = [0, 0, 90.5]): Vec {
 
 export type DuctPose = { drop: number; height: number; crawl: number; stroke: number };
 export type SeatPose = {
+  recline?: number; legs?: number;
   sit: number; height: number; desk: boolean; crouch: number; reach: number; slide: number; door: number;
 };
 
@@ -142,6 +143,7 @@ export abstract class ActorRig {
     action?: DuctPose | SeatPose) {
     const duct = action && 'drop' in action ? action : undefined;
     const seat = action && 'sit' in action ? action : undefined;
+    const recline=seat?.recline ?? 0, legs=seat?.legs ?? 0;
     const npc = cues.npc, guard = !!npc, pursuit = npc?.pursuit;
     const card = cues.card, p = pose.pos;
     const init = this.owner !== owner || t < this.last || t - this.last > 0.45;
@@ -293,10 +295,11 @@ export abstract class ActorRig {
       lerp(lerp(height, 46, duck), 28, crawl),
     ];
     if (seat) {
-      hip[2] = lerp(hip[2], seat.height/.0119+9, seat.sit);
+      hip[2] = lerp(hip[2], seat.height/.0119+9+9*legs, seat.sit);
       hip[2] -= seat.crouch*39+seat.reach*15;
       hip[1] -= seat.crouch*9;
       lean = lerp(lean, seat.desk ? .18 : .08,seat.sit)+seat.crouch*.45+seat.reach*.64;
+      lean=lerp(lean,-1.52,recline);
     }
     const torsion =
       move * swing * 0.14 +
@@ -330,7 +333,7 @@ export abstract class ActorRig {
       climb * 0.24;
     this.bones.fill(0);
     // Let the coat follow the pelvis as Ren goes prone or clears the rail.
-    this.bind(0, hip, tilt(1.33 * crawl + 0.52 * vault), facing(-move * swing * 0.16));
+    this.bind(0, hip, tilt(1.33 * crawl + 0.52 * vault - 1.45*recline), facing(-move * swing * 0.16));
     if (cues.badge) {
       const lift = card;
       this.bind(25, badgeOffset(lift, hip), tilt(0.13 + move * swing * 0.12), facing(0.55 * (1 - lift)));
@@ -341,7 +344,7 @@ export abstract class ActorRig {
     if (guard) {
       const lateral = facing(yawLag);
       this.bind(2, collarPoint, [-lateral[1] * sin(nod), lateral[0] * sin(nod), cos(nod)], lateral);
-    } else this.bind(2, collarPoint, tilt(nod + 0.28 * crawl), facing(this.look));
+    } else this.bind(2, collarPoint, tilt(lerp(nod + 0.28 * crawl,-1.44,recline)), facing(this.look));
     // Rig both scarf tails to the jacket. The nape rotates up when crawling.
     const back = unit(cross(facing(torsion), spine));
     const knot = add(hip, add(mul(spine, 56), mul(back, 12)));
@@ -385,14 +388,16 @@ export abstract class ActorRig {
       if (seat) {
         ankle[1] = lerp(ankle[1], 35+side*3, seat.sit);
         ankle[2] = lerp(ankle[2], Math.max(12, hip[2]-49), seat.sit);
+        ankle[1]=lerp(ankle[1],78,legs);
+        ankle[2]=lerp(ankle[2],hip[2]-3,legs);
       }
-      const knee = joint(hipJoint, ankle, [side * (0.075 + 1.6 * crawl), 1, -0.65 * crawl], 40);
+      const knee = joint(hipJoint, ankle, [side * (0.075 + 1.6 * crawl), 1, legs-0.65 * crawl], 40);
       this.segment(leg, hipJoint, knee, 40);
       this.segment(leg + 1, knee, ankle, 40);
       this.bind(
         leg + 2,
         ankle,
-        tilt((guard ? 0.32 : 0.53 - low * 0.32) * lift * move + 0.83 * crawl + 0.48 * vault),
+        tilt((guard ? 0.32 : 0.53 - low * 0.32) * lift * move + 0.83 * crawl + 0.48 * vault - 1.42*legs),
         facing(side * (0.105 - move * 0.06)),
       );
       const root = add(shoulder, mul(facing(torsion), side * (guard ? 30 : 22)));
@@ -469,6 +474,7 @@ export abstract class ActorRig {
         if (crawl) reachTo(crawl, [side * 24, 61 + (0.25 / 0.0119) * pull, 15 + sin(PI * recovery) * 15]);
         if (seat) {
           reachTo(seat.sit,seat.desk ? [side*16,56,89+sin(9*t+i*3)] : [side*19,28,hip[2]+10]);
+          reachTo(recline,[side*18,-13,hip[2]+25]);
           reachTo(seat.reach,[side*18,67-36*seat.slide,57]);
           if (!i) reachTo(seat.crouch,[-21-22*seat.door,44-28*seat.door,57]);
         }
@@ -482,7 +488,7 @@ export abstract class ActorRig {
         const clamped = add(root, mul(offset, 59 / length));
         for (let j = 0; j < 3; j++) wristPos[j] = clamped[j];
       }
-      const elbow = joint(root, wristPos, [side * (guard ? 0.65 : 0.42), -0.95 + i * radio * 1.35, -1], 28);
+      const elbow = joint(root, wristPos, [side * (guard ? 0.65 : 0.42+recline), -0.95 + i * radio * 1.35, -1+1.1*recline], 28);
       this.segment(arm, root, elbow, 28);
       this.segment(arm + 1, elbow, wristPos, 28);
       this.bind(arm + 2, wristPos, unit(add(sub(elbow, wristPos), [0, 0, 16])));
@@ -491,7 +497,7 @@ export abstract class ActorRig {
       if (!guard) {
         // Keep the hanging cloth outside the back even at maximum forward lean.
         const flutter = 0.12 * sin(t * 3.6 + i);
-        const trail = Math.max(lean + 0.36, 0.42 + move * 0.88 + flutter + vault + crawl * 1.32);
+        const trail = lerp(Math.max(lean + 0.36, 0.42 + move * 0.88 + flutter + vault + crawl * 1.32),-1.52,recline);
         const neck = add(knot, mul(cross(spine, back), i ? 5 : 8));
         this.bind(15 + i, neck, unit([(i ? 0.16 : -0.34) + limit(yawLag, 0.5), sin(trail), cos(trail)]));
       }

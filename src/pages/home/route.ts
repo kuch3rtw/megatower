@@ -10,7 +10,8 @@ export type Exit = Cell & { label: string; to: number; duct?: boolean; movePlant
 export type Area = Room & { title: string; items: Item[]; blocked?: Cell[]; exits: Exit[] };
 const block = (x: number, y: number): Cell => ({ x, y });
 // Only the two landing cells extend beyond the original quarters floor.
-const {rows,fixtures,spawn} = quarters;
+const {rows,fixtures} = quarters;
+const spawn = quarters.actions.bunk.at;
 const furnitureCells = Object.values(fixtures).flatMap(({x,y,width,depth})=>
   Array.from({length:width*depth},(_,i)=>block(x+i%width,y+Math.floor(i/width))));
 const landingColumns = -passage.x;
@@ -52,6 +53,13 @@ export function approach(area:Area) {
 }
 
 export { spawn };
+
+// Only a running warehouse session may resume at the service lift.
+export function hubEntry(start?:string) {
+  return start==='technical'
+    ? { index:3, point:rooms[3].exits.find(exit=>exit.to===4)! }
+    : { index:0, point:spawn };
+}
 export function walk(area: Area, start: Cell, target: Cell,open=false) {
   const plant = planterCell(area,Number(open));
   const blocked = plant ? [...(area.blocked ?? []),plant] : area.blocked;

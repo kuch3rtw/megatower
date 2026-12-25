@@ -59,7 +59,7 @@ it('validates a saved walk without silently taking a detour', () => {
 });
 
 it('keeps the interaction on pause and consumes it once even at zero distance', () => {
-  const walk = new HubWalk(room, spawn);
+  const walk = new HubWalk(room, {x:2,y:2});
   walk.go(actions.board.at, 'board');
   walk.advance(.1, false);
   expect(walk.stop()).toBe(true);
