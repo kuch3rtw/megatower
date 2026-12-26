@@ -15,6 +15,8 @@ export const stealthContext: ContextRule<State> = ({ g, aim }, panel) => {
     return true;
   }
   if ((g.theft.behindGuard || g.theft.canPrepareTheft) && !g.player.focus) {
+    if (g.theft.canPrepareTheft && !g.theft.pending)
+      panel.button('Украсть', { kind: 'steal', id: 'patrol' }, 'primary');
     panel.text(
       'Пропуск №09 · Хранилище',
       g.theft.pending

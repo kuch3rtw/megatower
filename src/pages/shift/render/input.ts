@@ -69,7 +69,7 @@ export function createInputLayer(inputs: Inputs) {
       return;
     }
     if (!g.zone.warehouse) return;
-    if (!magnet && !g.lift.moving && !g.lift.departing &&
+    if (g.cargo.carried && !magnet && !g.lift.moving && !g.lift.departing &&
         dist(p, inputs.geometryLayer.liftPanel(g)) <= Math.max(12, 32 * camera.s)) return 'lift';
     const wall = wallTarget(p);
     if (wall === null || (wall && !magnet)) return wall;

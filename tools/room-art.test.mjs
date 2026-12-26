@@ -44,6 +44,12 @@ for (const [base, files] of Object.entries(layers)) {
   });
 }
 
+test('only the receiving bay needs a separate curb over the floor', () => {
+  const files = readdirSync(new URL('shift/', art));
+  assert.ok(files.includes('receivingWall.webp'));
+  assert.ok(!files.includes('receivingHallCurb.webp'), 'the hall lip belongs behind the moving barrel');
+});
+
 test('each mission room has registered colour, depth and framing', () => {
   const { rooms } = JSON.parse(read('../src/entities/shift/model/architecture.json'));
   const exports = { hall: 'room', bay: 'receivingWatch' };

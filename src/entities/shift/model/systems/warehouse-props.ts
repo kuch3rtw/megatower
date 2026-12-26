@@ -68,7 +68,7 @@ export class WarehouseProps extends SessionSystem<Dependencies> {
     const g = this.context;
     return this.rattle > 0 && dist(p, this.cart) <= 3.35 && dist(g.patrolGuard.pos, this.cart) <= 4.5;
   }
-  private readonly cartStartX = 3;
+  private readonly cartStartX = 5;
   cart = pt(this.cartStartX, 5);
   get cartMoved() {
     return this.cart.x !== this.cartStartX;
@@ -80,13 +80,13 @@ export class WarehouseProps extends SessionSystem<Dependencies> {
     const g = this.context;
     const x = this.cart.x + dir;
     return (
-      dir === 1 &&
-      x <= 5 &&
+      dir === -1 &&
+      x >= 3 &&
       !(g.cargo.parcel.kind === 'floor' && !g.cargo.inReceiving && same(g.cargo.parcel.p, pt(x, 5)))
     );
   }
   pushDirection(from: Point, requested = 0) {
-    const dir = requested || 1;
+    const dir = requested || -1;
     const x = this.cart.x + dir;
     return this.canRoll(dir) && !same(from, pt(x, 5)) ? dir : 0;
   }

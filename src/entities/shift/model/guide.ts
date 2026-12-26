@@ -83,4 +83,4 @@ export class Guide {
     return this.active;
   }
 }
-export const floorExample = { x: 3, y: 7 };
+export const floorExample = { x: 4, y: 6 };

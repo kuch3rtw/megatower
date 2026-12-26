@@ -33,6 +33,38 @@ assets.extractor('hall')
 """
     text = text[:start] + install + text[end:]
     plan = json.loads((ROOT / 'src/entities/shift/model/architecture.json').read_text())
+    marker = '\nbulkhead()\n'
+    if text.count(marker) != 1:
+        raise ValueError('Missing warehouse floor pass')
+    aisles = (ROOT / 'tools/dock_aisles.py').read_text()
+    text = text.replace(marker, marker + aisles + f"\ndock_aisles({plan['rooms']['hall']!r})\n")
+    # Move whole assemblies, including labels and local lights, in Blender space.
+    hall = plan['rooms']['hall']
+    stack, drum, rack = [(x,y) for x,_,y,_ in hall['high']]
+    # A single shallow parcel on the roller frame clears the door in projection.
+    start = text.index('pallet(', text.index('# Roller bed'))
+    end = text.index('box(panel,6.54', start)
+    text = text[:start] + "carton(7,3,1.21,**spec['rackParcel'])\n" + text[end:]
+    hatch = plan['duct']['warehouse']
+    for first, last, (x,y), (u,v), cover in [
+        ('# Flush maintenance lid', '# Sensor posts', (2,7), (hatch['x'], hatch['y']), False),
+        ('# The inboard crate', '# Roller bed', (6,3), drum, True),
+        ('# Roller bed', '# A loaded flight', (7,3), rack, True),
+        ('# A loaded flight', 'for y in [4.68,5.32]:', (5,6), stack, True),
+    ]:
+        i = text.index(first)
+        j = text.index(last, i)
+        move = f"""
+group = set(scene.objects) - before
+for obj in group:
+    if obj.parent is None:
+        obj.location.x += {u-x}
+        obj.location.y -= {v-y}
+"""
+        if cover:
+            move += 'dock_cover.update(group)\n'
+        text = text[:i] + 'before = set(scene.objects)\n' + text[i:j] + move + text[j:]
+    text = text.replace('# Save an editable', f'dock_cover.update(dock_cargo({hall!r}))\n# Save an editable')
     start = text.index('for x,y,n in [', text.index('# Sealed K-series transport containers'))
     end = text.index('light(-1.04,-.77,2.82', start)
     text = text[:start] + f"assets.stock({plan['rooms']['hall']['stock']!r})\n" + text[end:]
@@ -90,6 +122,12 @@ def main():
         def copy_script(name):
             dest = work / Path(name).name
             text = (sources / 'shift' / name).read_text()
+            if job == 'lift':
+                # Only the moving deck is needed from the archive. Keep both
+                # full rails without the tall beacons that obscure the rider.
+                text = text[:text.index('def weather(')] + text[text.index('# Moving deck and rail'):]
+                posts = text.index('for x,y in [(5.61,8.44)')
+                text = text[:posts] + text[text.index("save('railing')", posts):]
             if name == 'drum/warehouse.py':
                 text = warehouse_scene(text)
                 marker = '# Sealed K-series transport containers'
@@ -144,6 +182,10 @@ def main():
                 layer = Image.open(raw / (name + '.webp')).convert('RGBA')
                 layer.putalpha(mask)
                 layer.crop(bounds).save(out / (target + '.webp'), quality=88, method=6)
+        elif job == 'lift':
+            for name in ['platform.webp', 'railing.webp']:
+                shutil.copyfile(cache / 'freight' / name, out / name)
+            platform_bounds(out)
         elif job == 'warehouse':
             # drum/pack.py also installs the superseded B1 scene. Keep only the upper floor.
             raw = cache / 'drum'
@@ -158,8 +200,6 @@ def main():
             subprocess.run([sys.executable, '-I', pack, *(['room'] if job == 'cargo' else [])], cwd=work, check=True)
             if job == 'cargo':
                 out = work
-            if job == 'lift':
-                platform_bounds(out)
         for name in outputs:
             path = out / name
             if not path.stat().st_size:

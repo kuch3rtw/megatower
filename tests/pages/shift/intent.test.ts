@@ -27,7 +27,7 @@ function scene(id?: Item, room: 'hall' | 'bay' = 'hall') {
   return { game, view, state, hold, release: (p = pt(0, 0)) => tap(p, p, false) };
 }
 
-it.each([[2, 5, 5, 7], [2, 4, 6, 6]])('previews the actual first turn to (%i,%i) without moving the cart', (x, y, a, b) => {
+it.each([[2, 5, 6, 6], [2, 4, 6, 6]])('previews the actual first turn to (%i,%i) without moving the cart', (x, y, a, b) => {
   const { game, hold, release } = scene();
   const cell = pt(x, y);
   const plan = hold(cell);
@@ -70,7 +70,7 @@ it('shows the reader for a locked case without stealing the ongoing walk or emit
 it('appends a paused walk and updates the preview when the plan changes', () => {
   const { game, hold, release, state } = scene();
   state.paused = true;
-  game.player.go(pt(2, 5));
+  game.player.go(pt(3, 7));
   const to = pt(2, 4);
   const plan = hold(to);
   expect(plan?.steps?.[0]).toEqual(pt(5, 7));
@@ -218,7 +218,7 @@ it('switches from the lock to the highlighted guard without starting the approac
   release();
   expect(state.choice).toMatchObject({ room: 'guard', id: 'patrol' });
   expect(game.player.route).toEqual([]);
-  expect(game.player.quiet).toBe(false);
+  expect(game.player.quiet).toBe(true);
   expect(game.theft.pending).toBe(false);
 });
 
@@ -300,7 +300,7 @@ it('keeps the locker closed until an action or an actual walk is confirmed', () 
 
 it.each(['cart', 'light'] as const)('previews the correct rack exit for %s without leaving', id => {
   const { game: g, release, state } = scene(id);
-  g.player.relocate(pt(7, 4));
+  g.player.relocate(pt(8, 4));
   g.patrolGuard.pos = pt(1, 2);
   g.patrolGuard.wait = 10;
   g.actions.interact('tunnel');
@@ -310,7 +310,7 @@ it.each(['cart', 'light'] as const)('previews the correct rack exit for %s witho
   release(g.targets.at(id));
   expect(state.choice?.id).toBe(id);
   const steps = g.actions.planInteraction(id, false)?.steps;
-  expect(steps?.[0]).toEqual(pt(7, id === 'cart' ? 4 : 2));
+  expect(steps?.[0]).toEqual(pt(8, id === 'cart' ? 4 : 2));
   expect(g.passages.waitingInside).toBe(true);
   expect(g.player.queued).toBeUndefined();
   release();
@@ -323,7 +323,7 @@ it.each(['cart', 'light'] as const)('previews the correct rack exit for %s witho
 
 it('does not queue a push when tapping during a crossing', () => {
   const { game: g, release, state } = scene('cart');
-  g.player.relocate(pt(7, 4));
+  g.player.relocate(pt(8, 4));
   g.actions.interact('tunnel');
   expect(g.passages.transit?.id).toBe('tunnel');
   release();

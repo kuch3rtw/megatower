@@ -64,7 +64,7 @@ it('does not notify React for identical UI values over 120 simulation frames', (
     state.publish(controlState(g, '', false));
   }
   expect(listener).not.toHaveBeenCalled();
-  g.player.quiet = true;
+  g.player.toggleQuiet();
   state.publish(controlState(g, '', false));
   expect(listener).toHaveBeenCalledTimes(1);
   unsubscribe();

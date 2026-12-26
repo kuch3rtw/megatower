@@ -6,7 +6,7 @@ import { element, visible } from './dom';
 export { arcLayout };
 
 export function guardHint(g: Game, plan: GuardPlan) {
-  const { id, reason, meeting, near, danger, window } = plan;
+  const { id, reason, near, window } = plan;
   const npc = guardFor(g, id)!;
   if (plan.inspect && !plan.chasing) {
     const status = npc.visible ? 'Видит Рэна' : npc.suspicion ? 'Насторожен' : npc.wait ? 'На посту' : 'Патрулирует';
@@ -14,13 +14,7 @@ export function guardHint(g: Game, plan: GuardPlan) {
   }
   if (reason) return reason;
   const time = (t: number) => Math.ceil(Math.max(0, seconds(t))) + ' с';
-  if (meeting) {
-    const action = meeting.stop.activity;
-    const post = action === 'reader' ? 'У двери' : action === 'tablet' ? 'У терминала' :
-      action === 'inspect' ? 'Осмотр груза' : 'Остановка';
-    return (danger.length ? 'Опасный путь' : post) + ' · перехват через ' + time(meeting.ready - g.time);
-  }
-  const action = near ? 'Можно украсть с места' : danger.length ? 'Путь на виду' : 'Тихий подход';
+  const action = near ? 'Можно украсть с места' : 'Тихий подход';
   return action + (window.left ? ' · ' + time(window.left) : '');
 }
 

@@ -1,8 +1,7 @@
-import { fixed, duct, Game, pt, type Point } from '../../../entities/shift';
+import { fixed, duct, Game, type Point } from '../../../entities/shift';
 import { edgePulse } from '../workshop';
 import type { WorkshopLayer } from './workshop';
 import type { SurfaceLayer } from './surface';
-import type { AssetsLayer } from './assets';
 import type { ConesLayer } from './cones';
 
 export type HatchLayer = ReturnType<typeof createHatchLayer>;
@@ -10,17 +9,15 @@ export type HatchLayer = ReturnType<typeof createHatchLayer>;
 type Inputs = {
   workshopLayer: WorkshopLayer;
   surfaceLayer: SurfaceLayer;
-  assets: AssetsLayer;
   conesLayer: ConesLayer;
 };
 
 export function createHatchLayer(inputs: Inputs) {
   const { motion } = inputs.workshopLayer;
   const { mint, world, screen, camera, ease, output } = inputs.surfaceLayer;
-  const { art } = inputs.assets;
   const { bayFloorMask } = inputs.conesLayer;
 
-  // The brackets follow the entire lid. Occluders affect only the final pixels.
+  // Only the receiving bay has a separate foreground lip.
   const grilleEdges = document.createElement('canvas');
   grilleEdges.width = 200;
   grilleEdges.height = 100;
@@ -32,15 +29,6 @@ export function createHatchLayer(inputs: Inputs) {
     edgePulse(layer, motion.displayTime, 44, 44, mint, motion.cue(id), 'corners');
     layer.restore();
     if (id === 'duct') maskBayGrille(layer);
-    else {
-      // The curb is drawn dimmer at night. Its silhouette still fully occludes the lid.
-      const curb = art.receivingHallCurb;
-      const pivot = world(pt(3.5, 3.5)), center = world(pos);
-      layer.save();
-      layer.globalCompositeOperation = 'destination-out';
-      layer.drawImage(curb, 100 + pivot.u - center.u - curb.width / 2, 50 + pivot.v - center.v - curb.height / 2);
-      layer.restore();
-    }
     const p = screen(pos);
     const s = camera.s;
     output.c.save();

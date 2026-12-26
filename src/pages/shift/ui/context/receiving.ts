@@ -3,7 +3,8 @@ import type { ContextRule } from './panel';
 
 export const receivingContext: ContextRule = ({ g, aim }, panel) => {
   if (g.watch?.canSteal(g) && !aim && !g.theft.pending) {
-    panel.text('Пропуск №10 · Приёмка', 'Коснись руки, чтобы забрать карту', 'action');
+    panel.text('Пропуск №10 · Приёмка', 'Можно украсть с места', 'action');
+    panel.button('Украсть', { kind: 'steal', id: 'watch' }, 'primary');
     if (g.player.route.length) panel.button('Стоп', 'stop');
     return true;
   }

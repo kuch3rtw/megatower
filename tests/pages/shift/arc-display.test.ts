@@ -26,7 +26,11 @@ it('provides local hints for every fixture and for all six ventilation controls'
   const at = { cell: pt(1, 1), position: pt(1, 1), offset: pt(0, 0) };
   for (const item of items) expect(inspectItem(item)).toBeTruthy();
   g.start();
-  for (const id of [...items, '10' as const])
+  expect(consequence(g, { ...at, room: 'hall', id: 'lift' }, false)).toBeUndefined();
+  g.cargo.parcel = { kind: 'ren' };
+  expect(consequence(g, { ...at, room: 'hall', id: 'lift' }, false)?.detail).toContain('кейс');
+  g.cargo.parcel = { kind: 'home' };
+  for (const id of [...items, '10' as const]) if (id !== 'lift')
     expect(consequence(g, { ...at, room: 'hall', id }, false)?.detail, id).toBeTruthy();
   g.startBayPractice();
   for (const id of ['10', 'rail', 'purge', 'relay', 'cache', 'belt', 'cabinet', 'duct'] as const)
@@ -36,11 +40,11 @@ it('provides local hints for every fixture and for all six ventilation controls'
   expect(g.player.route).toEqual([]);
 });
 
-it('shows live interception time and replaces it with the chase restriction', () => {
+it('shows the current approach and replaces it with the chase restriction', () => {
   const g = new Game();
   g.start();
   const hint = () => guardHint(g, guardPlan(g, 'patrol', g.patrolGuard.pos, false));
-  expect(hint()).toMatch(/перехват через \d+ с/);
+  expect(hint()).toMatch(/Тихий подход|Путь на виду/);
   g.patrolGuard.pursuit = { last: g.player.pos, lost: 0, reaction: .2, grip: 0, checking: 0 };
   expect(hint()).toBe('В погоне украсть нельзя');
   expect(g.theft.pending).toBe(false);

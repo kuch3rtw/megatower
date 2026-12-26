@@ -1,45 +1,61 @@
-type Point = { x: number; y: number };
-type Press = Point & { id: number; commit: () => void };
+import { bindHoldCancel, createWalkHold, tapSlop } from '../ren/walk-hold';
 
-// Resolve the target on press. A drag, lost capture or scene change cancels
-// the pending action even if the pointer later returns to its starting point.
+type Point = { x: number; y: number };
+type Commit = () => void;
+type Walk = { commit: Commit; select: (point: Point) => Commit | undefined };
+type Press = Point & { id: number; action: Commit | Walk; dragged: boolean };
+
+// Only a short tap commits the original action. On a walkable surface
+// the pointer may already be travelling when the hold threshold expires.
 export function bindPointerTap(
   surface: HTMLElement,
-  begin: (point: Point) => (() => void) | undefined,
+  begin: (point: Point) => Commit | Walk | undefined,
   clear: () => void,
   signal: AbortSignal,
 ) {
   let press: Press | undefined;
+  const hold = createWalkHold(point => {
+    if (press && typeof press.action !== 'function') press.action.select(point);
+  });
   function cancel() {
+    hold.clear();
     if (!press) return;
     press = undefined;
     clear();
   }
   function moved(e: PointerEvent, origin: Point) {
-    return Math.hypot(e.offsetX - origin.x, e.offsetY - origin.y) >= 7;
+    return Math.hypot(e.offsetX - origin.x, e.offsetY - origin.y) >= tapSlop;
   }
   function discard(e: PointerEvent) {
     if (press?.id === e.pointerId) cancel();
   }
   surface.addEventListener('pointerdown', e => {
+    if (press && press.id !== e.pointerId && typeof press.action !== 'function') cancel();
     if (!e.isPrimary || e.button !== 0 || press) return;
     const point = { x: e.offsetX, y: e.offsetY };
-    const commit = begin(point);
-    if (!commit) return;
+    const action = begin(point);
+    if (!action) return;
     surface.setPointerCapture(e.pointerId);
-    press = { ...point, id: e.pointerId, commit };
+    press = { ...point, id: e.pointerId, action, dragged: false };
+    if (typeof action !== 'function') hold.start(point, () => !!press);
   }, { signal });
   surface.addEventListener('pointermove', e => {
-    if (press?.id === e.pointerId && moved(e, press)) cancel();
+    if (press?.id !== e.pointerId) return;
+    if (hold.track({ x: e.offsetX, y: e.offsetY }) || !moved(e, press)) return;
+    if (typeof press.action === 'function') cancel();
+    else press.dragged = true;
   }, { signal });
   surface.addEventListener('pointercancel', discard, { signal });
   surface.addEventListener('lostpointercapture', discard, { signal });
   surface.addEventListener('pointerup', e => {
     if (press?.id !== e.pointerId) return;
-    const down = press;
+    const { action } = press;
+    const commit = hold.point && typeof action !== 'function'
+      ? action.select({ x: e.offsetX, y: e.offsetY })
+      : press.dragged || moved(e, press) ? undefined : typeof action === 'function' ? action : action.commit;
     cancel();
-    if (!moved(e, down)) down.commit();
+    commit?.();
   }, { signal });
-  signal.addEventListener('abort', cancel, { once: true });
+  bindHoldCancel(surface, cancel, signal);
   return cancel;
 }

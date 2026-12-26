@@ -88,7 +88,7 @@ it('previews each selected prop without moving the cart, unlocking the door or s
     props.update(g, id);
     expect(props.cue(id)).toBe(1);
   }
-  expect(g.props.cart).toEqual(pt(3, 5));
+  expect(g.props.cart).toEqual(pt(5, 5));
   expect(g.vault.open).toBe(false);
   expect(g.props.power).toBe(true);
   expect(g.events.used.size).toBe(0);

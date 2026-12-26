@@ -67,6 +67,8 @@ function stealTen(g: Game) {
   const w = g.watch!;
   g.player.quiet = true;
   g.actions.interact('tunnel');
+  for (let i = 0; i < 600 && (g.player.route.length || g.passages.transit || g.player.queued); i++) g.tick(1 / 60);
+  expect(g.player.go(pt(7, 2))).toBe(true);
   finish(g);
   expect(g.player.pos).toEqual(pt(7, 2));
   expect(w.canSteal(g)).toBe(true);
@@ -93,6 +95,7 @@ it('steals 10 from behind via the tunnel and leaves 09 armed', () => {
 
 it('uses the same low and high cover for both guards in receiving', () => {
   const g = start(), w = g.watch!;
+  g.player.quiet = false;
   w.inside = true;
   w.pos = pt(5, 4);
   expect(w.line(g, pt(2, 4))).toBe(false);
@@ -167,19 +170,23 @@ it('extracts K-17 with a stolen 10 and the spare 09 without implants', () => {
   until(g, 35);
   collectCargo(g);
   expect(g.vision.seen).toBe(0);
-  // Step out of the patrol's sight until he finishes inspecting the vault.
+  // Wait behind the vault cargo for a clear return through the open shutter.
   g.player.go(pt(-1, 0));
-  g.advanceFrame(7);
-  g.actions.interact('rail');
-  for (let i = 0; i < 800 && g.player.route.length && !g.outcome; i++) g.tick(1 / 60);
+  g.advanceFrame(17.5);
   expect(g.cargo.carried).toBe(true);
-  escapeThroughTunnel(g);
+  g.player.go(pt(2, 3));
+  finish(g);
+  g.actions.interact('lift');
+  finish(g);
+  g.advanceFrame(2);
+  expect(g.outcome).toBe('won');
 });
 
 function takeCargo(setup: { capture?: boolean; radio?: boolean }) {
   // Start on the receiving landing with the regular circuit in progress.
   const g = start(setup);
   until(g, 12);
+  g.player.quiet = false;
   g.door10.inside = true;
   g.player.pos = receivingDoor.room;
   collectSpareAndReturn(g);
@@ -189,6 +196,7 @@ function takeCargo(setup: { capture?: boolean; radio?: boolean }) {
   finish(g);
   until(g, 35);
   collectCargo(g);
+
   // The returning watch now sees the case from the aisle. Step back until he turns.
   g.player.go(pt(-1, 0));
   g.advanceFrame(3.1);
@@ -209,8 +217,8 @@ function takeCargo(setup: { capture?: boolean; radio?: boolean }) {
 
 it.each([{}, { radio: false }, { capture: false }])('extracts K-17 without implants with guard settings %j', setup => {
   const g = takeCargo(setup);
-  // With the legacy ranged response, let the next patrol pass the open doorway.
-  g.advanceFrame(setup.capture === false ? 19.9 : 4.2);
+  // Let the next patrol pass the open doorway.
+  g.advanceFrame(21);
   g.actions.interact('rail');
   finish(g);
   // The landing is audible to both guards. Break sight in the tunnel.
@@ -284,22 +292,22 @@ it('keeps 10 locked for the holder of 09', () => {
 
 it.each([false, true])('intercepts a witnessed crawl with cargo, hiding=%s', hide => {
   const g = takeCargo({ radio: false });
-  g.advanceFrame(3.8);
+  g.advanceFrame(2);
   g.actions.interact('rail');
   finish(g);
   g.actions.interact('tunnel');
   for (let i = 0; i < 240 && !g.passages.transit; i++) g.tick(1 / 60);
   g.advanceFrame(.8);
-  expect(g.patrolGuard.pursuit?.tunnelExit).toEqual(pt(7, 4));
+  expect(g.patrolGuard.pursuit?.tunnelExit).toEqual(pt(8, 4));
   if (hide) g.passages.holdTunnel();
   g.advanceFrame(3);
   expect(g.chase.detained).toBe(!hide);
   if (hide) {
     expect(g.passages.waitingInside).toBe(true);
-    expect(g.patrolGuard.pos).toEqual(pt(7, 4));
+    expect(g.patrolGuard.pos).toEqual(pt(8, 4));
     expect(g.passages.leaveTunnel(true)).toBe(true);
     g.advanceFrame(1.7);
-    expect(g.player.pos).toEqual(pt(7, 2));
+    expect(g.player.pos).toEqual(pt(8, 2));
     expect(g.outcome).toBe('');
   }
 });

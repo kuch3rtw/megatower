@@ -22,6 +22,7 @@ function enter(kit: Mod[] = []) {
   finishWalk(g);
   g.advanceFrame(g.door10.duration);
   expect(g.door10.inside).toBe(true);
+  g.player.quiet = false;
   return g;
 }
 
@@ -85,7 +86,9 @@ it('isolates the empty cradle, the staffed warehouse and the lift without cargo'
   expect(warehouse.cargo.parcel.kind).toBe('home');
   expect(warehouse.security.sensorsArmed).toBe(true);
   const empty = mission();
-  expect(empty.actions.use('lift')).toBe(true);
+  expect(empty.actions.use('lift')).toBe(false);
+  expect(empty.events.pulse).toBeUndefined();
+  expect(empty.lift.canReturn).toBe(true);
   expect(empty.lift.departing).toBe(false);
 });
 

@@ -179,11 +179,10 @@ export function createDoorsLayer(inputs: Inputs) {
     accessLight(g, '10', receivingReader(g));
   }
 
-  // Both curb passes use the same local floor pivot. During the return pan
-  // the receiving floor is still visible in warehouse coordinates.
-  function drawCurb(room: 'hall' | 'receiving', g: Game, alpha = 1) {
-    const img = room === 'hall' ? art.receivingHallCurb : art.receivingWall;
-    const offset = room === 'receiving' && !g.door10.inside && !g.ventilation.changingFloor ? receivingOrigin : pt(0, 0);
+  // During the return pan the receiving floor is still visible in warehouse coordinates.
+  function drawCurb(g: Game, alpha = 1) {
+    const img = art.receivingWall;
+    const offset = !g.door10.inside && !g.ventilation.changingFloor ? receivingOrigin : pt(0, 0);
     const a = screen(pt(3.5 + offset.x, 3.5 + offset.y));
     const w = img.width * camera.s,
       h = img.height * camera.s;

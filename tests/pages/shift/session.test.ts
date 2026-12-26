@@ -68,8 +68,8 @@ it('keeps preferences but clears pause and aim on restart, and commands use the 
   expect(state.paused).toBe(false);
   expect(state.hintMode).toBe('minimal');
   commands.dispatch('quiet');
-  expect(state.game.player.quiet).toBe(true);
-  expect(first.player.quiet).toBe(false);
+  expect(state.game.player.quiet).toBe(false);
+  expect(first.player.quiet).toBe(true);
   events.abort();
 });
 
@@ -145,10 +145,10 @@ it.each(['arc-walk','arc-hide','arc-use'] as const)('executes the chosen tunnel 
   g.patrolGuard.pos = pt(1,2);
   g.patrolGuard.wait = 20;
   // A tap on the upper edge can project onto an unrelated floor tile.
-  state.choice = {room:'hall', id:'tunnel', cell:pt(5,3), position:pt(7,3), offset:pt(0,0)};
+  state.choice = {room:'hall', id:'tunnel', cell:pt(5,3), position:pt(8, 3), offset:pt(0,0)};
   buttons[button].dispatchEvent(new Event('click'));
-  expect(g.player.route.at(-1)).toEqual(pt(7,4));
-  g.advanceFrame(4);
+  expect(g.player.route.at(-1)).toEqual(pt(8, 4));
+  g.advanceFrame(5);
   expect(g.passages.waitingInside).toBe(button === 'arc-hide');
   expect(g.player.pos.y).toBeCloseTo(button === 'arc-walk' ? 4 : button === 'arc-use' ? 2 : 3, 1);
   events.abort();

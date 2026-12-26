@@ -253,6 +253,7 @@ canvas {
   height: 100vh;
   height: 100dvh;
   touch-action: none;
+  -webkit-touch-callout: none;
 }
 .summary {
   display: grid;
@@ -1104,5 +1105,15 @@ a.brand {
   }
   #intel {
     font-size: 12px;
+  }
+}
+
+/* The outer dock cells reach into the feedback row on short phones.
+   Keep the same bottom edge for camera fitting and use the context padding. */
+@media (orientation: portrait) and (max-height: 730px) {
+  footer > .feedback {
+    min-height: 34px;
+    height: 34px;
+    align-items: flex-start;
   }
 }

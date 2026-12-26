@@ -8,18 +8,18 @@ export const describe: Record<Item, string> = {
   tunnel: 'Внутри можно затаиться и развернуться',
   door: 'Карта №09 у патрульного. Обход через перила',
   case: 'Коснись кейса и выбери «Забрать»',
-  cart: 'Тап — выбор. Свайп вправо — толчок',
+  cart: 'Тап — выбор. Свайп влево — толчок',
   light: 'Гасит свет на складе и в приёмке. Охрана видит хуже',
   computer: 'Диагностика отключит лазеры на 8 с',
   locker: 'Спрячься, пока охранник не видит. Тап по сцене — выйти',
-  lift: 'Звонок отвлечёт охранника',
+  lift: 'Уехать с кейсом К-17',
   radio: 'Через 4 с отвлечёт охранника',
 };
 
 export function inspectItem(id: Item) {
   switch (id) {
     case 'case': return 'Для входа нужна карта №09';
-    case 'cart': return 'В вылазке свайп вправо вызовет грохот на 5 с';
+    case 'cart': return 'В вылазке свайп влево вызовет грохот на 5 с';
     case 'rail': return 'Можно перелезть в хранилище без карты';
     case 'tunnel': return 'Можно проползти под стеллажом и затаиться';
     default: return describe[id];
@@ -72,12 +72,12 @@ export const itemsContext: ContextRule = ({ g, guide, hint, priority }, panel) =
     } else if (!g.targets.near(id))
       panel.button(g.actions.label(id), { kind: 'activate', id }, 'primary');
     else if (id === 'cart') {
-      if (g.props.canRoll(1))
-        panel.button('Толкнуть ↘', 'push', 'primary');
+      if (g.props.canRoll(-1))
+        panel.button('Толкнуть ↖', 'push', 'primary');
     } else panel.button(g.actions.label(id), { kind: 'use', id }, 'primary');
     if (g.player.focus) panel.button('', 'cancel', 'cancel');
   } else if (guide && g.cargo.parcel.kind === 'home') {
-    if (g.player.trail.length === 1) panel.text('', '');
+    if (g.player.trail.length === 1) panel.text(hint === 'step' ? 'Коснись пола' : '', '');
     else panel.text(
       g.player.quiet ? 'Низкая стойка' : 'Обычный шаг',
       g.events.used.size

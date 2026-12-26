@@ -64,7 +64,8 @@ it('preserves the theft window and inventory when cycling modes', () => {
   g.started = g.player.quiet = true;
   g.actions.interact('tunnel');
   for (let i = 0; i < 800 && (g.player.route.length || g.passages.transit || g.player.queued); i++) g.tick(1 / 60);
-  g.advanceFrame(.51);
+  g.player.go(pt(7, 2));
+  g.advanceFrame(.7);
   for (const mode of modes) {
     objective(g, mode);
     message(g, mode, true, false);

@@ -54,14 +54,23 @@ function moveBarrel(g: Game) {
   wait(g, 0.6);
   expect(g.props.canService).toBe(true);
 }
-function maskScrape(g: Game) {
-  g.actions.interact('cart');
-  arriveAtRelay(g);
-  wait(g, 0.27);
+// The shifted hatch is beyond earshot from the initial patrol stop.
+function approachHatch(g: Game) {
+  g.patrolGuard.pos = pt(4, 7);
+  g.patrolGuard.heading = Math.PI;
+  g.patrolGuard.wait = 0;
 }
-// The panel is two steps past the bend each way. Adjust the starting
-// waits to preserve the same patrol phase after the round trip in B1.
-const extraCableTime = 4 * Math.ceil(60 / 1.94) / 60;
+function audibleBarrel(g: Game) {
+  approachHatch(g);
+  moveBarrel(g);
+}
+function maskScrape(g: Game) {
+  for (let push = 0; push < 2; push++) {
+    g.actions.interact('cart');
+    arriveAtRelay(g);
+    wait(g, 0.27);
+  }
+}
 function service(g: Game) {
   moveBarrel(g);
   g.actions.interact('service');
@@ -77,12 +86,37 @@ function service(g: Game) {
   expect(g.ventilation.inside).toBe(false);
   expect(g.player.pos).toEqual(fixed.service);
 }
+it('boards in quiet mode behind the cart with the outer edges of the shaft clear', () => {
+  const g = new Game();
+  g.lift.board();
+  expect(g.player.quiet).toBe(true);
+  expect(g.props.cart).toEqual(pt(5, 5));
+  g.advanceFrame(4);
+  expect(g.lift.moving).toBe(false);
+  expect(g.player.pos).toEqual(pt(6, 7));
+  expect(g.vision.seen).toBe(0);
+  for (const n of [6, 7]) {
+    expect(path(g, pt(6, n), pt(5, n))).toEqual([pt(5, n)]);
+    expect(path(g, pt(n, 6), pt(n, 5))).toEqual([pt(n, 5)]);
+  }
+});
+
+it('leaves cover on both flanks and keeps the barrel out of the left escape lane', () => {
+  const g = mission();
+  expect(ray(g, pt(4, 7), pt(4, 9))).toBe(false);
+  expect(ray(g, pt(9, 5), pt(11, 5))).toBe(false);
+  g.player.pos = pt(2, 7);
+  expect(g.actions.use('barrel')).toBe(true);
+  expect(g.props.barrel).toEqual(pt(1, 8));
+  expect(path(g, fixed.service, pt(4, 9))).toEqual([pt(3, 8), pt(3, 9), pt(4, 9)]);
+});
+
 it('starts facing the rack, then scans the lift behind real cover', () => {
   const g = mission();
   expect(g.patrol.checkingRack).toBe(true);
-  expect(g.vision.sees(pt(6, 6))).toBe(false);
+  expect(g.vision.sees(pt(6, 5))).toBe(false);
   wait(g, 2);
-  expect(g.vision.sees(pt(6, 6))).toBe(true);
+  expect(g.vision.sees(pt(6, 5))).toBe(true);
   expect(g.vision.sees(g.player.pos)).toBe(false);
   expect(ray(g, g.patrolGuard.pos, g.player.pos)).toBe(false);
   // A guard outflanking the stack sees Ren even with no player input.
@@ -111,7 +145,7 @@ it('the same one-tap route fails on the return if started early and works after 
     expect(g.vault.doorLocked).toBe(false);
     wait(g, delay);
     walk(g, 1, 6);
-    if (delay === 4.8 - extraCableTime) expect(g.vision.seen).toBe(0);
+    if (delay === .8) expect(g.vision.seen).toBe(0);
     function tap(id: Item) {
       wait(g, 0.3);
       g.actions.interact(id);
@@ -130,13 +164,13 @@ it('the same one-tap route fails on the return if started early and works after 
     if (g.lift.departing) wait(g, 1.5);
     return g;
   }
-  const early = run(4.8 - extraCableTime);
+  const early = run(.8);
   expect(early.outcome).toBe('lost');
   expect(early.vision.seen).toBe(1);
-  const timed = run(7.3 - extraCableTime, false);
+  const timed = run(3, false);
   expect(timed.outcome).toBe('won');
   expect(timed.vision.seen).toBe(0);
-  const g = run(5.2 - extraCableTime);
+  const g = run(1.4);
   expect(g.outcome).toBe('won');
   expect(g.vision.seen).toBe(0);
 });
@@ -216,7 +250,23 @@ it('accepts a single early theft order, waits for the pass and stops at the guar
   expect(g.vault.open).toBe(false);
 });
 
-it.each(['cancel', 'move', 'turn', 'stand', 'leave'])(
+it.each(['turn', 'leave'])('keeps a quick theft order when the guard changes position (%s)', reason => {
+  const g = mission();
+  wait(g, 5.6);
+  g.player.pos = pt(2, 4);
+  g.theft.request();
+  if (reason === 'turn') g.patrolGuard.heading = Math.PI / 2;
+  else g.patrolGuard.pos = pt(4, 3);
+  g.theft.check();
+  expect(g.theft.approaching).toBe('patrol');
+  expect(g.player.route.length).toBeGreaterThan(0);
+  expect(g.vault.hasCard).toBe(false);
+  g.theft.request();
+  expect(g.theft.pending).toBe(false);
+  expect(g.player.route).toEqual([]);
+});
+
+it.each(['cancel', 'move', 'stand'])(
   'drops a pending theft on %s without following the guard',
   (reason) => {
     const g = mission();
@@ -226,9 +276,7 @@ it.each(['cancel', 'move', 'turn', 'stand', 'leave'])(
     expect(g.theft.pending).toBe(true);
     if (reason === 'cancel') g.theft.request();
     if (reason === 'move') g.player.go(pt(2, 5));
-    if (reason === 'turn') g.patrolGuard.heading = Math.PI / 2;
     if (reason === 'stand') g.player.quiet = false;
-    if (reason === 'leave') g.patrolGuard.pos = pt(2.1, 3);
     wait(g, 1);
     expect(g.theft.pending).toBe(false);
     expect(g.vault.hasCard).toBe(false);
@@ -378,7 +426,7 @@ it('a blink can skip entry, but walking out still requires 09', () => {
   maskScrape(g);
   service(g);
   // Get out before the returning patrol sees the open shutter.
-  wait(g, 3.5 - extraCableTime);
+  wait(g, .6);
   walk(g, 4, 2);
   wait(g, 0.4);
   expect(g.equipment.blink(pt(2, 1))).toBe(true);
@@ -436,15 +484,15 @@ it('delays the radio lure and predicts its effects without changing the present'
 });
 it('moves the cart along its rail, changing visibility and walking routes', () => {
   const g = mission(['magnet']);
-  g.player.pos = pt(5, 5);
-  expect(ray(g, pt(3, 4), pt(3, 6))).toBe(false);
+  g.player.pos = pt(3, 5);
+  expect(ray(g, pt(5, 4), pt(5, 6))).toBe(false);
   expect(g.actions.use('cart', true)).toBe(true);
   expect(g.props.cart).toEqual(pt(4, 5));
-  expect(ray(g, pt(3, 4), pt(3, 6))).toBe(true);
-  expect(path(g, pt(3, 5), pt(4, 5))).toBeUndefined();
-  expect(g.actions.use('cart', false, 1)).toBe(false);
+  expect(ray(g, pt(5, 4), pt(5, 6))).toBe(true);
+  expect(path(g, pt(5, 5), pt(4, 5))).toBeUndefined();
   expect(g.actions.use('cart', false, -1)).toBe(false);
-  g.player.pos = pt(2, 5);
+  expect(g.actions.use('cart', false, 1)).toBe(false);
+  g.player.pos = pt(6, 5);
   expect(g.equipment.magnetic('cart')).toBe(false);
   expect(g.actions.use('cart', true)).toBe(false);
   expect(g.props.cart).toEqual(pt(4, 5));
@@ -665,6 +713,8 @@ it.each(['rail', 'door'] as const)('intercepts a direct return after diagnostics
 });
 it.each(['rail', 'door'] as const)('allows a clean escape after diagnostics via the %s', (exit) => {
   const g = diagnosticReturn(exit);
+  if (exit === 'rail') expect(g.equipment.throwBolt(pt(3, 5))).toBe(true);
+  else wait(g, 3);
   g.actions.interact(exit === 'door' ? 'radio' : 'tunnel');
   arriveAtRelay(g);
   wait(g, .3);
@@ -876,7 +926,7 @@ it('waits for resume even when already next to an item', () => {
 
 it('pushes the cart on arrival and reaches a free side at the end of the rail', () => {
   const g = mission();
-  g.player.pos = pt(5, 5);
+  g.player.pos = pt(3, 5);
   g.patrolGuard.pos = pt(1, 2);
   g.patrolGuard.wait = 10;
   g.actions.interact('cart');
@@ -885,10 +935,10 @@ it('pushes the cart on arrival and reaches a free side at the end of the rail', 
   expect(g.props.cartMoved).toBe(true);
   g.actions.interact('cart');
   wait(g, 2);
-  expect(g.props.cart).toEqual(pt(5, 5));
+  expect(g.props.cart).toEqual(pt(3, 5));
   g.actions.interact('cart');
   expect(g.player.queued).toBeUndefined();
-  expect(g.props.cart).toEqual(pt(5, 5));
+  expect(g.props.cart).toEqual(pt(3, 5));
   expect(g.player.pos).not.toEqual(g.props.cart);
 });
 
@@ -914,7 +964,7 @@ it('breaks aim behind the cart and reports in place without tracking Ren', () =>
   g.patrolGuard.heading = 0;
   wait(g, 0.65);
   expect(g.patrol.mode).toBe('aim');
-  g.player.go(pt(2, 6));
+  g.player.go(pt(6, 6));
   wait(g, 0.44);
   expect(g.patrol.mode).toBe('report');
   expect(g.aim.shot).toBe(0);
@@ -922,7 +972,7 @@ it('breaks aim behind the cart and reports in place without tracking Ren', () =>
   expect(target).toEqual(g.patrolGuard.pos);
   expect(g.events.noise(pt(1, 6), 10)).toBe(false);
   wait(g, 0.64);
-  expect(g.player.pos).toEqual(pt(2, 6));
+  expect(g.player.pos).toEqual(pt(6, 6));
   expect(g.patrol.target).toEqual(target);
   expect(g.patrol.target).not.toEqual(g.player.pos);
   expect(g.aim.fired).toBeUndefined();
@@ -981,18 +1031,18 @@ it('can cancel a planned locker exit on pause', () => {
   expect(g.props.radioAt).toBeGreaterThan(g.time);
 });
 
-it('ignores left swipes, pushes right from a distance and avoids standing in the way', () => {
+it('ignores right swipes, pushes left from a distance and avoids standing in the way', () => {
   const g = mission();
   g.patrolGuard.pos = pt(1, 2);
   g.patrolGuard.wait = 10;
   g.player.pos = pt(4, 5);
-  g.actions.interact('cart', false, 1);
+  g.actions.interact('cart', false, -1);
   expect(g.player.route.at(-1)).not.toEqual(pt(4, 5));
   wait(g, 1.2);
   expect(g.props.cart).toEqual(pt(4, 5));
   expect(g.player.pos).not.toEqual(g.props.cart);
   expect(g.patrol.mode).toBe('patrol');
-  g.actions.interact('cart', false, -1);
+  g.actions.interact('cart', false, 1);
   expect(g.player.queued).toBeUndefined();
   expect(g.player.route).toHaveLength(0);
   wait(g, 1.3);
@@ -1002,11 +1052,11 @@ it('ignores left swipes, pushes right from a distance and avoids standing in the
 it('marks only cover provided by the cart and attracts the guard to the new position', () => {
   const g = mission();
   g.patrolGuard.heading = 0;
-  g.player.pos = pt(3, 6);
-  expect(g.vision.coveredByCart(pt(2, 6))).toBe(true);
+  g.player.pos = pt(5, 6);
+  expect(g.vision.coveredByCart(pt(6, 6))).toBe(true);
   expect(g.vision.coveredByCart(pt(4, 6))).toBe(false);
-  g.actions.interact('cart', false, 1);
-  expect(g.vision.coveredByCart(pt(2, 6))).toBe(false);
+  g.actions.interact('cart', false, -1);
+  expect(g.vision.coveredByCart(pt(6, 6))).toBe(false);
   expect(g.vision.coveredByCart(pt(4, 6))).toBe(true);
   expect(g.patrol.mode).toBe('investigate');
   expect(g.patrol.target).toEqual(pt(4, 5));
@@ -1029,8 +1079,8 @@ it('opens a clean escape window by diverting the guard to the right rail', () =>
     };
     wait(g, 21);
     service(g);
-    wait(g, 10.4);
-    if (push) g.actions.interact('cart', false, 1);
+    wait(g, 5.2);
+    if (push) g.actions.interact('cart', false, -1);
     else g.player.go(pt(3, 6));
     arrive();
     wait(g, 1.5);
@@ -1141,7 +1191,7 @@ it('cannot grab Ren through a closed shutter even inside contact distance', () =
 it('can cross the edge of the patrol cone without slowing the scene or triggering an alarm', () => {
   const g = mission();
   g.player.quiet = false;
-  g.advanceFrame(3);
+  g.advanceFrame(.9);
   g.player.go(pt(1, 6));
   let crossed = false;
   for (let frame = 0; frame < 130; frame++) {
@@ -1149,7 +1199,7 @@ it('can cross the edge of the patrol cone without slowing the scene or triggerin
     if (g.vision.danger && g.patrolGuard.suspicion > 0) crossed = true;
   }
   expect(crossed).toBe(true);
-  expect(g.time).toBeCloseTo(3 + 130 / 60);
+  expect(g.time).toBeCloseTo(.9 + 130 / 60);
   expect(g.player.pos).toEqual(pt(1, 6));
   expect(g.vision.danger).toBe(false);
   expect(g.vision.seen).toBe(0);
@@ -1210,7 +1260,7 @@ it('spends Last Chance only at full recognition, keeps the route and loses the n
 });
 it('keeps armor for a real shot and preserves noise while cloaked', () => {
   const g = watchingLift(['chance'], true);
-  g.player.pos = pt(6, 6);
+  g.player.pos = pt(6, 5);
   g.patrolGuard.suspicion = 0.999;
   g.advanceFrame(1 / 60);
   expect(g.equipment.cloakLeft / 0.75).toBeCloseTo(1.2);
@@ -1236,11 +1286,12 @@ it('cancels the queued action when the player taps back toward cover under fire'
   expect(g.patrol.mode).toBe('aim');
   expect(g.player.queued?.id).toBe('light');
   const before = g.player.pos;
+  g.player.toggleQuiet();
   expect(g.player.go(pt(6, 7))).toBe(true);
   expect(g.player.pos).toEqual(before);
   expect(g.player.queued).toBeUndefined();
   expect(g.player.focus).toBeUndefined();
-  g.advanceFrame(2);
+  g.advanceFrame(1.2);
   expect(g.player.pos.y).toBeGreaterThan(before.y);
   expect(g.player.pos).toEqual(pt(6, 7));
 
@@ -1251,6 +1302,7 @@ it('cancels the queued action when the player taps back toward cover under fire'
 
 it('turns back on an ordinary floor tap without completing the dangerous step', () => {
   const g = watchingLift();
+  g.props.cart = pt(3, 5);
   g.player.go(pt(2, 3));
   wait(g, 0.42);
   const y = g.player.pos.y;
@@ -1263,6 +1315,7 @@ it('turns back on an ordinary floor tap without completing the dangerous step', 
 
 function railRun(start: number) {
   const g = mission();
+  approachHatch(g);
   service(g);
   expect(g.vault.doorLocked).toBe(true);
   wait(g, start);
@@ -1272,7 +1325,7 @@ function railRun(start: number) {
     wait(g, 0.3);
   };
   tap('tunnel');
-  expect(g.player.pos).toEqual(pt(7, 2));
+  expect(g.player.pos).toEqual(pt(8, 2));
   tap('rail');
   expect(g.player.pos).toEqual(pt(3, 1));
   tap('case');
@@ -1283,16 +1336,16 @@ function railRun(start: number) {
   expect(g.cargo.carried).toBe(true);
   tap('tunnel');
   if (!g.outcome) {
-    expect(g.player.pos).toEqual(pt(7, 4));
+    expect(g.player.pos).toEqual(pt(8, 4));
     tap('lift');
     if (g.lift.departing) wait(g, 1.5);
   }
   return g;
 }
 it('makes the loaded return risky but still allows a timed round trip with the shutter closed', () => {
-  // Account for the round trip past the bend before meeting the patrol.
-  expect(railRun(3.4 - extraCableTime).outcome).toBe('lost');
-  const g = railRun(18.5 - extraCableTime);
+  // The later crossing meets the returning patrol on the loaded leg.
+  expect(railRun(20).outcome).toBe('lost');
+  const g = railRun(14.5);
   expect(g.outcome).toBe('won');
   expect(g.vision.seen).toBe(0);
   expect(g.vault.open).toBe(false);
@@ -1356,11 +1409,11 @@ it('resumes a stopped throw on a case tap, picking it up only after landing', ()
 });
 it('keeps both ends open but forces walkers and sight lines around the loaded rack', () => {
   const g = mission();
-  const near = pt(7, 4),
-    far = pt(7, 2);
-  expect(fixed.tunnel).toEqual(pt(7, 3));
+  const near = pt(8, 4),
+    far = pt(8, 2);
+  expect(fixed.tunnel).toEqual(pt(8, 3));
   expect(clear(g, near) && clear(g, far)).toBe(true);
-  for (const x of [6, 7]) {
+  for (const x of [7, 8]) {
     expect(clear(g, pt(x, 3))).toBe(false);
     for (const quiet of [false, true]) {
       g.player.quiet = quiet;
@@ -1370,7 +1423,7 @@ it('keeps both ends open but forces walkers and sight lines around the loaded ra
   g.player.pos = near;
   expect(g.player.go(far)).toBe(true);
   expect(g.player.route).toHaveLength(6);
-  expect(g.player.route).toContainEqual(pt(5, 3));
+  expect(g.player.route).toContainEqual(pt(6, 3));
   expect(g.player.queued).toBeUndefined();
   expect(g.passages.transit).toBeUndefined();
 });
@@ -1379,23 +1432,23 @@ it.each([2, 4])('chooses the nearer end at y=%i and can reverse towards a floor 
     const g = mission();
     g.patrolGuard.pos = pt(1, 2);
     g.patrolGuard.wait = 10;
-    g.player.pos = pt(7, y === 2 ? 1 : 5);
+    g.player.pos = y === 2 ? pt(7, 2) : pt(8, 5);
     g.actions.interact('tunnel');
-    expect(g.player.route).toEqual([pt(7, y)]);
+    expect(g.player.route).toEqual([pt(8, y)]);
     wait(g, 0.65);
     g.passages.holdTunnel();
     wait(g, 1);
     expect(g.passages.waitingInside).toBe(true);
-    if (target === 'floor') g.player.go(pt(7, 5));
+    if (target === 'floor') g.player.go(pt(8, 5));
     else g.actions.interact(target);
     expect(g.passages.waitingInside).toBe(false);
-    expect(g.player.route[0]).toEqual(pt(7, target === 'floor' ? 4 : target === 'light' ? 2 : 6 - y));
+    expect(g.player.route[0]).toEqual(pt(8, target === 'floor' ? 4 : target === 'light' ? 2 : 6 - y));
   }
 });
 it.each([false, true])('only alerts a nearby guard to scraping metal with cargo=%s', (loaded) => {
   const g = mission();
-  g.player.pos = pt(7, 2);
-  g.patrolGuard.pos = pt(5, 4);
+  g.player.pos = pt(8, 2);
+  g.patrolGuard.pos = pt(6, 4);
   g.patrolGuard.wait = 10;
   if (loaded) g.cargo.parcel = { kind: 'ren' };
   g.actions.interact('tunnel');
@@ -1418,18 +1471,21 @@ it.each([0, 1.25])('cuts off a witnessed rush to the breaker after a %s delay', 
   wait(g, delay);
   g.actions.interact('tunnel');
   wait(g, 1.6);
-  // One run breaks sight at yellow, the other breaks an existing lock.
-  const before = delay === 0 ? 0 : 1;
+  // The longer approach exposes Ren before he enters the rack.
+  const before = 1;
   expect(g.vision.seen).toBe(before);
   expect(g.patrol.mode).toBe('checkExit');
-  expect(g.patrol.target).toEqual(pt(7, 2));
+  expect(g.patrol.target).toEqual(pt(8, 2));
   expect(g.aim.shot).toBe(0);
   expect(g.passages.transit?.id).toBe('tunnel');
   g.actions.interact('light');
-  wait(g, 0.7);
-  expect(g.patrolGuard.pos).toEqual(pt(6, 2));
-  expect(g.vision.sees(pt(7, 2))).toBe(true);
+  wait(g, .7);
   expect(g.patrolGuard.visible).toBe(false);
+  wait(g, .55);
+  expect(g.patrolGuard.pos.y).toBe(2);
+  expect(g.patrolGuard.pos.x).toBeGreaterThan(6);
+  expect(g.vision.sees(pt(8, 2))).toBe(true);
+  expect(g.patrolGuard.visible).toBe(true);
   expect(g.vision.seen).toBe(before);
   wait(g, 2);
   expect(g.vision.seen).toBe(before + 1);
@@ -1447,19 +1503,19 @@ it.each([true, false])('allows a feint or waiting out the exit check (reverse=%s
   if (!reverse) {
     wait(g, 4);
     expect(g.patrol.mode).toBe('patrol');
-    expect(g.vision.sees(pt(7, 2))).toBe(false);
+    expect(g.vision.sees(pt(8, 2))).toBe(false);
   }
   expect(g.passages.leaveTunnel(reverse)).toBe(true);
   wait(g, 1.4);
-  expect(g.player.pos).toEqual(pt(7, reverse ? 4 : 2));
-  if (reverse) expect(g.patrol.target).toEqual(pt(7, 2));
-  expect(g.vision.seen).toBe(0);
+  expect(g.player.pos).toEqual(pt(8, reverse ? 4 : 2));
+  if (reverse) expect(g.patrol.target).toEqual(pt(8, 2));
+  expect(g.vision.seen).toBe(1);
   expect(g.outcome).toBe('');
 });
 it('checks the lift side when entry from the breaker was visible', () => {
   const g = mission();
-  g.player.pos = pt(7, 2);
-  g.patrolGuard.pos = pt(5, 2);
+  g.player.pos = pt(8, 2);
+  g.patrolGuard.pos = pt(6, 2);
   g.patrolGuard.heading = Math.PI / 2;
   g.patrol.assign('search', g.patrolGuard.pos, 5);
   g.actions.interact('tunnel');
@@ -1467,28 +1523,28 @@ it('checks the lift side when entry from the breaker was visible', () => {
   wait(g, 2);
   expect(g.passages.waitingInside).toBe(true);
   expect(g.patrol.mode).toBe('checkExit');
-  expect(g.patrolGuard.pos).toEqual(pt(6, 4));
-  expect(g.vision.sees(pt(7, 4))).toBe(true);
+  expect(g.patrolGuard.pos).toEqual(pt(7, 4));
+  expect(g.vision.sees(pt(8, 4))).toBe(true);
   expect(g.patrolGuard.visible).toBe(false);
-  expect(g.events.noise(pt(3, 5), 4)).toBe(true);
+  expect(g.events.noise(pt(4, 5), 4)).toBe(true);
   expect(g.patrol.mode).toBe('investigate');
 });
 it('still rewards a quiet approach while the patrol turns away', () => {
   const g = mission();
   wait(g, 3);
   g.actions.interact('tunnel');
-  wait(g, 2.4);
+  wait(g, 2.8);
   expect(g.passages.transit?.id).toBe('tunnel');
   expect(g.patrol.mode).toBe('patrol');
   g.actions.interact('light');
-  wait(g, 2);
+  wait(g, 3.2);
   expect(g.props.power).toBe(false);
   expect(g.vision.seen).toBe(0);
   expect(g.outcome).toBe('');
 });
 it('can hide under the rack in real time, then turn around with the noisy load', () => {
   const g = mission();
-  g.player.pos = pt(7, 4);
+  g.player.pos = pt(8, 4);
   g.cargo.parcel = { kind: 'ren' };
   g.actions.interact('tunnel');
   wait(g, 0.3);
@@ -1505,14 +1561,14 @@ it('can hide under the rack in real time, then turn around with the noisy load',
   expect(g.cargo.drop()).toBe(false);
   expect(g.passages.leaveTunnel(true)).toBe(true);
   wait(g, 1.7);
-  expect(g.player.pos).toEqual(pt(7, 4));
+  expect(g.player.pos).toEqual(pt(8, 4));
   expect(g.cargo.carried).toBe(true);
   expect(g.events.pulse?.p).toEqual(g.player.pos);
 });
 it('stays under the rack if the far end is occupied', () => {
   const g = mission();
-  g.player.pos = pt(7, 4);
-  g.patrolGuard.pos = pt(7, 2);
+  g.player.pos = pt(8, 4);
+  g.patrolGuard.pos = pt(8, 2);
   g.patrolGuard.wait = 10;
   g.actions.interact('tunnel');
   wait(g, 2);
@@ -1520,7 +1576,7 @@ it('stays under the rack if the far end is occupied', () => {
   expect(g.passages.leaveTunnel()).toBe(false);
   expect(g.passages.leaveTunnel(true)).toBe(true);
   wait(g, 1.6);
-  expect(g.player.pos).toEqual(pt(7, 4));
+  expect(g.player.pos).toEqual(pt(8, 4));
 });
 it('discovers a stolen 09 only at the next closed-door check and starts one lockdown', () => {
   const g = stealAtDoor();
@@ -1589,10 +1645,10 @@ it.each([true, false])('walks into an open vault without checking a badge or sea
 });
 it('physically returns visible cargo, unlocks the vault and seals it behind the guard', () => {
   const g = watchingLift(['magnet']);
-  g.cargo.parcel = { kind: 'floor', p: pt(5, 5) };
+  g.cargo.parcel = { kind: 'floor', p: pt(4, 6) };
   wait(g, 1.6);
   expect(g.patrol.mode).toBe('recover');
-  expect(g.patrolGuard.pos).toEqual(pt(5, 5));
+  expect(g.patrolGuard.pos).toEqual(pt(4, 6));
   expect(g.cargo.canPickUp).toBe(true);
   forecastPatrol(g);
   expect(g.vault.open).toBe(false);
@@ -1617,7 +1673,7 @@ it('does not track a hidden case or take it after a faster magnetic pickup', () 
   g.cargo.parcel = { kind: 'floor', p: pt(2, 2) };
   wait(g, 1);
   expect(g.patrol.mode).toBe('patrol');
-  g.cargo.parcel = { kind: 'floor', p: pt(6, 6) };
+  g.cargo.parcel = { kind: 'floor', p: pt(6, 5) };
   wait(g, 0.2);
   expect(g.patrol.mode).toBe('recover');
   expect(g.actions.use('case', true)).toBe(true);
@@ -1627,19 +1683,19 @@ it('does not track a hidden case or take it after a faster magnetic pickup', () 
 });
 it('keeps the rack solid for walking, commits a crawl and accepts a follow-up order', () => {
   const g = mission(['blink']);
-  g.player.pos = pt(7, 4);
+  g.player.pos = pt(8, 4);
   g.patrolGuard.pos = pt(1, 2);
   g.patrolGuard.wait = 10;
-  expect(path(g, g.player.pos, pt(7, 2))?.length).toBeGreaterThan(2);
+  expect(path(g, g.player.pos, pt(8, 2))?.length).toBeGreaterThan(2);
   g.actions.interact('tunnel');
   wait(g, 0.76);
   expect(g.player.pos.y).toBeCloseTo(3, 0);
   expect(g.equipment.activate('blink')).toBe(false);
   g.player.stop();
-  expect(g.player.route).toEqual([pt(7, 2)]);
+  expect(g.player.route).toEqual([pt(8, 2)]);
   g.actions.interact('light');
-  expect(g.player.route[0]).toEqual(pt(7, 2));
-  wait(g, 2.1);
+  expect(g.player.route[0]).toEqual(pt(8, 2));
+  wait(g, 3.1);
   expect(g.passages.transit).toBeUndefined();
   expect(g.player.pos).toEqual(pt(7, 1));
   expect(g.props.power).toBe(false);
@@ -1662,7 +1718,7 @@ it('checks the landing and makes noise only after clearing the rail', () => {
 });
 it('keeps one throwable per mission, attracting the guard at impact and never through a wall', () => {
   const g = mission();
-  expect(g.equipment.throwBolt(pt(4, 5))).toBe(false);
+  expect(g.equipment.throwBolt(pt(5, 5))).toBe(false);
   expect(g.equipment.throwBolt(pt(6, 4))).toBe(true);
   wait(g, 0.4);
   expect(g.patrol.mode).toBe('patrol');
@@ -1694,11 +1750,15 @@ it('keeps the first order on the moving deck and starts the clock at docking', (
   expect(g.events.audio.filter((a) => a === 'impact')).toHaveLength(1);
   expect(g.time).toBeGreaterThan(0);
   expect(g.time).toBeLessThan(0.1);
-  expect(g.player.pos.x).toBeLessThan(6);
+  expect(g.player.pos.y).toBeLessThan(7);
 });
-it('keeps the vault behind the shutter and the shaft connected only at its landing', () => {
+it('keeps the vault behind the shutter and the new aisles separate from the lift', () => {
   const g = mission();
-  expect(clear(g, pt(8, 5))).toBe(false);
+  for (const cell of [pt(8, 5), pt(5, 8), pt(9, 5), pt(5, 9)]) {
+    expect(clear(g, cell)).toBe(true);
+    expect(g.targets.near('lift', cell)).toBe(false);
+  }
+  expect(clear(g, pt(8, 3))).toBe(false);
   expect(clear(g, pt(-1, 1))).toBe(false);
   expect(path(g, pt(8, 8), pt(-1, -2))).toBeUndefined();
   g.vault.open = true;
@@ -1785,7 +1845,7 @@ it('hides the relay room until crossing, isolates both floors and requires cutti
   expect(g.props.canService).toBe(false);
   moveBarrel(g);
   expect(clear(g, fixed.service)).toBe(true);
-  expect(clear(g, pt(1, 7))).toBe(false);
+  expect(clear(g, pt(1, 8))).toBe(false);
   expect(clear(g, pt(-2, -2))).toBe(false);
   expect(g.actions.use('service', true)).toBe(false);
   g.actions.interact('service');
@@ -1807,10 +1867,10 @@ it('hides the relay room until crossing, isolates both floors and requires cutti
   wait(g, 0.3);
   g.player.stop();
   arriveAtRelay(g);
-  expect(g.security.state).toBe('armed');
+  expect(g.security.circuit).toBe('armed');
   walk(g, relay.wires.x, relay.wires.y);
   wait(g, 3);
-  expect(g.security.state).toBe('armed');
+  expect(g.security.circuit).toBe('armed');
   expect(g.patrolGuard.pos).not.toEqual(guard);
   expect(g.vision.seen).toBe(0);
   expect(g.player.trail).toEqual(trail);
@@ -1840,11 +1900,11 @@ it('can discover B1 at the receiving stack, cross the real span and dislodge the
   arriveAtRelay(g);
   expect(g.ventilation.inside).toBe(true);
   expect(g.player.pos).toEqual(pt(duct.bay.x + receivingOrigin.x, duct.bay.y + receivingOrigin.y));
-  expect(dist(g.player.pos, fixed.service)).toBe(13);
-  expect(ventilation.route(g.player.pos, fixed.service)).toHaveLength(23);
+  expect(dist(g.player.pos, fixed.service)).toBe(14);
+  expect(ventilation.route(g.player.pos, fixed.service)).toHaveLength(24);
   expect(ventilation.open(pt(2, 1))).toBe(false);
   expect(g.player.go(fixed.service)).toBe(true);
-  expect(g.player.route).toHaveLength(23);
+  expect(g.player.route).toHaveLength(24);
   wait(g, 1.6);
   g.player.stop();
   arriveAtRelay(g);
@@ -1861,7 +1921,7 @@ it('can discover B1 at the receiving stack, cross the real span and dislodge the
   expect(g.hatch.hatchOpen).toBe(false);
   g.ventilation.operate('exit');
   arriveAtRelay(g);
-  expect(g.props.barrel).toEqual(pt(1,7));
+  expect(g.props.barrel).toEqual(pt(1, 8));
   expect(g.ventilation.inside).toBe(true);
   expect(g.events.audio).toContain('scrape');
   g.ventilation.operate('exit');
@@ -1935,6 +1995,7 @@ function returnWithSpareViaDuct() {
 
 it('reaches the spare 09 and the vault unseen through B1 without stealing either pass', () => {
   const g = returnWithSpareViaDuct();
+  wait(g, 2.4);
   g.ventilation.operate('exit');
   arriveAtRelay(g);
   expect(g.player.pos).toEqual(fixed.service);
@@ -1954,7 +2015,7 @@ it('reaches the spare 09 and the vault unseen through B1 without stealing either
 it('can extract K-17 cleanly after waiting out a patrol cycle below the warehouse', () => {
   const g = returnWithSpareViaDuct();
   // Surface as the patrol finishes its check at 09 and turns toward the lift.
-  wait(g, 7.25);
+  wait(g, 5.6);
   g.ventilation.operate('exit');
   arriveAtRelay(g);
   g.actions.interact('door');
@@ -2002,7 +2063,7 @@ it('allows cancelling the approach, then commits to a single climb after cutting
 
 it('can leave the hidden room without disarming the sensors and go back in', () => {
   const g = mission();
-  moveBarrel(g);
+  audibleBarrel(g);
   g.actions.interact('service');
   arriveAtRelay(g);
   // Wait in the recess without operating the switch.
@@ -2023,9 +2084,9 @@ it('can leave the hidden room without disarming the sensors and go back in', () 
 it('only breaks the guard line behind waist-high cargo when crouched', () => {
   const g = mission();
   for (const [guard, pos] of [
-    [pt(3, 4), pt(3, 6)],
+    [pt(5, 4), pt(5, 6)],
     [pt(1, -1), pt(3, -1)],
-    [pt(3, 7), pt(1, 7)],
+    [pt(3, 8), pt(1, 8)],
   ]) {
     g.patrolGuard.pos = guard;
     g.player.pos = pos;
@@ -2036,16 +2097,16 @@ it('only breaks the guard line behind waist-high cargo when crouched', () => {
     g.player.quiet = true;
     expect(g.vision.sees(pos)).toBe(false);
   }
-  g.patrolGuard.pos = pt(5, 5);
+  g.patrolGuard.pos = pt(4, 7);
   g.patrolGuard.heading = 0;
   g.player.quiet = false;
-  expect(g.vision.sees(pt(5, 7))).toBe(false);
+  expect(g.vision.sees(pt(4, 9))).toBe(false);
 });
 it('crouching in place behind the platform breaks aim and standing up exposes Ren again', () => {
   const g = watchingLift();
-  g.patrolGuard.pos = pt(3, 4);
+  g.patrolGuard.pos = pt(5, 4);
   g.patrolGuard.heading = 0;
-  g.player.pos = pt(3, 6);
+  g.player.pos = pt(5, 6);
   g.player.quiet = false;
   wait(g, 0.42);
   expect(g.patrol.mode).toBe('aim');
@@ -2060,16 +2121,14 @@ it('crouching in place behind the platform breaks aim and standing up exposes Re
 });
 it('the rattling platform masks a barrel scrape but the same noisy move alone attracts a search', () => {
   const solo = mission();
-  moveBarrel(solo);
+  audibleBarrel(solo);
   expect(solo.events.audio).toContain('scrape');
   expect(solo.patrol.target).toEqual(fixed.service);
   expect(solo.patrol.mode).toBe('investigate');
-  expect(solo.props.barrel).toEqual(pt(1, 7));
+  expect(solo.props.barrel).toEqual(pt(1, 8));
   expect(solo.actions.use('barrel')).toBe(false);
   const masked = mission();
-  masked.actions.interact('cart');
-  arriveAtRelay(masked);
-  wait(masked, 0.27);
+  maskScrape(masked);
   moveBarrel(masked);
   expect(masked.events.audio).toContain('scrape');
   expect(masked.props.rattle).toBeGreaterThan(0);
@@ -2086,8 +2145,8 @@ it('the rattling platform masks a barrel scrape but the same noisy move alone at
 });
 it('keeps the barrel solid when there is no space to push it', () => {
   const g = mission();
-  g.player.pos = pt(3, 7);
-  g.patrolGuard.pos = pt(1, 7);
+  g.player.pos = pt(2, 7);
+  g.patrolGuard.pos = pt(1, 8);
   expect(g.actions.use('barrel')).toBe(false);
   expect(g.props.canService).toBe(false);
   expect(g.props.barrel).toEqual(fixed.service);
@@ -2120,7 +2179,7 @@ it('moves continuously down and back up the same shaft in warehouse coordinates'
 
 it('requires a completed inspection, even if the guard heard the scrape', () => {
   const g = mission();
-  moveBarrel(g);
+  audibleBarrel(g);
   g.actions.interact('service');
   arriveAtRelay(g);
   expect(g.hatch.checkingHatch).toBe(true);
@@ -2132,6 +2191,7 @@ it('requires a completed inspection, even if the guard heard the scrape', () => 
 
 it('keeps 09 locked after the patrol leaves even if the sensors are switched off', () => {
   const g = mission(['magnet']);
+  approachHatch(g);
   service(g);
   expect(g.security.state).toBe('off');
   expect(g.patrol.mode).toBe('patrol');
@@ -2149,7 +2209,7 @@ it('keeps 09 locked after the patrol leaves even if the sensors are switched off
 
 it('intercepts a climb back up while the guard is still at the hatch', () => {
   const g = mission();
-  moveBarrel(g);
+  audibleBarrel(g);
   g.actions.interact('service');
   arriveAtRelay(g);
   expect(g.hatch.checkingHatch).toBe(true);
@@ -2160,7 +2220,7 @@ it('intercepts a climb back up while the guard is still at the hatch', () => {
 
 it('does not report a closed hatch when the guard investigates the barrel alone', () => {
   const g = mission();
-  moveBarrel(g);
+  audibleBarrel(g);
   g.player.pos = pt(0, 5);
   expect(g.actions.use('locker')).toBe(true);
   wait(g, 3.8);
@@ -2173,7 +2233,7 @@ it('does not report a closed hatch when the guard investigates the barrel alone'
 
 it.each([true, false])('requires the patrol badge even when locking down 09 from the hatch, spare=%s', spare => {
   const g = mission();
-  moveBarrel(g);
+  audibleBarrel(g);
   g.actions.interact('service');
   arriveAtRelay(g);
   expect(g.hatch.checkingHatch).toBe(true);
@@ -2188,7 +2248,7 @@ it.each([true, false])('requires the patrol badge even when locking down 09 from
 
 it('checks the ladder from the rim and catches Ren if he waits in the beam', () => {
   const g = mission();
-  moveBarrel(g);
+  audibleBarrel(g);
   g.actions.interact('service');
   arriveAtRelay(g);
   expect(dist(g.patrolGuard.pos, fixed.service)).toBe(1);
@@ -2207,7 +2267,7 @@ it('checks the ladder from the rim and catches Ren if he waits in the beam', () 
 
 it('allows a retreat towards the cable during recognition and a safe climb after the sweep', () => {
   const g = mission();
-  moveBarrel(g);
+  audibleBarrel(g);
   g.actions.interact('service');
   arriveAtRelay(g);
   wait(g, 1.08);
@@ -2230,7 +2290,7 @@ it('allows a retreat towards the cable during recognition and a safe climb after
 
 it('the flashlight consumes Last Chance once without revealing a basement tile to warehouse pathfinding', () => {
   const g = mission(['chance']);
-  moveBarrel(g);
+  audibleBarrel(g);
   g.actions.interact('service');
   arriveAtRelay(g);
   wait(g, 2);

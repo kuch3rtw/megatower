@@ -1,4 +1,3 @@
-import type { Interception } from '../patrol';
 import type { ReceivingWatch, WatchTheft } from '../receiving-watch';
 import type { GuardView } from '../guard';
 import type {
@@ -6,13 +5,13 @@ import type {
   VaultCommands, VaultView, WarehousePropsView, ZoneView,
 } from '../ports';
 import { SessionSystem } from './mission-system';
-import { dirs } from '../rooms';
-import { angle, dist, passable, pt, round, same, threshold, type Point } from '../world';
+import { bay, dirs } from '../rooms';
+import { angle, clear, dist, passable, pt, round, same, threshold, type Point } from '../world';
 
 // The target belongs to one attempt. A forecast must never cancel a live order.
 type GuardId = 'patrol' | 'watch';
 type Dependencies = WatchTheft & {
-  readonly watch?: Pick<ReceivingWatch, 'pos' | 'heading' | 'canReachPass' | 'steal' | 'pursuit' | 'passStolen' | 'heardAt' | 'inside' | 'stop' | 'wait' | 'crossing'>;
+  readonly watch?: Pick<ReceivingWatch, 'pos' | 'inside' | 'crossing' | 'canReachPass' | 'steal' | 'pursuit' | 'passStolen'>;
   readonly zone: Pick<ZoneView, 'warehouse'>;
   readonly vault: Pick<VaultView, 'doorLocked' | 'hasCard' | 'open'> & Pick<VaultCommands, 'collectCard'>;
   readonly reader: Pick<ReaderView, 'cardCheck'>;
@@ -21,77 +20,59 @@ type Dependencies = WatchTheft & {
   readonly locked: boolean;
   readonly passages: Pick<PassagesView, 'transit'>;
   readonly patrol: Pick<PatrolView, 'mode'>;
-  readonly patrolGuard: Pick<GuardView, 'canReachPass' | 'pos' | 'pursuit' | 'wait' | 'heading' | 'inside' | 'heardAt' | 'stop' | 'crossing'>;
+  readonly patrolGuard: Pick<GuardView, 'canReachPass' | 'pos' | 'pursuit' | 'wait' | 'inside' | 'crossing'>;
   readonly player: Pick<PlayerView, 'hidden' | 'pos' | 'quiet' | 'route' | 'walkSpeed'> &
-    Pick<PlayerCommands, 'face' | 'headTo' | 'stop' | 'go' | 'toggleQuiet'>;
+    Pick<PlayerCommands, 'face' | 'headTo' | 'stop' | 'go' | 'planWalk' | 'toggleQuiet'>;
   readonly props: Pick<WarehousePropsView, 'barrel' | 'cart'>;
   readonly started: boolean;
-  readonly time: number;
 };
 
 export class PassTheft extends SessionSystem<Dependencies> {
 
-  private target?: Point;
-  private approach?: { id: GuardId; cell: Point; origin: Point; heading: number };
-  private meeting?: Interception;
-  private waiting = false;
-  get awaitingDeparture() { return this.waiting; }
-  get intercepting() { return this.meeting; }
-  get pending() { return !!this.target || !!this.approach || !!this.meeting; }
-  get approaching() { return this.approach?.id ?? this.meeting?.id; }
-  cancel() {
-    this.target = this.approach = this.meeting = undefined;
-    this.waiting = false;
-  }
+  private order?: { id: GuardId; cell: Point };
+  get pending() { return !!this.order; }
+  get approaching() { return this.order?.id; }
+  cancel() { this.order = undefined; }
 
-  private interruption(plan: Interception) {
+  nearbyFloor(id: GuardId) {
     const g = this.context;
-    const npc = plan.id === 'watch' ? g.watch : g.patrolGuard;
-    if (!npc || npc.inside !== plan.inside || npc.crossing || g.door10.inside !== plan.inside ||
-        g.ventilation.inside || g.player.hidden || g.passages.transit) return 'Цель ушла';
-    if (npc.pursuit || g.patrolGuard.pursuit || g.watch?.pursuit || g.patrol.mode === 'aim') return 'Началась погоня';
-    if (plan.id === 'watch' ? g.door10.hasTen || g.watch?.passStolen : g.vault.hasCard || g.vault.doorLocked)
-      return 'Карта недоступна';
-    if (npc.heardAt !== plan.heardAt || (plan.id === 'patrol' && g.patrol.mode !== 'patrol')) return 'Охранник отвлёкся';
-    if (g.time >= plan.end) return 'Время вышло';
-    const sample = plan.path.find(s => s.time >= g.time) ?? plan.path.at(-1)!;
-    if (dist(sample.p, npc.pos) > .72) return 'Маршрут изменился';
-  }
-
-  intercept(plan: Interception, paused = false) {
-    const g = this.context;
-    const reason = this.interruption(plan);
-    if (reason) return g.events.note(reason + ' · Перехват отменён');
-    const delay = g.time < plan.depart && !g.player.route.length;
-    if (delay) g.player.stop();
-    else if (!g.player.go(plan.cell, paused)) return;
-    if (!g.player.quiet) g.player.toggleQuiet();
-    this.meeting = plan;
-    this.waiting = delay;
-  }
-
-  private checkMeeting(plan: Interception) {
-    const g = this.context;
-    const reason = this.interruption(plan) || (!g.player.quiet ? 'Выключен тихий шаг' :
-      !this.waiting && !same(g.player.route.at(-1) ?? g.player.pos, plan.cell) ? 'Путь изменился' : '');
-    if (reason) {
-      g.player.stop();
-      g.events.respond('ren', 'blocked', 'Перехват отменён', reason + ' · Перехват отменён');
-      return;
+    const guard = id === 'watch' ? g.watch : g.patrolGuard;
+    const cells: Point[] = [];
+    if (!guard) return cells;
+    for (let x = Math.ceil(guard.pos.x - 1.45); x <= guard.pos.x + 1.45; x++) {
+      for (let y = Math.ceil(guard.pos.y - 1.45); y <= guard.pos.y + 1.45; y++) {
+        const q = pt(x, y), d = dist(q, guard.pos);
+        if (d >= .57 && d <= 1.45 && (guard.inside ? bay.open(q) : clear(g, q))) cells.push(q);
+      }
     }
-    if (this.waiting) {
-      if (g.time < plan.depart) return;
-      this.cancel();
-      if (!g.player.go(plan.cell)) return;
-      this.meeting = plan;
+    return cells;
+  }
+
+  // Menu previews and active orders use the same positions and shortest paths.
+  planApproach(id: GuardId, paused = false) {
+    const g = this.context;
+    const guard = id === 'watch' ? g.watch : g.patrolGuard;
+    const rear: Point[] = [];
+    const near = this.canTakeAt(id, g.player.pos);
+    let steal = near ? g.player.pos : undefined;
+    let steps: readonly Point[] | undefined;
+    let destination: Point | undefined;
+    let shortest = Infinity;
+    if (guard) for (const q of this.nearbyFloor(id)) {
+      const path = g.player.planWalk(q, paused, guard.pos);
+      if (!path || path.some(p => dist(p, guard.pos) < .57)) continue;
+      if (path.length && path.length < shortest) {
+        shortest = path.length;
+        destination = q;
+      }
+      if (!this.canTakeAt(id, q)) continue;
+      rear.push(q);
+      if (!near && (!steps || path.length < steps.length)) {
+        steal = q;
+        steps = path;
+      }
     }
-    const guard = plan.id === 'watch' ? g.watch! : g.patrolGuard;
-    if (g.player.route.length || !guard.wait || guard.stop !== plan.stop || !same(guard.pos, plan.stop.p) ||
-        Math.cos(guard.heading - plan.stop.face) < .99 || !this.canTakeAt(plan.id, g.player.pos) ||
-        (plan.id === 'patrol' && g.reader.cardCheck)) return;
-    this.cancel();
-    if (plan.id === 'watch') g.watch!.steal(g);
-    else this.steal();
+    return { near, steal, steps, destination, rear };
   }
 
   canTakeAt(id: GuardId, cell: Point) {
@@ -102,44 +83,20 @@ export class PassTheft extends SessionSystem<Dependencies> {
       g.watch.canReachPass(g, cell);
   }
 
-  // A direct approach is tied to the current position.
   approachPass(id: GuardId, cell: Point, paused = false) {
     const g = this.context;
     const guard = id === 'watch' ? g.watch : g.patrolGuard;
-    if (!guard || !this.canTakeAt(id, cell)) {
-      g.events.note('Положение изменилось. Кража отменена');
+    // The guard can move between pressing and releasing the action.
+    const target = this.canTakeAt(id, cell) ? cell : this.planApproach(id, paused).steal;
+    if (!guard || !target) {
+      g.events.note('Нет подхода со спины');
       return;
     }
-    const here = same(cell, g.player.pos);
-    if (!here && !g.player.go(cell, paused)) return;
-    if (here) g.player.stop();
+    if (same(target, g.player.pos)) g.player.stop();
+    else if (!g.player.go(target, paused, guard.pos)) return;
     if (!g.player.quiet) g.player.toggleQuiet();
-    if (here && !paused) {
-      if (id === 'watch') g.watch?.steal(g);
-      else this.request();
-      return;
-    }
-    this.approach = { id, cell, origin: guard.pos, heading: guard.heading };
+    this.order = { id, cell: target };
     if (!paused) this.check();
-  }
-
-  private checkApproach(order: NonNullable<PassTheft['approach']>) {
-    const g = this.context;
-    const { id, cell, origin, heading } = order;
-    const guard = id === 'watch' ? g.watch : g.patrolGuard;
-    if (!guard || !g.player.quiet || dist(guard.pos, origin) > .55 ||
-        Math.cos(guard.heading - heading) < .65 || !this.canTakeAt(id, cell) ||
-        !same(g.player.route.at(-1) ?? g.player.pos, cell)) {
-      g.player.stop();
-      const reason = !g.player.quiet ? 'Выключен тихий шаг' : guard?.pursuit ? 'Началась погоня' :
-        guard && Math.cos(guard.heading - heading) < .65 ? 'Охранник обернулся' : 'Позиция изменилась';
-      g.events.respond('ren', 'blocked', 'Кража отменена', reason + ' · Кража отменена');
-      return;
-    }
-    if (g.player.route.length || (id === 'patrol' && g.reader.cardCheck)) return;
-    this.cancel();
-    if (id === 'watch') g.watch?.steal(g);
-    else this.steal();
   }
 
   private behind(p: Point, reach: number) {
@@ -212,21 +169,44 @@ export class PassTheft extends SessionSystem<Dependencies> {
     }
     this.stopForTheft();
     if (step) g.player.headTo(step);
-    this.target = g.patrolGuard.pos;
+    this.order = { id: 'patrol', cell: step ?? g.player.pos };
     g.events.clearMessage();
   }
   check() {
+    if (!this.order) return;
     const g = this.context;
-    if (this.meeting) return this.checkMeeting(this.meeting);
-    if (this.approach) return this.checkApproach(this.approach);
-    if (!this.target) return;
-    if (!same(g.patrolGuard.pos, this.target) || !g.player.quiet || !this.behind(g.player.pos, 2.3)) {
+    const { id, cell } = this.order;
+    const guard = id === 'watch' ? g.watch : g.patrolGuard;
+    const unavailable = id === 'watch' ? g.door10.hasTen || g.watch?.passStolen : g.vault.hasCard || g.vault.doorLocked;
+    if (!guard || guard.crossing || guard.inside !== g.door10.inside || guard.pursuit || unavailable || !g.player.quiet) {
       g.player.stop();
-      g.events.note('Положение изменилось. Кража отменена');
-    } else if (!g.player.route.length && !g.reader.cardCheck) {
-      this.target = undefined;
-      this.steal();
+      const reason = !g.player.quiet ? 'Выключен тихий шаг' : guard?.pursuit ? 'Началась погоня' :
+        unavailable ? 'Карта недоступна' : 'Охранник вышел из комнаты';
+      g.events.respond('ren', 'blocked', 'Кража отменена', reason + ' · Кража отменена');
+      return;
     }
+
+    if (this.canTakeAt(id, g.player.pos) && (!g.player.route.length || !this.canTakeAt(id, cell))) {
+      if (id === 'patrol' && g.reader.cardCheck) {
+        if (g.player.route.length) {
+          this.stopForTheft();
+          this.order = { id, cell: g.player.route[0] ?? g.player.pos };
+        }
+        return;
+      }
+      if (id === 'watch') g.watch!.steal(g);
+      else this.steal();
+      return;
+    }
+
+    // Follow this guard, never a forecast. A temporary lack of rear cells
+    // (for example during a turn) does not discard the player's command.
+    if (g.player.route.length && this.canTakeAt(id, cell) &&
+        !g.player.route.some(p => dist(p, guard.pos) < .57)) return;
+    const next = this.planApproach(id).steal;
+    if (!next || same(next, g.player.pos)) return;
+    // go clears previous orders, so restore only this attempt after a successful reroute.
+    if (g.player.go(next, false, guard.pos)) this.order = { id, cell: next };
   }
   steal() {
     const g = this.context;

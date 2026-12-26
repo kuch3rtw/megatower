@@ -12,7 +12,7 @@ export function createIntentPainter(surface: SurfaceLayer, geometry: GeometryLay
   const { reader, liftPanel, receivingReader, picking, markerHeight, badgePoint } = geometry;
   const { label, ring, dot, line } = paint;
   const ink = '#061521';
-  return function paintIntent(g: Game, { steps, label: text, target, blocked, guard, walkOnly }: Intent, arcOpen: boolean) {
+  return function paintIntent(g: Game, { steps, label: text, target, blocked, guard, walkOnly, cursor }: Intent, arcOpen: boolean) {
     const { c } = output;
     c.save();
     c.lineJoin = c.lineCap = 'round';
@@ -24,6 +24,7 @@ export function createIntentPainter(surface: SurfaceLayer, geometry: GeometryLay
       anchor = previewTrace(c,start,steps,floor);
       previewTarget(c,anchor);
     }
+    if (cursor && !steps) previewTarget(c, floor(cursor), false);
     if (guard) {
       const npc = guardFor(g, guard.id)!;
       const foot = screen(npc.pos);

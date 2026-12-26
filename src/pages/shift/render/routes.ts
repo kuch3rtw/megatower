@@ -10,7 +10,7 @@ export type RoutesLayer = ReturnType<typeof createRoutesLayer>;
 
 export function createRoutesLayer(surfaceLayer: SurfaceLayer, paintLayer: PaintLayer, conesLayer: ConesLayer) {
   const { screen, red, mint, camera, amber, between, output } = surfaceLayer;
-  const { line, ring, dot, glow, label } = paintLayer;
+  const { line, ring, dot, glow } = paintLayer;
   const { drawSectors } = conesLayer;
 
   function drawRoute(g: Game) {
@@ -148,11 +148,6 @@ export function createRoutesLayer(surfaceLayer: SurfaceLayer, paintLayer: PaintL
     ring(a, size, mint, 1.6);
     dot(a, 4, '#07161f');
     dot(a, 2.7, mint);
-    if (camera.contains(a)) {
-      output.c.save();
-      label(pt(a.x, a.y + 35), 'Коснись пола', mint, a);
-      output.c.restore();
-    }
   }
 
   return { drawNoise, drawRoute, overlay, firstStep, boltArc, targeting };

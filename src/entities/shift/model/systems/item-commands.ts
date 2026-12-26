@@ -24,14 +24,14 @@ function props(g: PropsContext): Pick<ItemCommands, 'barrel' | 'cart' | 'radio' 
       label: () => 'Толкнуть',
       direction: (from, requested) => g.props.pushDirection(from, requested),
       acceptOrder(requested) {
-        if (requested < 0) return false;
-        if (g.props.canRoll(1)) return true;
-        g.events.respond('cart', 'blocked', g.props.cart.x >= 5 ? 'Конец рельса' : 'Путь занят');
+        if (requested > 0) return false;
+        if (g.props.canRoll(-1)) return true;
+        g.events.respond('cart', 'blocked', g.props.cart.x <= 3 ? 'Конец рельса' : 'Путь занят');
         return false;
       },
       canPull(p) {
-        if (g.player.pos.x > p.x) return true;
-        g.events.respond('cart', 'blocked', 'Только вправо');
+        if (g.player.pos.x < p.x) return true;
+        g.events.respond('cart', 'blocked', 'Только влево');
         return false;
       },
       blocked() {
@@ -155,7 +155,8 @@ export function createCommands(g: CommandContext): ItemCommands {
       execute: () => g.locker.toggleLocker() && 'power',
     },
     lift: {
-      label: () => g.cargo.carried ? 'Уехать' : 'Вызвать звонком',
+      label: () => 'Уехать',
+      acceptOrder: () => g.cargo.carried,
       switched: () => g.cargo.carried,
       execute: () => g.lift.use(),
     },

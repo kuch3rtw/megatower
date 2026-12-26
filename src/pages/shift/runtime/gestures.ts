@@ -1,19 +1,23 @@
+import { bindHoldCancel, createWalkHold, tapSlop } from '../../../shared/ren/walk-hold';
 import type { RenCommand } from '../../../shared/ren/tap';
 import { dist, fixtures, pt, type Point } from '../../../entities/shift';
+import { heldDestination, type Picking } from './tap';
 import { toolbar } from '../ui/Toolbar';
 import type { ShiftSession, View, Sync } from './session';
 
 type Actions = {
   invalidate(): void;
   sync: Sync;
+  move(cell: Point): void;
   pressSelf(): RenCommand | undefined;
   ren(command: RenCommand, p: Point): void;
   tap(p: Point, origin: Point, pressedGuard: ReturnType<View['hitGuard']>): void;
 };
 
 export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession, 'game' | 'aim' | 'paused' | 'choice'>,
-  { camera, hit, hitRen, hitGuard, screen, floor }: Pick<View, 'camera' | 'hitRen' | 'hit' | 'hitGuard' | 'screen' | 'floor'>,
-  { invalidate, sync, tap, ren, pressSelf }: Actions, signal: AbortSignal) {
+  view: Picking & Pick<View, 'hitRen'>,
+  { invalidate, sync, tap, ren, pressSelf, move }: Actions, signal: AbortSignal) {
+  const { camera, hit, hitRen, hitGuard, screen, floor } = view;
   const touches = new Map<number, Point>();
   let command: RenCommand | undefined;
   let origin = pt(0, 0),
@@ -22,6 +26,19 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
     drag = false;
   let throwing = false,
     throwAt: Point | undefined;
+  const hold = createWalkHold(() => {
+    // A held pointer owns the floor, even if the original tap hit a sprite.
+    state.choice = undefined;
+    pressedGuard = drag = throwing = false;
+    throwAt = undefined;
+    invalidate();
+  });
+  function canSelect() {
+    const { game: g } = state;
+    return g.started && !g.locked && !g.outcome && !state.aim && !g.player.hidden &&
+      !g.ventilation.changingFloor && !g.devices.cutting && g.door10.progress === 1 &&
+      (!g.passages.transit || g.passages.waitingInside);
+  }
   function at(e: PointerEvent) {
     return pt(e.clientX, e.clientY);
   }
@@ -31,6 +48,7 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
     invalidate();
     const p = at(e);
     canvas.setPointerCapture(e.pointerId);
+    hold.clear();
     touches.set(e.pointerId, p);
     origin = p;
     moved = touches.size > 1;
@@ -56,18 +74,27 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
       g.started &&
       !g.outcome &&
       hit(g, p) === 'cart';
+    if (moved || command || !canSelect() || !camera.contains(p)) return;
+    hold.start(p, canSelect);
   }, { signal });
   canvas.addEventListener('pointermove', (e) => {
     const old = touches.get(e.pointerId),
       p = at(e);
     if (!old) return;
-    if (!moved && dist(p, origin) < 7) {
+    if (hold.track(p)) {
+      touches.set(e.pointerId, p);
+      return;
+    }
+    if (!moved && dist(p, origin) < tapSlop) {
       touches.set(e.pointerId, p);
       invalidate();
       return;
     }
     invalidate();
     state.choice = undefined;
+    // At 1× the camera cannot pan. Track early drift until the hold
+    // threshold, while still allowing a quick swipe to push the cart.
+    if (camera.zoom !== 1 || throwing) hold.clear();
     const previous = moved ? old : origin;
     moved = true;
     touches.set(e.pointerId, p);
@@ -83,7 +110,15 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
     if (!touches.delete(e.pointerId)) return;
     invalidate();
     const p = at(e);
-    if (!moved && dist(p,origin)<7) {
+    const held = !!hold.point;
+    hold.clear();
+    if (held) {
+      const cell = canSelect() && heldDestination(g, view, p, paused).cell;
+      if (cell) move(cell);
+      sync();
+      return;
+    }
+    if (!moved && dist(p,origin)<tapSlop) {
       if (command) ren(command,origin);
       else tap(p, origin, pressedGuard);
     }
@@ -97,14 +132,17 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
     throwing = false;
     throwAt = undefined;
   }, { signal });
-  canvas.addEventListener('pointercancel', (e) => {
+  function discard(e: PointerEvent) {
+    if (!touches.delete(e.pointerId)) return;
+    hold.clear();
     invalidate();
-    touches.delete(e.pointerId);
     drag = false;
     throwing = false;
     throwAt = undefined;
     moved = true;
-  }, { signal });
+  }
+  canvas.addEventListener('pointercancel', discard, { signal });
+  canvas.addEventListener('lostpointercapture', discard, { signal });
   function zoomTo(z: number, from?: Point, to?: Point) {
     invalidate();
     state.choice = undefined;
@@ -115,10 +153,12 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
   }
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
+    if (hold.point) return;
     zoomTo(camera.zoom * Math.exp(-e.deltaY * 0.002), pt(e.clientX, e.clientY));
   }, { signal });
   const zoom = () => zoomTo(camera.zoom > 1.02 ? 1 : 1.55);
   function cancel() {
+    hold.clear();
     state.choice = undefined;
     touches.clear();
     moved = true;
@@ -126,13 +166,22 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
     pressedGuard = false;
     throwAt = undefined;
   }
+  function abandon() {
+    if (!touches.size) return;
+    cancel();
+    invalidate();
+  }
+  bindHoldCancel(canvas, abandon, signal);
   return {
     zoom, zoomTo, cancel,
+    get selection() {
+      return hold.point && heldDestination(state.game, view, hold.point, state.paused);
+    },
     get throwAt() { return throwAt; },
     get press() {
-      if (command || touches.size !== 1 || moved || state.aim) return;
+      if (hold.point || command || touches.size !== 1 || moved || state.aim) return;
       return { p: touches.values().next().value!, origin, pressedGuard };
     },
-    get pressed() { return !command && touches.size === 1 && !moved && !state.aim ? hit(state.game, origin) ?? undefined : undefined; },
+    get pressed() { return !hold.point && !command && touches.size === 1 && !moved && !state.aim ? hit(state.game, origin) ?? undefined : undefined; },
   };
 }

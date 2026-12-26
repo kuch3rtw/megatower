@@ -22,6 +22,7 @@ export type HubFrame = Viewport & Readonly<{
   trip: RoomPassage['trip'];
   planter: number;
   preview?: Cell | Exit;
+  selecting: boolean;
   movement: WalkView;
   furniture: Readonly<Pick<FurnitureAction, 'current' | 'pose' | 'door' | 'slide'>>;
 }>;

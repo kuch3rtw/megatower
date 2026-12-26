@@ -22,7 +22,7 @@ export function paintGuidance(surface: SurfaceLayer, paint: PaintLayer, g: Game,
       const locker = screen(pt(.6, 3.8), 1.1);
       dot(locker, 9 + pulse, ink);
       shield(locker);
-      for (const [p, dy] of [[screen(fixed.rail, 1.06), -3], [screen(pt(7, 3.54), .72), 3]] as const) {
+      for (const [p, dy] of [[screen(fixed.rail, 1.06), -3], [screen(pt(fixed.tunnel.x, fixed.tunnel.y + .54), .72), 3]] as const) {
         if (dy < 0 && g.watch?.talking) continue;
         dot(p, 9 + pulse, ink);
         for (const y of [-2, 2]) {

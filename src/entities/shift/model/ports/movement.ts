@@ -17,7 +17,8 @@ export interface PlayerView {
 
 export interface PlayerCommands {
   stop(): void;
-  go(to: Point, paused?: boolean): boolean;
+  planWalk(to: Point, paused?: boolean, occupied?: Point): Point[] | undefined;
+  go(to: Point, paused?: boolean, occupied?: Point): boolean;
   face(heading: number): void;
   relocate(to: Point, record?: boolean): void;
   headTo(to?: Point): void;
@@ -37,7 +38,7 @@ export interface RoutesView {
   blockedByVault(to: Point): boolean;
   prefix(append: false): Point[];
   prefix(append: boolean): readonly Point[];
-  walkRoute(from: Point, to: Point): Point[] | undefined;
+  walkRoute(from: Point, to: Point, occupied?: Point): Point[] | undefined;
 }
 
 export interface LockerCommands {

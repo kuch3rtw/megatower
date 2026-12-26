@@ -48,7 +48,7 @@ export function createWarehouseLayer(inputs: Inputs) {
   const { glow, ring, line, label } = inputs.paintLayer;
   const { hydraulics, liftLayer } = inputs.elevator;
   const { strips, liftPanel, reader, badgePoint, tags, markerHeight, picking } = inputs.geometryLayer;
-  const { drawPassage, drawReceivingDoor, accessLight, drawCurb } = inputs.doorsLayer;
+  const { drawPassage, drawReceivingDoor, accessLight } = inputs.doorsLayer;
   const { barrelScuffs, tunnelLights, sprite, gatePose, propDisplay, cartHints, passageHint } = inputs.cargoLayer;
   const { overlay, firstStep, boltArc, targeting } = inputs.routesLayer;
   const { sensorLoop } = inputs.sensorsLayer;
@@ -110,13 +110,13 @@ export function createWarehouseLayer(inputs: Inputs) {
     breakerDisplay(g.props.power);
     barrelScuffs();
     cartTracks(g);
-    overlay(g, aim, trail, !!options.preview);
+    overlay(g, aim, trail, !!options.preview || !!options.selection);
     if (!g.delivery) sensorLoop(g, clock);
     tunnelLights(displayTime);
     if (!g.passages.transit) gripEdges('rail', screen(fixed.rail, 1.05), -.5, 24, 10);
     if (g.props.canService && !g.ventilation.changingFloor)
       grilleHint('service', fixed.service, ease((g.time - g.props.barrelMovedAt - .5) / .32));
-    for (const id of ['locker', 'radio', 'light', 'computer', 'rail', 'tunnel', 'lift'] as const) {
+    for (const id of ['locker', 'radio', 'light', 'computer', 'rail', 'tunnel'] as const) {
       fixture(g, id, selected, hint, aim, g.targets.at(id), handlePosition);
     }
     if (
@@ -177,7 +177,7 @@ export function createWarehouseLayer(inputs: Inputs) {
       output.c.restore();
     });
     const sliding = effect?.kind === 'cart' && age < 0.52;
-    const nudge = motion.cue('cart') * 0.121 * (g.props.canRoll(1) ? 1 : g.props.canRoll(-1) ? -1 : 0);
+    const nudge = g.props.canRoll(-1) ? -motion.cue('cart') * .121 : 0;
     const cart = sliding
       ? between(effect.p, effect.q, ease((age - 0.09) / 0.34))
       : pt(g.props.cart.x + nudge, g.props.cart.y);
@@ -188,7 +188,7 @@ export function createWarehouseLayer(inputs: Inputs) {
           dy = g.props.cart.y - q.y;
         return dx > 0 && dy > 0 && dx + dy <= 4 && Math.abs(dx - dy) < 1;
       };
-      const goal = g.player.route.at(-1);
+      const goal = options.selection?.cursor ?? g.player.route.at(-1);
       output.c.save();
       output.c.globalAlpha = goal && g.zone.warehouse && behind(goal) ? 0.35 : opacity(cart, 200, 94);
       // A brief translucent silhouette shows the slide behind the lift stack.
@@ -201,13 +201,13 @@ export function createWarehouseLayer(inputs: Inputs) {
       }
       sprite('cart', cart);
       const base = screen(cart);
-      const grip = g.props.cartMoved ? undefined : cartGrip(base, s, p => props.get('cart')!.contains(p, base));
+      const grip = sliding ? undefined : cartGrip(base, s, p => props.get('cart')!.contains(p, base));
       picking.cartBase = base;
       picking.visibleGrip = grip;
       if (grip) {
         output.c.translate(grip.x, grip.y);
         output.c.transform(s, grip.slope * s, 0, Math.max(s, .2), 0, 0);
-        propDisplay(displayTime, 'cart', g.props.canRoll(1));
+        propDisplay(displayTime, 'cart', g.props.canRoll(-1));
       }
       output.c.restore();
       fixture(g, 'cart', selected, hint, aim, cart);
@@ -289,27 +289,18 @@ export function createWarehouseLayer(inputs: Inputs) {
       p.y -= 56 * s * Math.sin(Math.PI * f);
       pass(p, -0.08 - 0.5 * Math.sin(Math.PI * f), ten);
     }
-    if (g.receiving) drawCurb('hall', g, output.standby ? 0.6 : 1);
     liftLayer(g, 'railing');
-    if (g.zone.warehouse && !g.lift.moving && !g.lift.departing) {
+    if (g.cargo.carried && g.zone.warehouse && !g.lift.moving && !g.lift.departing) {
       const lamp = liftPanel(g);
       output.c.save();
       output.c.transform(s, .5 * s, 0, s, lamp.x, lamp.y);
       output.c.fillStyle = '#06202c';
       output.c.fillRect(-21, -16, 42, 32);
-      const tint = g.cargo.carried ? amber : mint;
-      activeEdges('lift', 21, 14, tint);
-      output.c.fillStyle = tint;
-      if (g.cargo.carried) {
-        for (let i = 0; i < 3; i++)
-          for (const sign of [-1, 1]) output.c.fillRect(sign * i * 5 - 3, -10 + i * 5, 6, 6);
-        output.c.fillRect(-3, 0, 6, 11);
-      } else {
-        output.c.fillRect(-3, -11, 6, 5);
-        output.c.fillRect(-8, -7, 16, 11);
-        output.c.fillRect(-11, 3, 22, 4);
-        output.c.fillRect(-3, 8, 6, 4);
-      }
+      activeEdges('lift', 21, 14, amber);
+      output.c.fillStyle = amber;
+      for (let i = 0; i < 3; i++)
+        for (const sign of [-1, 1]) output.c.fillRect(sign * i * 5 - 3, -10 + i * 5, 6, 6);
+      output.c.fillRect(-3, 0, 6, 11);
       output.c.restore();
     }
   }
@@ -336,7 +327,7 @@ export function createWarehouseLayer(inputs: Inputs) {
       output.c.globalAlpha = 1;
     }
     if (g.lift.moving) glow(screen(fixed.lift, g.lift.platformHeight), 270 * s, '#55e4f43c');
-    if (!aim) cartHints(g, cart);
+    if (!aim && !options.selection) cartHints(g, cart);
     tags.clear();
     if (g.passages.waitingInside && !options.arc) {
       const tr = g.passages.transit!;
@@ -345,6 +336,7 @@ export function createWarehouseLayer(inputs: Inputs) {
     }
     if (box.kind === 'guard') label(screen(g.patrolGuard.pos, 2.77), 'К-17', amber);
     for (const id of items) {
+      if (id === 'lift' && !g.cargo.carried) continue;
       if (id === 'service' || id === 'barrel' || id === 'door' || (id === 'locker' && g.player.hidden)) continue;
       if (id === 'case' && (g.door10.inside || !g.cargo.canPickUp || g.passages.beforeVault)) continue;
       if ((id === 'rail' || id === 'tunnel') && !aim) {
@@ -376,7 +368,7 @@ export function createWarehouseLayer(inputs: Inputs) {
         );
       }
     }
-    if (hint === 'step' && !options.preview) firstStep(clock);
+    if (hint === 'step' && !options.preview && !options.selection) firstStep(clock);
     boltArc(g, throwAt);
     targeting(g, clock);
   }

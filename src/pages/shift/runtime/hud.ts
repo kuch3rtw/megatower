@@ -53,14 +53,10 @@ export function createHud(state: ShiftSession, { camera, screen }: Pick<View, 'c
     }
     if (g.theft.approaching && !urgent && !paused) {
       const info = new ContextPanel();
-      const plan = g.theft.intercepting;
-      const until = plan && (g.theft.awaitingDeparture ? plan.depart : plan.ready);
-      const time = until && until > g.time ? ' · ' + Math.ceil(seconds(until - g.time)) + ' с' : '';
-      const phase = g.theft.awaitingDeparture ? 'Ждём у старта' : g.player.route.length ? 'Тихий подход' :
-        plan && plan.ready > g.time ? 'Ждём у поста' : 'Ждём карту';
-      info.text((plan ? 'Перехват' : 'Кража') + (g.theft.approaching === 'watch' ? ' №10' : ' №09'),
-        phase + time, 'action', 'action');
-      info.button('Отмена', 'stop');
+      info.text('Кража ' + (g.theft.approaching === 'watch' ? '№10' : '№09'),
+        g.player.route.length ? 'Следуем за охранником' : g.reader.cardCheck && g.theft.approaching === 'patrol'
+          ? 'Ждём карту' : 'Ждём подхода со спины', 'action', 'action');
+      info.button('Отмена', g.player.route.length ? 'stop' : 'resetIntent');
       contextView.publish({ panel: info, urgent, dispatch: runContext });
       return;
     }

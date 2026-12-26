@@ -16,7 +16,7 @@ it.each([
     return pt(x + (u - hinge.u) * s, y + (v - hinge.v) * s);
   };
   const unused = () => { throw Error('picking should not draw'); };
-  const { wallTarget, lockerPoint, hitsHologram } = makeWorkshop(unused, { s }, screen, unused, unused, unused, unused, unused);
+  const { wallTarget, lockerPoint, hitsHologram } = makeWorkshop(unused, { s }, screen, unused, unused, unused, unused);
   for (const p of [...sign, screen(pt(.209, 6.68), 2.39)]) expect(wallTarget(p)).toBeNull();
   for (const p of [lockerPoint(.23, 1.16, 0, .063), lockerPoint(.58, .55), lockerPoint(.44, 1.88)]) {
     expect(wallTarget(p)).toBe('locker');
@@ -26,8 +26,8 @@ it.each([
   expect(hitsHologram('radio', radio)).toBe(true);
 });
 
-it.each([[5, 6, 2.3, true], [5.48, 6, 1, true], [5, 6.48, .2, true],
-  [5, 6, 0, false], [3, 5, 1, false], [4, 6, 0, false]] as const)(
+it.each([[4, 8, 2.3, true], [4.48, 8, 1, true], [4, 8.48, .2, true],
+  [4, 8, 0, false], [3, 5, 1, false], [4, 6, 0, false]] as const)(
   'identifies the visible surface at (%f,%f,%f) from the quantized depth pass', (x, y, z, stack) => {
     const { u, v, depth } = project({ x, y, z });
     expect(onLiftStack(Math.floor(u), Math.floor(v), Math.round(depth * 16) / 16)).toBe(stack);

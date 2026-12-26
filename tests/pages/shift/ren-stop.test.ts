@@ -16,7 +16,7 @@ it.each([false,true])('stops between cells and waits for explicit resume, quiet=
   expect(p.walk(pt(2,5))).toBe(true);
   g.advanceFrame(.12);
   const position = p.pos, steps = [...p.route], guard = g.patrolGuard.pos;
-  expect(Number.isInteger(position.x)).toBe(false);
+  expect(Number.isInteger(position.y)).toBe(false);
   expect(renCommand(!!p.route.length)).toBe('stop');
   p.interrupt();
   expect(p.route).toEqual([]);

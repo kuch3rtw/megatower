@@ -12,13 +12,14 @@ it('keeps the initial Ren target through movement, consumes one tap and ignores 
   const hitRen = vi.fn(() => true);
   const tap = vi.fn(), ren = vi.fn();
   const view = {
-    camera: { s: .2, pan: vi.fn() } as unknown as View['camera'],
+    camera: { s: .2, pan: vi.fn(), contains: () => true } as unknown as View['camera'],
+    hitsVaultReader: () => false, hitsReceiving: () => false,
     hitRen, hit: () => undefined, hitGuard: () => 'patrol' as const,
     screen: () => pt(500,500), floor: () => pt(0,0),
   };
   const state = { game, aim: '' as const, paused: false };
   bindGestures(canvas,state,view,
-    {invalidate:vi.fn(),sync:vi.fn(),tap,ren,pressSelf:createShiftRen(state).pressSelf},new AbortController().signal);
+    {invalidate:vi.fn(),sync:vi.fn(),tap,ren,move:vi.fn(),pressSelf:createShiftRen(state).pressSelf},new AbortController().signal);
   function send(type:string,x=10) {
     canvas.dispatchEvent(Object.assign(new Event('pointer'+type),{pointerId:1,button:0,clientX:x,clientY:20}));
   }

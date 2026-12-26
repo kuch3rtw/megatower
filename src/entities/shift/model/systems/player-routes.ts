@@ -3,7 +3,7 @@ import type {
   ZoneView,
 } from '../ports';
 import { bay as receivingLayout, findPath } from '../rooms';
-import { Point, round, clear, vault, same, fixed, ventilation, receivingFloor, path } from '../world';
+import { Point, dist, round, clear, vault, same, fixed, ventilation, receivingFloor, path } from '../world';
 import { SessionSystem } from './mission-system';
 
 type Dependencies = {
@@ -40,11 +40,12 @@ export class PlayerRoutes extends SessionSystem<Dependencies> {
     if (g.passages.transit) return g.player.route.slice(0, 1);
     return Number.isInteger(g.player.pos.x) && Number.isInteger(g.player.pos.y) ? [] : g.player.route.slice(0, 1);
   }
-  walkRoute(from: Point, to: Point) {
+  walkRoute(from: Point, to: Point, occupied?: Point) {
     const g = this.context;
     if (g.ventilation.inside) return ventilation.route(from, to);
-    if (!g.door10.inside) return path(g, from, to);
-    if (!g.zone.receiving) return findPath(from, to, (_, p) => receivingFloor(p));
-    return receivingLayout.route(from, to);
+    const blocked = (_: Point, p: Point) => !!occupied && dist(occupied, p) < .57;
+    if (!g.door10.inside) return path(g, from, to, occupied);
+    if (!g.zone.receiving) return findPath(from, to, (a, p) => receivingFloor(p) && !blocked(a, p));
+    return receivingLayout.route(from, to, blocked);
   }
 }

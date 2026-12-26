@@ -81,3 +81,18 @@ it('interpolates room frames through a door without resetting manual zoom', () =
   expect(camera.y).toBeCloseTo((start.y + end.y) / 2);
   expect(camera.zoom).toBe(1.5);
 });
+
+it('connects both dock aisles with room to walk behind cover', () => {
+  const lift = pt(7, 7);
+  for (const p of hall.tiles) {
+    expect(Math.abs(p.x - p.y)).toBeLessThanOrEqual(7);
+    if (hall.open(p)) expect(hall.route(lift, p), JSON.stringify(p)).toBeDefined();
+  }
+  expect(hall.route(pt(6, 8), pt(3, 8))).toHaveLength(5);
+  expect(hall.route(pt(8, 6), pt(8, 5))).toHaveLength(1);
+  expect(hall.contains(pt(8, 3))).toBe(true);
+  for (const n of [6, 7, 8]) {
+    expect(hall.contains(pt(n, 9))).toBe(false);
+    expect(hall.contains(pt(9, n))).toBe(false);
+  }
+});

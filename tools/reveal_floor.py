@@ -11,8 +11,7 @@ for ob in scene.objects:
     x, y, z = center.x, -center.y, center.z
     if z < 0.07:
         continue
-    if (5.4 <= x <= 7.6 and 2.2 <= y <= 3.8 or
-            4.35 <= x <= 5.65 and 5.35 <= y <= 6.7 or
+    if (ob in dock_cover or
             -0.5 <= x <= 3.6 and 2.25 <= y <= 2.81 or
             3.35 <= x <= 3.65 and -1.65 <= y <= 2.5 or
             3.3 <= x <= 5.1 and -1.65 <= y <= .55 or

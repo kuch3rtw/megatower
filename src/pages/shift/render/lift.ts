@@ -1,5 +1,4 @@
 import { fixed, Game, pt } from '../../../entities/shift';
-import { revealRen } from '../occlusion';
 import type { SurfaceLayer } from './surface';
 import type { PaintLayer } from './paint';
 import type { AssetsLayer } from './assets';
@@ -46,7 +45,7 @@ export function createLiftLayer(surfaceLayer: SurfaceLayer, paintLayer: PaintLay
     const w = image.width * camera.s,
       h = image.height * camera.s;
     output.c.save();
-    if (layer === 'railing' && revealRen(g) && g.zone.warehouse && g.targets.near('lift'))
+    if (layer === 'railing' && g.zone.warehouse && g.targets.near('lift'))
       output.c.globalAlpha = Math.min(1, 0.36 + (8 - Math.max(g.player.pos.x, g.player.pos.y)) * 0.56);
     output.c.drawImage(image, pos.x - w / 2, pos.y - h / 2, w, h);
     output.c.restore();

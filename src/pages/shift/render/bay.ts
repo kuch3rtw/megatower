@@ -143,7 +143,7 @@ export function createBayLayer(inputs: Inputs) {
     queue.paint();
     output.c.restore();
     // The lip belongs to the far floor, behind the doorway and Ren.
-    drawCurb('receiving', g, rearOpacity(bayWeight) * (output.standby ? .6 : 1));
+    drawCurb(g, rearOpacity(bayWeight) * (output.standby ? .6 : 1));
   }
 
   return { drawBay };

@@ -1,5 +1,5 @@
 import type { PlayerView, TargetsView, CargoView, ChaseView, EquipmentCommands, EventsCommands, PatrolView, SecurityView } from '../ports';
-import { pace, rideDuration, liftDrop, pt, Sound } from '../world';
+import { pace, rideDuration, liftDrop, Sound } from '../world';
 import { SessionSystem } from './mission-system';
 
 type Dependencies = {
@@ -10,7 +10,7 @@ type Dependencies = {
   readonly cargo: Pick<CargoView, 'carried'>;
   readonly chase: Pick<ChaseView, 'local'>;
   readonly equipment: Pick<EquipmentCommands, 'disableOptic'>;
-  readonly events: Pick<EventsCommands, 'clearMessage' | 'noise' | 'note' | 'play'>;
+  readonly events: Pick<EventsCommands, 'clearMessage' | 'note' | 'play'>;
   win(): void;
   readonly patrol: Pick<PatrolView, 'mode'>;
   readonly patrolGuard: { readonly suspicion: number; loseSight(): void };
@@ -108,11 +108,7 @@ export class Lift extends SessionSystem<Dependencies> {
   }
 
   use(): Sound | false {
-    const g=this.context;
-    if (g.cargo.carried) return this.depart() ? 'power' : false;
-    const heard = g.events.noise(pt(6, 6), 10);
-    g.events.note(heard ? 'Охранник идёт проверять лифт' : 'Звонок остался без ответа');
-    return 'radio';
+    return this.context.cargo.carried && this.depart() ? 'power' : false;
   }
 
   restoreForForecast(source: this) {

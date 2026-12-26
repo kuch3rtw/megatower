@@ -14,7 +14,6 @@ export function makeWorkshop(
   line: (a: Point, b: Point, color: string, w?: number) => void,
   dot: (p: Point, r: number, color: string) => void,
   glow: (p: Point, r: number, color: string) => void,
-  ring: (p: Point, r: number, color: string, w?: number) => void,
   ease: (t: number) => number,
 ) {
   let standby = false;
@@ -454,7 +453,7 @@ export function makeWorkshop(
   function cartTracks(g: Game) {
     const c = context();
     const nudge = motion.cue('cart');
-    if (!nudge || g.props.cartMoved) return;
+    if (!nudge) return;
     const s = camera.s;
     c.save();
     for (const side of [-1, 1]) {
@@ -541,25 +540,6 @@ export function makeWorkshop(
       }
     }
     radioDial(g);
-    if (g.cargo.carried || (e?.item === 'lift' && age < 1.6)) {
-      for (const [x, y] of [
-        [5.61, 8.44],
-        [8.44, 5.61],
-      ]) {
-        const theta = g.lift.animationTime * 7.5;
-        const center = at(x, y, 1.726 + g.lift.platformHeight);
-        const ray = at(x + 0.23 * Math.cos(theta), y + 0.23 * Math.sin(theta), 1.726 + g.lift.platformHeight);
-        line(center, ray, '#ffb04165', 10 * s);
-        glow(ray, 42 * s, '#ffb433a8');
-      }
-    }
-    if (e?.item === 'lift' && age < 1.6) {
-      for (let i = 0; i < 3; i++) {
-        const pulse = ease((age - i * 0.18) / 0.9);
-        c.globalAlpha = 1 - pulse;
-        ring(screen(fixed.lift, g.lift.platformHeight + 0.1 + pulse * 0.5), s * (50 + pulse * 110), amber, 2.4);
-      }
-    }
     c.restore();
   }
 

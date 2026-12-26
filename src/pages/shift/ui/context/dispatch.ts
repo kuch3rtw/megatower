@@ -29,7 +29,7 @@ export function dispatchContext(command: ContextCommand, { g, ren, practice, res
     case 'forward': g.passages.leaveTunnel(); return;
     case 'hold': g.passages.holdTunnel(); return;
     case 'pull': g.actions.use('case', true); return;
-    case 'push': fixtures.cart.activate(g, false, 1); return;
+    case 'push': fixtures.cart.activate(g, false, -1); return;
     default: command satisfies never;
   }
 }

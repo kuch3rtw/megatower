@@ -1,4 +1,3 @@
-import { paintInterception } from './interception';
 import { paintGuidance } from './guidance';
 import { createAccessPainter } from './access';
 import { createIntentPainter } from './intent';
@@ -52,13 +51,8 @@ export function createSceneLayer(inputs: Inputs) {
   function draw(g: Game, clock: number, options: FrameOptions) {
     drawRoom(g, clock, options);
     // Resolve against this frame's projected controls, after camera motion and occlusion.
-    const intent = options.preview?.();
+    const intent = options.selection ?? options.preview?.();
     if (intent) paintIntent(g, intent, !!options.arc);
-    const forecast = intent?.guard?.forecast;
-    if (forecast && !intent.walkOnly)
-      paintInterception(inputs.surfaceLayer, inputs.paintLayer, g, forecast, !!intent.guard?.meeting);
-    else if (!options.arc && g.theft.intercepting)
-      paintInterception(inputs.surfaceLayer, inputs.paintLayer, g, g.theft.intercepting, true);
     paintGuidance(inputs.surfaceLayer, inputs.paintLayer, g, clock, options);
     paintAccess(g, clock, options);
   }
@@ -111,11 +105,11 @@ export function createSceneLayer(inputs: Inputs) {
       if (!behindDoor) drawReceivingDoor(g);
       if (travel) actor(g, undefined, clock, 0, hallOpacity * (1 - cut));
       if (behindDoor) drawReceivingDoor(g);
-      if (!travel) sceneSignals(g, showAdvice, feedback, options.arc);
+      if (!travel) sceneSignals(g, showAdvice, feedback, options.arc, !!options.selection);
       return;
     }
     drawWarehouse(g, clock, options);
-    if (!travel) sceneSignals(g, showAdvice, feedback, options.arc);
+    if (!travel) sceneSignals(g, showAdvice, feedback, options.arc, !!options.selection);
   }
 
   function responseAnchor(g: Game, target: ResponseTarget) {

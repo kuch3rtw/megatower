@@ -25,7 +25,7 @@ it('shares the saved kit with the mission without persisting spent charges', () 
   g.started = true;
   g.player.quiet = true;
   g.advanceFrame(2);
-  g.player.pos = pt(6, 6);
+  g.player.pos = pt(6, 5);
   g.patrolGuard.suspicion = 0.999;
   g.advanceFrame(1 / 60);
   expect(g.equipment.chanceReady).toBe(false);

@@ -26,7 +26,7 @@ export class PlayerMovement extends SessionSystem<MovementContext> {
   route: Point[] = [];
   focus?: Item;
   queued?: ItemOrder;
-  quiet = false;
+  quiet = true;
   hidden = false;
   leavingLocker = false;
   trail = [this.pos];
@@ -90,19 +90,19 @@ export class PlayerMovement extends SessionSystem<MovementContext> {
     this.focus = undefined;
     this.queued = undefined;
   }
-  planWalk(to: Point, paused = false) {
+  planWalk(to: Point, paused = false, occupied?: Point) {
     const g = this.context;
     const exit = g.passages.waitingInside && g.passages.exitFor(to);
     if (g.passages.waitingInside && !exit) return;
     const keep = exit ? [exit] : g.routes.prefix(paused);
     const from = keep.at(-1) ?? this.pos;
-    const steps = g.routes.walkRoute(from, to);
+    const steps = g.routes.walkRoute(from, to, occupied);
     if (!steps) return;
     // A turn back along the same edge can begin immediately, even mid-step.
     const reverse = !g.passages.transit && !paused && keep.length && steps.length && dist(this.pos, steps[0]) < 1;
     return reverse ? steps : [...keep, ...steps];
   }
-  go(to: Point, paused = false) {
+  go(to: Point, paused = false, occupied?: Point) {
     const g = this.context;
     if (g.locked || g.ventilation.changingFloor || g.devices.cutting) return false;
     if (g.passages.waitingInside && (!g.routes.clear(to) || !g.passages.exitTowards(to))) return false;
@@ -111,7 +111,7 @@ export class PlayerMovement extends SessionSystem<MovementContext> {
       // A tap on the backdrop or on scenery still brings Ren out.
       if (!g.routes.clear(to)) return true;
     }
-    const route = this.planWalk(to, paused);
+    const route = this.planWalk(to, paused, occupied);
     if (!route) {
       if (g.routes.blockedByVault(to)) g.security.explainEntry();
       else g.events.note('Здесь нет прохода');

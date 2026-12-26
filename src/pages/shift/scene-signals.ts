@@ -108,7 +108,7 @@ export function createSceneSignals({
 
   // Draw after room occlusion, in CSS pixels. These annotations never enter the
   // fixture hit map. A clipped signal points back towards its source on zoom.
-  function sceneSignals(g: Game, showAdvice: boolean, feedback: boolean, arc?: FrameOptions['arc']) {
+  function sceneSignals(g: Game, showAdvice: boolean, feedback: boolean, arc?: FrameOptions['arc'], selecting = false) {
     if (!g.started || g.lift.departing) return;
     const f = camera.frame;
     const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -257,10 +257,10 @@ export function createSceneSignals({
     if (g.zone.warehouse && g.vault.open && g.cargo.parcel.kind === 'home')
       markers.push(screen(g.targets.at('case'), 1.245));
     objectResponse(g, feedback, markers, timerBox);
-    if (g.watch && (!g.door10.inside || g.chase.local || g.time < g.radio.reportUntil)) dialogue(g, timerBox, arc);
+    if (g.watch && (!g.door10.inside || g.chase.local || g.time < g.radio.reportUntil)) dialogue(g, timerBox, arc, selecting);
   }
 
-  function dialogue(g: Game, timer?: ReturnType<typeof label>, arc?: FrameOptions['arc']) {
+  function dialogue(g: Game, timer?: ReturnType<typeof label>, arc?: FrameOptions['arc'], selecting = false) {
     const chase = g.chase.local;
     if (chase?.grip) return;
     const caller = g.radio.reportBy ? g.watch! : g.patrolGuard;
@@ -269,7 +269,7 @@ export function createSceneSignals({
       : chase?.reaction && !chase.lost && !chase.backup
       ? { second: chase !== g.patrolGuard.pursuit, text: 'Стоять!' }
       : g.security.reportingMissingPass && !g.door10.inside ? { second: false, text: 'Где мой пропуск?! Тревога!' }
-      : chase ? undefined : g.watch!.speech(g.time);
+      : chase || selecting ? undefined : g.watch!.speech(g.time);
     if (!line || g.locked || g.lift.ascending || ('cue' in line && line.cue && g.theft.pending)) return;
     const opening = 'cue' in line && !!line.cue;
     const a = screen(line.second ? g.watch!.pos : g.patrolGuard.pos, opening ? 2.28 : 2.85);

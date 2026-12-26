@@ -27,6 +27,8 @@ export function createCargoLayer(inputs: Inputs) {
 
   function propDisplay(time: number, item: 'cart' | 'barrel', enabled: boolean) {
     const drum = item === 'barrel';
+    // Reveal the printed label once the direction arrow goes away.
+    if (drum && !enabled) return;
     const half = drum ? 31 : 37;
     const bend = (x: number) => drum ? -x * x / 175 : 0;
     const band = (w: number, y: number, h: number, color: string) => {
@@ -52,7 +54,7 @@ export function createCargoLayer(inputs: Inputs) {
     const pixel = (x: number, y: number, strength: number) => {
       output.c.globalAlpha = alpha * strength;
       output.c.fillStyle = '#b7ffea';
-      output.c.fillRect(x - 3, y - 3 + bend(x), 6, 6);
+      output.c.fillRect(-x - 3, y - 3 + bend(x), 6, 6);
     };
     if (drum) {
       output.c.save();

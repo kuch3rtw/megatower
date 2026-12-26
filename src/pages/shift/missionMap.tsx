@@ -134,7 +134,7 @@ export function MissionMap({ game: g, selected, select }: {
     return <circle key={key} cx={x + 6} cy={y - 6} r="5.5" fill={color} stroke="#09111a" strokeWidth="2" />;
   }
   return <div>
-    <svg viewBox={below ? '0 -12 340 251' : '0 0 380 295'} role="img" aria-label={title} className="plan"
+    <svg viewBox={below ? '0 -12 340 251' : '-18 0 398 310'} role="img" aria-label={title} className="plan"
       onClick={event => {
         const room = (event.target as Element).closest('[data-room]')?.getAttribute('data-room');
         if (room === 'hall' || room === 'bay') select(room);

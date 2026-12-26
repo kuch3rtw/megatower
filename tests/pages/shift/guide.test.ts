@@ -72,7 +72,7 @@ it('shows elapsed wall seconds at the slower mission tempo', () => {
 it('introduces the platform at the first floor stop without revealing the barrel or hatch', () => {
   const g = new Game(),
     guide = new Guide();
-  stopAt(g, guide, pt(3, 7));
+  stopAt(g, guide, pt(4, 6));
   expect(g.targets.available).not.toContain('barrel');
   expect(g.targets.available).not.toContain('service');
   expect(guide.update(g, true)).toBe('cart');

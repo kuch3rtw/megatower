@@ -74,17 +74,3 @@ export function receivingRoute(door: { hall: Point; room: Point }, belt: Point, 
     { p: p(6,2), wait: 3, face: -pi/2, activity: 'strap', name: 'start' },
   ]);
 }
-
-// A single forecasted stop, expressed in simulation time. Never follows a
-// moving guard or retargets the player after confirmation.
-export type Interception = {
-  id: 'patrol' | 'watch';
-  inside: boolean;
-  cell: Point;
-  stop: Stop;
-  path: { p: Point; time: number }[];
-  depart: number;
-  ready: number;
-  end: number;
-  heardAt: number;
-};

@@ -3,6 +3,7 @@ import { forecastPatrol, Game, pace, pt, receivingDoor, type Mod } from '../../.
 
 function start(mods: Mod[] = []) {
   const g = new Game(mods, false, { radio: false });
+  g.player.quiet = false;
   g.started = true;
   return g;
 }
@@ -39,14 +40,21 @@ it.each([false, true])('requires sustained physical contact for detention, insid
 });
 
 it('lets Ren double back behind the warehouse stack and resume play', () => {
-  const g = spotted(false);
-  g.player.go(pt(4, 7));
-  g.player.go(pt(6, 7), true);
-  g.player.go(pt(6, 5), true);
-  g.advanceFrame(2);
+  const g = start();
+  g.watch!.inside = true;
+  g.watch!.talking = false;
+  g.patrolGuard.pos = pt(3, 3);
+  g.patrolGuard.heading = 0;
+  g.patrolGuard.wait = 3;
+  g.player.pos = pt(2, 7);
+  for (let i = 0; i < 100 && !g.chase.local; i++) g.tick(1 / 60);
+  expect(g.chase.local).toBeDefined();
+  g.player.go(pt(3, 8));
+  g.player.go(pt(5, 9), true);
+  g.advanceFrame(1.25);
   expect(g.patrolGuard.pursuit?.lost).toBeGreaterThan(0);
   expect(g.patrolGuard.pursuit?.last).not.toEqual(g.player.pos);
-  g.advanceFrame(3);
+  g.advanceFrame(4);
   expect(g.patrolGuard.pursuit).toBeUndefined();
   expect(g.patrol.mode).toBe('patrol');
   expect(g.player.go(pt(7, 5))).toBe(true);

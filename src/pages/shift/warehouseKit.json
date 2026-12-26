@@ -1,4 +1,5 @@
 {
+  "rackParcel": { "w": 0.62, "d": 0.48, "h": 0.23, "kind": 2 },
   "extractor": {
     "radius": 0.63, "faceOffset": 0.209, "blades": 7, "speed": 2.48,
     "mounts": {

@@ -56,7 +56,7 @@ it.each([[390,760],[1390,760]])('distinguishes every floor tile, the ladder and 
     camera.scale(zoom);
     camera.pan(-36,70);
     for(const tile of ventilation.tiles) expect(hit(ductPosition(tile))).toEqual(tile);
-    expect(hit(pt(1.59,7),.89)).toBe('exit');
+    expect(hit(pt(1.59,8),.89)).toBe('exit');
     expect(hit(pt(4.57,2.52),.95)).toBe('wires');
     expect(hit(pt(4.57,2.42),1.49)).toBe('wires');
   }

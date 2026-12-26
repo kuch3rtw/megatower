@@ -47,7 +47,7 @@ export const fixed = {
   radio: pt(0, 6),
   locker: pt(0, 4),
   lift: pt(7, 7),
-  tunnel: pt(7, 3),
+  tunnel: pt(architecture.rooms.hall.high[2][0], architecture.rooms.hall.high[2][2]),
   rail: hall.rail!.jump,
 };
 export const sensorRadius = 1.26;
@@ -124,7 +124,7 @@ export const receivingStep = (a: Point, b: Point) => receivingLayout.canStep(a, 
 export function receivingRay(a: Point, b: Point) {
   return bayLine(a, b, true);
 }
-export const barrelStop = pt(1, 7);
+export const barrelStop = pt(fixed.service.x - 1, fixed.service.y);
 export const cartBeat = 0.85 * pace;
 export const rattleDuration = 5 * pace;
 export const blocks = hall.blocks;
@@ -221,9 +221,9 @@ export function wall(s: NavigationState, a: Point, b: Point) {
 export function passable(s: NavigationState, from: Point, to: Point) {
   return hall.canStep(from, to) && !movingProp(s, to) && !wall(s, from, to);
 }
-export function path(s: NavigationState, from: Point, to: Point) {
+export function path(s: NavigationState, from: Point, to: Point, occupied?: Point) {
   if (movingProp(s, to)) return;
-  return hall.route(from, to, (a,b) => movingProp(s, b) || wall(s, a, b));
+  return hall.route(from, to, (a,b) => movingProp(s, b) || wall(s, a, b) || (!!occupied && dist(occupied, b) < .57));
 }
 // Aiming at hardware mounted just beyond a wall is allowed. The same
 // physical cover still applies between the runner and that control.

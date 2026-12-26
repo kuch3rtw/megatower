@@ -19,7 +19,7 @@ type View = {
   index: number; left: number; top: number; scale: number;
   displaced: boolean; doorFaded: boolean;
 };
-type Travel = { pick(point: Cell, commit?: boolean): void; cancel(): void };
+type Travel = Pick<ReturnType<typeof import('./journey').journey>, 'pick' | 'cancel' | 'selectFloor'>;
 type Input = {
   view(): View;
   speaker(): SpeakerPoint | undefined;
@@ -30,7 +30,7 @@ type Input = {
   silhouette: Pick<ReturnType<typeof createSilhouette>, 'hit' | 'anchor'>;
   fixtures: Pick<ReturnType<typeof createFixtureActions>, 'state' | 'menu'>;
   menu: Pick<ReturnType<typeof createRenMenu>, 'open'>;
-  preview(target?: Cell | Exit): void;
+  preview(target?: Cell | Exit, selecting?: boolean): void;
   ren: Pick<HubRen, 'move' | 'interact' | 'pressSelf' | 'self'>;
 };
 
@@ -52,7 +52,11 @@ function pickWalk({ index, displaced, doorFaded }: View, u: number, v: number): 
     return Math.abs(u - a) < 128 && elevation >= -12 && elevation < (index === 3 ? 465 : 122);
   });
   if (exit) return exit;
-  const [a, b] = project(area, 0, 0);
+  return floorCell(index, u, v);
+}
+
+function floorCell(index: number, u: number, v: number) {
+  const [a, b] = project(rooms[index], 0, 0);
   return { x: Math.floor((u - a) / 256 + (v - b) / 128), y: Math.floor((v - b) / 128 - (u - a) / 256) };
 }
 
@@ -103,12 +107,20 @@ export function bindHubInput(canvas: HTMLCanvasElement, nav: HTMLElement, input:
     }
   }
 
+  function select(p: Cell) {
+    const { index, left, top, scale } = input.view();
+    const cell = floorCell(index, (p.x-left)/scale, (p.y-top)/scale);
+    input.preview(cell, true);
+    return () => input.ren.move(cell);
+  }
+
   function begin(point: Cell) {
     if (input.blocked()) return;
     const travel = input.travel();
     if (travel) {
-      travel.pick(point);
-      return () => travel.pick(point, true);
+      const floor = travel.pick(point);
+      const commit = () => travel.pick(point, true);
+      return floor ? { commit, select: travel.selectFloor } : commit;
     }
     if (input.silhouette.hit(point)) {
       const command = input.ren.pressSelf();
@@ -119,20 +131,21 @@ export function bindHubInput(canvas: HTMLCanvasElement, nav: HTMLElement, input:
     const u = (point.x - view.left) / view.scale, v = (point.y - view.top) / view.scale;
     const person=input.speaker();
     if (person && Math.abs(u-person.u)<103 && v>person.v-127 && v<person.v+117) {
-      return ()=>openMenu({person});
+      return { commit: () => openMenu({person}), select };
     }
     const id = view.index === 0 && fixtureAt(u, v, input.fixtures.state.slide);
     if (id) {
       input.preview({ ...actions[id].at, label: names[id], to: view.index });
-      return () => openMenu({id});
+      return { commit: () => openMenu({id}), select };
     }
     const target = pickWalk(view, u, v);
     if ('to' in target) {
-      if (target.duct || target.movePlant) return () => openMenu({passage:target});
-      return () => input.ren.interact({to:target,goal:target});
+      const commit = target.duct || target.movePlant ? () => openMenu({passage:target})
+        : () => input.ren.interact({to:target,goal:target});
+      return { commit, select };
     }
     input.preview(target);
-    return () => input.ren.move(target);
+    return { commit: () => input.ren.move(target), select };
   }
 
   input.speech.addEventListener('click',()=>{

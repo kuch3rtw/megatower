@@ -11,7 +11,7 @@ function preview(g: Game, id: InteractionId | '10') {
 it('previews both slides without issuing a command or starting noise', () => {
   const g = new Game();
   g.start();
-  expect(preview(g, 'cart')).toMatchObject({ noise: true, move: { from: pt(3, 5), to: pt(4, 5) } });
+  expect(preview(g, 'cart')).toMatchObject({ noise: true, move: { from: pt(5, 5), to: pt(4, 5) } });
   expect(preview(g, 'barrel')).toMatchObject({ noise: true, move: { from: fixed.service, to: barrelStop } });
   expect(g.props.rattle).toBe(0);
   expect(g.props.cartMoved).toBe(false);
@@ -29,7 +29,7 @@ it('withdraws the ghost when the destination becomes occupied or the rail ends',
   g.patrolGuard.pos = pt(4, 5);
   expect(preview(g, 'cart')?.warning).toBe(true);
   expect(preview(g, 'cart')?.move).toBeUndefined();
-  g.props.cart = pt(5, 5);
+  g.props.cart = pt(3, 5);
   expect(preview(g, 'cart')?.detail).toContain('Конец');
 });
 

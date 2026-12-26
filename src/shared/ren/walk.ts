@@ -54,14 +54,22 @@ export function previewTrace(c:Canvas, start:Point, steps:readonly Point[], scre
   return end;
 }
 
-export function previewTarget(c:Canvas,end:Point) {
+export function previewTarget(c:Canvas,end:Point, reachable = true) {
   c.save();
   floorRing(c,end,11,'#061521',5);
-  floorRing(c,end,11,walkColor,2);
-  c.fillStyle = walkColor;
+  floorRing(c,end,11,reachable ? walkColor : '#ffca76',2);
   c.beginPath();
-  c.arc(end.x,end.y,3,0,2*Math.PI);
-  c.fill();
+  if (reachable) {
+    c.fillStyle = walkColor;
+    c.arc(end.x,end.y,3,0,2*Math.PI);
+    c.fill();
+  } else {
+    c.moveTo(end.x-3,end.y-3);
+    c.lineTo(end.x+3,end.y+3);
+    c.moveTo(end.x-3,end.y+3);
+    c.lineTo(end.x+3,end.y-3);
+    c.stroke();
+  }
   c.restore();
 }
 

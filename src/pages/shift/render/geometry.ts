@@ -24,7 +24,7 @@ export function createGeometryLayer(surfaceLayer: SurfaceLayer) {
     if (id === 'lift') return height.lift + g.lift.platformHeight;
     return id === 'case' && g.cargo.parcel.kind === 'floor' ? 0.39 : height[id];
   }
-  const liftPanel = (g: Game) => screen(pt(5.61, 8.44), 1.6 + g.lift.platformHeight);
+  const liftPanel = (g: Game) => screen(pt(8.44, 8.44), .63 + g.lift.platformHeight);
   const reader = () => vaultReader(screen, camera.s);
   // Same scale and local axes as the character shader. Leave a generous
   // touch radius for the guard's sway and for the smaller sprite fallback.

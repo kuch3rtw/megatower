@@ -257,6 +257,7 @@ it('fits the warehouse slab including its service cabinets along the entire step
 it('routes around the raised belt and pallets and distinguishes cover from low furniture', () => {
   const g = new Game(['blink']);
   g.startBayPractice();
+  g.player.quiet = false;
   for (const p of [pt(2,-1), pt(2,0), pt(6,3), pt(6,4), pt(-2,3)]) {
     expect(g.player.go(p)).toBe(false);
   }

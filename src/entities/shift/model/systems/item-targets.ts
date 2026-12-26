@@ -43,13 +43,13 @@ export class ItemTargets extends SessionSystem<Dependencies> {
       return g.cargo.canPickUp && dist(p, q) <= 1.01 && !wall(g, p, q) && !hall.crossesRail(p, q);
     }
     if (id === 'tunnel' || id === 'rail') return !!otherSide(id, p);
-    if (id === 'lift') return p.x >= 6 && p.y >= 6;
+    if (id === 'lift') return Math.abs(p.x - fixed.lift.x) <= 1 && Math.abs(p.y - fixed.lift.y) <= 1;
     if (id === 'door') return !g.vault.doorLocked && p.x === 2 && (p.y === 2 || p.y === 3);
     return dist(p, this.at(id)) <= 1.01;
   }
   // No automatic prompt for the barrel. The scuffs are the only clue.
   get available() {
     const g = this.context;
-    return items.filter((id) => id !== 'barrel' && !(id === 'case' && g.cargo.carried) && this.near(id));
+    return items.filter((id) => id !== 'barrel' && (id !== 'lift' || g.cargo.carried) && !(id === 'case' && g.cargo.carried) && this.near(id));
   }
 }

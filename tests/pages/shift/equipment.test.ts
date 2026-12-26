@@ -3,6 +3,7 @@ import { Game, machines, pace, pt, receivingDoor, spareCard } from '../../../src
 
 function setup() {
   const g = new Game();
+  g.player.quiet = false;
   g.started = g.door10.inside = true;
   g.watch!.talking = false;
   g.watch!.wait = 30;
@@ -110,6 +111,7 @@ it('can send a shipment and leave unseen during a regular patrol', () => {
   const g = new Game();
   g.started = true;
   g.advanceFrame(18.1 * pace);
+  g.player.quiet = false;
   g.door10.inside = true;
   g.player.pos = receivingDoor.room;
   g.bay.operate('belt');
@@ -129,6 +131,7 @@ it('can reach the rear cubby by diverting the attendant', () => {
   const g = new Game();
   g.started = true;
   g.advanceFrame(18.1 * pace);
+  g.player.quiet = false;
   g.door10.inside = true;
   g.player.pos = receivingDoor.room;
   g.bay.operate('belt');
@@ -143,6 +146,7 @@ it('can reach the rear cubby by diverting the attendant', () => {
 it('starts practice at the bay desk and checks the card lane and rail', () => {
   const g = new Game();
   g.startBayPractice();
+  g.player.quiet = false;
   const w = g.watch!;
   expect(g.door10.inside && w.inside).toBe(true);
   expect(w.pos).toEqual(machines.belt.at);
@@ -159,6 +163,7 @@ it('starts practice at the bay desk and checks the card lane and rail', () => {
 it.each([true, false])('screens the same badge run only with the jets on, purge=%s', purge => {
   const g = new Game();
   g.startBayPractice();
+  g.player.quiet = false;
   if (purge) g.bay.operate('purge');
   else g.player.go(machines.purge.at);
   g.advanceFrame(2.4 * pace);

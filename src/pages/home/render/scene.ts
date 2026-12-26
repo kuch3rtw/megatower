@@ -1,3 +1,7 @@
+import { previewTarget } from '../../../shared/ren/walk';
+import { project } from '../../lab/camera';
+import { inside } from '../../lab/layout';
+import { rooms } from '../route';
 import type { Cell } from '../../lab/path';
 import { ductFrame } from '../duct';
 import { drawDuct } from '../duct-view';
@@ -55,6 +59,15 @@ export function createHubScene(canvas: HTMLCanvasElement, frame: HubFrame, diner
       if (!behind) crossingActor(front, feet);
     } else {
       room.paint(ctx, index, 1, openings, feet);
+      // The held cursor stays above actors and props, even on a blocked tile.
+      const cell = frame.preview;
+      if (frame.selecting && cell && inside(cell.x, cell.y, rooms[index])) {
+        const [u,v] = project(rooms[index],cell.x+.5,cell.y+.5);
+        ctx.save();
+        ctx.setTransform(canvas.width/w, 0, 0, canvas.height/h, 0, 0);
+        previewTarget(ctx, { x:frame.left+u*frame.scale, y:frame.top+v*frame.scale }, !!movement.previewPath(cell));
+        ctx.restore();
+      }
     }
     return frame.angle;
   }

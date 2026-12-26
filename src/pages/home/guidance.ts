@@ -29,7 +29,7 @@ function furnitureMask(room:Room, depth:Uint8Array) {
 
 const layer = document.createElement('canvas').getContext('2d')!;
 export function showWalk(ctx:CanvasRenderingContext2D, room:Room, depth:Uint8Array|undefined,
-  scale:number, pos:Cell, path:readonly Cell[], steps?:readonly Cell[]) {
+  scale:number, pos:Cell, path:readonly Cell[], steps?:readonly Cell[], selecting = false) {
   if (!path.length && !steps) return;
   const {width,height} = dimensions(room);
   const screen = (cell:Cell) => {
@@ -58,6 +58,7 @@ export function showWalk(ctx:CanvasRenderingContext2D, room:Room, depth:Uint8Arr
     layer.restore();
   }
   ctx.drawImage(layer.canvas,0,0,w*2,h*2);
+  if (selecting) return;
   // Keep the selected cell legible even when the approach runs behind a table.
   ctx.save();
   ctx.scale(1/scale,1/scale);

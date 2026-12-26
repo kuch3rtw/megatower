@@ -1,3 +1,5 @@
+import { walkHoldLabel } from '../../shared/ren/walk-hold';
+import { labelWidth, paintLabel } from '../../shared/ren/label';
 import { deckSigns, paintSign, positionSign } from './exit-controls';
 import { project } from '../lab/camera';
 import type { ReturnTrip } from '../shift/runtime';
@@ -22,7 +24,7 @@ export function journey(canvas:HTMLCanvasElement,nav:HTMLElement,status:HTMLElem
   const c=canvas.getContext('2d')!;
   let mode:Mode='enter', heading=Math.PI, intent:'lift'|'platform'|undefined;
   let camera={x:0,y:0,scale:1};
-  let ready=false, carrying=false;
+  let ready=false, carrying=false, selecting=false;
   function controls(text:string,buttons:[string,()=>void][]=[]){
     nav.classList.toggle('lift-controls',mode==='select');
     status.textContent=text;
@@ -72,26 +74,42 @@ export function journey(canvas:HTMLCanvasElement,nav:HTMLElement,status:HTMLElem
       ['На склад',()=>walk(platform.stop,'platform')],
     ]);
   }
-  function walk(target:Cell,action?:typeof intent) {
+  function plan(target: Cell) {
     const start=view.path[0]??view.pos;
     const steps=routeTo(start,target);
+    return steps && (start===view.pos ? steps : [start,...steps]);
+  }
+  function walk(target:Cell,action?:typeof intent) {
+    const steps=plan(target);
     if (!steps) return;
-    view.path=start===view.pos ? steps : [start,...steps];
+    view.path=steps;
     intent=action;
     mode='walk';
   }
-  function pick(point:Cell,commit=false) {
-    if(mode!=='floor' && mode!=='walk') return;
+  function projectPoint(point: Cell) {
     const u=(point.x-canvas.clientWidth/2)/camera.scale+camera.x;
     const v=(point.y-(canvas.clientHeight-42)/2)/camera.scale+camera.y;
     const [ox,oy]=project(landing,0,0);
     const x=Math.floor((u-ox)/256+(v-oy)/128),y=Math.floor((v-oy)/128-(u-ox)/256);
+    return {u,v,x,y};
+  }
+  function selectFloor(point: Cell) {
+    if(mode!=='floor' && mode!=='walk') return;
+    const {x,y}=projectPoint(point);
+    selecting=true;
+    view.preview=plan({x,y});
+    if (view.preview) return () => walk({x,y});
+  }
+  function pick(point:Cell,commit=false) {
+    if(mode!=='floor' && mode!=='walk') return;
+    const {u,v,x,y}=projectPoint(point);
     const [a,b]=project(landing,landing.lift.x,0);
     const lift=u>=a-36 && u<a+256 && v<=b+(u-a)/2+36 && v>=b+(u-a)/2-442;
     const freight=x>=platform.x && x<platform.x+platform.span && y>=platform.y && y<platform.y+platform.span;
     const target=lift ? landing.lift : freight ? platform.stop : {x,y};
     if (commit) walk(target,lift ? 'lift' : freight ? 'platform' : undefined);
-    else view.preview=lift || freight ? undefined : routeTo(view.path[0]??view.pos,target);
+    else view.preview=lift || freight ? undefined : plan(target);
+    return !lift && !freight;
   }
   function update(dt:number) {
     if(mode==='enter'){
@@ -152,7 +170,8 @@ export function journey(canvas:HTMLCanvasElement,nav:HTMLElement,status:HTMLElem
   let time=0;
   controls('Входим в лифт');
   return {
-    pick,
+    pick, selectFloor,
+    get selecting() { return selecting; },
     fromWarehouse(trip:ReturnTrip) {
       mode='loading';
       carrying=trip.carrying;
@@ -169,9 +188,9 @@ export function journey(canvas:HTMLCanvasElement,nav:HTMLElement,status:HTMLElem
     },
     undock(){mode='unload';},
     suspend:hooks.suspend,
-    cancel(){view.preview=undefined;},
+    cancel(){view.preview=undefined; selecting=false;},
     frame(dt:number) {
-      if(!update(dt)) return;
+      if(!selecting && !update(dt)) return;
       c.resetTransform();
       c.clearRect(0,0,canvas.width,canvas.height);
       c.scale(canvas.width/canvas.clientWidth,canvas.height/canvas.clientHeight);
@@ -179,8 +198,13 @@ export function journey(canvas:HTMLCanvasElement,nav:HTMLElement,status:HTMLElem
       const p=view.boarding ? boardPoint(view.technical,view.boarding) : view.pos;
       const moving=(view.boarding>.24 && view.boarding<.98) || mode==='walk';
       const runner=hooks.runner(p,heading,moving);
-      camera=drawTravel(c,{...view,transition:!!intent,docking:ease(view.docking)},hooks.lobby,runner);
-      time+=dt;
+      camera=drawTravel(c,{...view,transition:!!intent && !selecting,docking:ease(view.docking)},hooks.lobby,runner);
+      if (selecting) {
+        const text=walkHoldLabel(!!view.preview);
+        c.save();
+        paintLabel(c,canvas.clientWidth/2,20,labelWidth(c,text),text,view.preview ? '#7ff5dc' : '#ffca76');
+        c.restore();
+      } else time+=dt;
       if(mode==='floor' || mode==='walk') {
         const {x,y,scale}=camera;
         const left=canvas.clientWidth/2-x*scale, top=(canvas.clientHeight-42)/2-y*scale;

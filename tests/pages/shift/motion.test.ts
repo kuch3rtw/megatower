@@ -287,7 +287,7 @@ it.each([false, true])(
     g.started = true;
     g.patrolGuard.pos = pt(2, 3);
     g.patrolGuard.wait = 20;
-    g.player.pos = pt(7, 4);
+    g.player.pos = pt(8, 4);
     g.time = 3;
     g.player.quiet = loaded;
     if (loaded) g.cargo.parcel = { kind: 'ren' };
@@ -314,7 +314,7 @@ it.each([false, true])(
     }
     expect(reversed).toBe(true);
     expect(g.passages.transit).toBeUndefined();
-    expect(g.player.pos).toEqual(pt(7, 4));
+    expect(g.player.pos).toEqual(pt(8, 4));
     expect(origin(ren, 0)[2]).toBeGreaterThan(49);
   },
 );

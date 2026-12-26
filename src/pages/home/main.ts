@@ -72,6 +72,7 @@ const fixtures = createFixtureActions({
 launch.textContent = 'Читать почту';
 launch.onclick = fixtures.readMail;
 let preview: Cell | Exit | undefined;
+let selecting = false;
 let menu = createRenMenu(lifetime.signal);
 let scale = 1, left = 0, top = 0, time = 0, previous = 0, angle = Math.PI / 2;
 
@@ -83,6 +84,7 @@ const scene = createHubScene(canvas, {
   get trip() { return passage?.trip; },
   get planter() { return passage?.planter ?? Number(displaced); },
   get preview() { return preview; },
+  get selecting() { return selecting; },
   get quiet() { return quiet; },
   get carrying() { return job.carrying; },
   get angle() { return angle; },
@@ -232,8 +234,8 @@ function startTravel() {
 function render(now: number) {
   const dt = Math.max(0,Math.min(.08,(now-previous)/1000));
   previous = now;
-  time += dt;
-  if (!travel) move(dt);
+  if (!selecting && !travel?.selecting) time += dt;
+  if (!travel && !selecting) move(dt);
   if (travel) {
     dialogue.marker.hidden=true;
     travel.frame(dt);
@@ -241,12 +243,12 @@ function render(now: number) {
     return;
   }
   const trip = passage?.trip;
-  if (area === hall || area === kitchen || trip) {
+  if (!selecting && (area === hall || area === kitchen || trip)) {
     if (area!==kitchen || (!dialogue.open && !menu.layout)) chef.tick(dt);
     diners.tick(dt,area===hall && dialogue.open);
   }
   angle = scene.draw();
-  dialogue.update(speaker(),{left,top,scale});
+  dialogue.update(selecting ? undefined : speaker(),{left,top,scale});
   requestAnimationFrame(render);
 }
 
@@ -257,7 +259,7 @@ function bindInput() {
     travel: () => travel,
     walk: () => movement,
     silhouette: scene.silhouette, fixtures, menu, ren, speaker, speech:dialogue.marker,
-    preview: target => { preview = target; },
+    preview: (target, held = false) => { preview = target; selecting = held; },
   }, lifetime.signal);
 }
 

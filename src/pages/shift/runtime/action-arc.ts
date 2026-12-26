@@ -22,6 +22,7 @@ function current(g: Game, choice: ActionChoice) {
   const { id, position } = choice;
   if (id === '10') return same(position, g.door10.landing);
   if (id === 'case' && !g.cargo.canPickUp) return false;
+  if (id === 'lift' && !g.cargo.carried) return false;
   if (id === 'barrel' && !g.props.canShiftBarrel) return false;
   if (id === 'service' && !g.props.canService) return false;
   return !fixtures[id].def.spent?.(g) && same(position, fixtures[id].def.at(g));
@@ -59,8 +60,7 @@ export function ventCaption(g: Game, id: RelayAction) {
 }
 
 function caption(g: Game, choice: ActionChoice) {
-  if (choice.room === 'guard') return choice.plan?.meeting ? 'Перехватить' :
-    choice.plan?.approach ? 'Подкрасться' : 'Украсть';
+  if (choice.room === 'guard') return 'Украсть';
   if (choice.room === 'vent') return ventCaption(g, choice.id);
   const { id } = choice;
   switch (id) {
@@ -73,7 +73,6 @@ function caption(g: Game, choice: ActionChoice) {
     case 'duct': return 'Спуститься';
     case 'door': return g.vault.open ? 'Закрыть' : 'Открыть';
     case 'computer': return g.security.canDiagnose ? 'Диагностика' : 'Накладная';
-    case 'lift': return g.cargo.carried ? 'Уехать' : 'Позвонить';
     case 'case': return g.cargo.acrossRail && !g.player.route.length ? 'Прыгнуть' : 'Забрать';
     case 'barrel': return 'Сдвинуть';
     case 'light': return g.props.power ? 'Погасить' : 'Включить';
@@ -96,7 +95,7 @@ export function arcActions(g: Game, choice: ActionChoice, paused: boolean) {
   if (g.passages.waitingInside && id === 'tunnel' && !g.passages.exitFor(fixed.tunnel,'tunnel') && effect)
     effect = { ...effect, warning:true, blocked:true, detail:'Оба выхода заняты охраной' };
   const use = choice.room === 'guard'
-    ? !!plan && !plan.inspect && !plan.disabled && !!(plan.steal || plan.meeting)
+    ? !!plan?.steal
     : !!effect && !effect.blocked;
   const hide = id === 'tunnel' && !g.passages.waitingInside && use;
   const walkSteps = id === 'tunnel'
@@ -143,11 +142,6 @@ export function updateActionArc(state: State, { camera, screen, itemPin }: View)
   const anchor = plan ? screen(choice.position, 1.15) : target;
   const layout = arcLayout(anchor, camera.arcFrame, walk && use, cardOnly, Math.min(55, (plan ? 129 : 80) * camera.s));
   if (hide && walk) layout.x = Math.max(camera.arcFrame.x+138,Math.min(layout.x,camera.arcFrame.x+camera.arcFrame.width-138));
-  if (plan?.forecast && !layout.below) {
-    const post = screen(plan.forecast.stop.p);
-    const silhouette = Math.min(1.35, Math.max(.8, camera.s * 4)) * 58;
-    layout.y = Math.max(camera.frame.y + 4, Math.min(layout.y, post.y - silhouette - 165));
-  }
   const arc = element('action-arc');
   choice.effect = choice.preview === 'walk' ? undefined : effect;
   arc.classList.toggle('noisy', !!choice.effect?.noise);

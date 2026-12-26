@@ -152,5 +152,3 @@ def curb(name, edge, cells, doorway=None):
     render(name,(3.5,-3.5,0),1680,864)
 
 curb('receivingWall',6.5,range(1,7),doorway=2)
-# The last two bays on either side are the freight lift.
-curb('receivingHallCurb',7.5,range(6))

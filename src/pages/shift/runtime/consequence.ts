@@ -56,15 +56,15 @@ export function consequence(g: Game, choice: ActionChoice, paused: boolean): Con
     case 'barrel': {
       const cart = id === 'cart';
       const from = cart ? g.props.cart : g.props.barrel;
-      const to = cart ? pt(from.x + 1, from.y) : barrelStop;
+      const to = cart ? pt(from.x - 1, from.y) : barrelStop;
       const title = cart ? 'Грузовая платформа' : 'Бочка';
-      if (cart && !g.props.canRoll(1)) return blocked(title, from.x >= 5 ? 'Конец рельса' : 'Путь занят');
+      if (cart && !g.props.canRoll(-1)) return blocked(title, from.x <= 3 ? 'Конец рельса' : 'Путь занят');
       const plan = g.actions.planInteraction(id, paused);
       if (!plan) return blocked(title, 'Нет подхода');
       if (cart ? g.props.cartBlocked(to, plan.steps.at(-1) ?? g.player.pos) : g.props.barrelBlocked)
         return blocked(title, 'Место для сдвига занято');
       const masked = !cart && g.props.muffled(from);
-      return { title, detail: cart ? 'Вправо · Грохот на 5 с' : masked ? 'Сейчас скрежет заглушён' : 'Откроет люк · Громкий скрежет',
+      return { title, detail: cart ? 'Влево · Грохот на 5 с' : masked ? 'Сейчас скрежет заглушён' : 'Откроет люк · Громкий скрежет',
         noise: !masked, move: { kind: id, from, to } };
     }
     case 'rail':
@@ -87,7 +87,7 @@ export function consequence(g: Game, choice: ActionChoice, paused: boolean): Con
         move: { kind: id, from, to } };
     }
     case 'radio': return g.props.radioAt ? { title: 'Радио', detail: 'Отменит таймер' } : noise('Радио', 'Зазвучит через 4 с');
-    case 'lift': return !g.cargo.carried ? noise('Звонок лифта', 'Может привлечь охрану') :
+    case 'lift': return !g.cargo.carried ? undefined :
       g.security.alarm ? blocked('Лифт', 'Заблокирован тревогой') : { title: 'Лифт', detail: 'Вывезти кейс со склада' };
     case 'computer':
       if (g.security.diagnosticLeft) return blocked('Компьютер', 'Лазеры погашены ещё на ' + g.security.diagnosticSeconds + ' с');

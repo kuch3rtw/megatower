@@ -25,7 +25,7 @@ export function createView(canvas: HTMLCanvasElement) {
   const geometryLayer = createGeometryLayer(surfaceLayer);
   const paintLayer = createPaintLayer(surfaceLayer, geometryLayer);
   const conesLayer = createConesLayer(surfaceLayer);
-  const assets = createAssetsLayer(surfaceLayer, paintLayer, conesLayer);
+  const assets = createAssetsLayer(surfaceLayer, conesLayer);
   const routesLayer = createRoutesLayer(surfaceLayer, paintLayer, conesLayer);
   const workshopLayer = createWorkshopLayer(surfaceLayer, paintLayer);
   const doorsLayer = createDoorsLayer({ surfaceLayer, workshopLayer, paintLayer, assets, geometryLayer });
@@ -36,7 +36,7 @@ export function createView(canvas: HTMLCanvasElement) {
   const actorsLayer = createActorsLayer({ surfaceLayer, paintLayer, conesLayer, assets, geometryLayer, fixturesLayer });
   const sensorsLayer = createSensorsLayer(surfaceLayer, assets, paintLayer);
   const liftLayer = createLiftLayer(surfaceLayer, paintLayer, assets);
-  const hatchLayer = createHatchLayer({ workshopLayer, surfaceLayer, assets, conesLayer });
+  const hatchLayer = createHatchLayer({ workshopLayer, surfaceLayer, conesLayer });
   const equipmentLayer = createEquipmentLayer({ surfaceLayer, assets, workshopLayer, fixturesLayer, paintLayer });
   const bayLayer = createBayLayer({
     surfaceLayer, conesLayer, routesLayer, hatchLayer, equipmentLayer, assets, workshopLayer,

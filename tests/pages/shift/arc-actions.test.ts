@@ -34,7 +34,7 @@ it('separates a risky action from an impossible one', () => {
   const g = new Game();
   g.start();
   expect(hall(g, 'light')).toMatchObject({ use: true, effect: { warning: true } });
-  g.props.cart = pt(5, 5);
+  g.props.cart = pt(3, 5);
   expect(hall(g, 'cart')).toMatchObject({ walk: true, use: false });
 });
 

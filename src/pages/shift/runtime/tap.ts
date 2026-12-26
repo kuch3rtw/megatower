@@ -1,3 +1,4 @@
+import { walkHoldLabel } from '../../../shared/ren/walk-hold';
 import type { ShiftRen } from './ren';
 import { onSign, receivingSign } from '../receiving-sign';
 import { portal, dist, fixtures, hitPanel, names, pt, relay, type InteractionId, type Item, type Game, type Point } from '../../../entities/shift';
@@ -45,6 +46,25 @@ export function sceneTarget(g: Game, view: Picking, { p, origin, pressedGuard }:
   const cell = floor(p);
   const q = doorwayStep(g, cell, p, screen, camera.s, paused) ?? cell;
   return { cell: q };
+}
+
+// Once a floor hold starts, sliding across a sprite can only select a floor
+// cell. Never dispatch a tap to a guard, a door or an item on release.
+export function heldDestination(g: Game, view: Picking, p: Point, paused: boolean) {
+  const { camera, floor, screen } = view;
+  let cell: Point | undefined;
+  if (camera.contains(p)) {
+    if (g.ventilation.inside) {
+      const target = ventHit(camera, g, p);
+      if (typeof target === 'object') cell = target;
+    } else {
+      const q = floor(p);
+      cell = g.door10.inside ? q : doorwayStep(g, q, p, screen, camera.s, paused) ?? q;
+    }
+  }
+  const steps = cell && g.player.planWalk(cell, paused);
+  return { cell: steps ? cell : undefined, cursor: cell, steps, blocked: !steps,
+    label: walkHoldLabel(!!steps) };
 }
 
 export function createTap(state: Pick<ShiftSession, 'game' | 'paused' | 'aim' | 'choice' | 'inspectPass' | 'inspection'>,

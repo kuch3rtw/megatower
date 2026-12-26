@@ -4,6 +4,7 @@ import { guardPlan } from './guard';
 import type { ActionChoice, ShiftSession } from './session';
 
 export type ObjectAction =
+  | { kind: 'steal'; id: 'patrol' | 'watch' }
   | { kind: 'vent'; id: RelayAction }
   | { kind: 'activate'; id: InteractionId }
   | { kind: 'use'; id: Item };
@@ -39,6 +40,12 @@ export function createShiftRen(state: Pick<ShiftSession, 'game' | 'paused' | 'ai
     toggle: () => state.game.player.toggleQuiet(),
     interact(action) {
       const { game: g, paused } = state;
+      if (action.kind === 'steal') {
+        if (paused || g.theft.pending) return;
+        if (action.id === 'watch') g.watch?.steal(g);
+        else g.theft.request();
+        return;
+      }
       if (action.kind === 'use') {
         if (paused) g.events.note('Сними паузу для действия', 'advice');
         else g.actions.use(action.id);
@@ -50,9 +57,7 @@ export function createShiftRen(state: Pick<ShiftSession, 'game' | 'paused' | 'ai
       if (action.kind === 'receiving') return g.transfer.approach(paused);
       const { choice } = action;
       const plan = choice.plan ?? guardPlan(g, choice.id, choice.cell, paused);
-      if (plan.disabled) return;
-      if (plan.meeting) g.theft.intercept(plan.meeting, paused);
-      else if (plan.steal) g.theft.approachPass(choice.id, plan.steal, paused);
+      if (plan.steal) g.theft.approachPass(choice.id, plan.steal, paused);
     },
   });
 }

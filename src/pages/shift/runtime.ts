@@ -49,7 +49,7 @@ export function mountShift(canvas: HTMLCanvasElement, arrival?:Arrival) {
   const tap = createTap(state, view, element('detail'), sync, commands.ren);
   const menu = createRenMenu(signal);
   const gestures = bindGestures(canvas, state, view, {
-    invalidate, sync, tap, pressSelf: commands.ren.pressSelf,
+    invalidate, sync, tap, move: commands.ren.move, pressSelf: commands.ren.pressSelf,
     ren(command) {
       const ren = commands.ren;
       state.choice = undefined;

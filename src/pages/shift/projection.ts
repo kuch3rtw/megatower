@@ -1,3 +1,5 @@
+import { architecture } from '../../entities/shift';
+
 // Dimetric camera of the warehouse and its depth pass.
 export const roomWidth = 1680,
   roomHeight = 2440;
@@ -48,7 +50,8 @@ export function hitsRack(tap: Pixel, base: Pixel, scale: number) {
 
 // Unproject the static surface relative to the blue stack by the lift.
 // The floor behind the stack projects onto different cells.
-const liftStack = project({ x: 5, y: 6, z: 0 });
+const [x, , y] = architecture.rooms.hall.high[0];
+const liftStack = project({ x, y, z: 0 });
 export function onLiftStack(u: number, v: number, depth: number) {
   const dz = liftStack.depth - depth, dv = v - liftStack.v;
   const along = dv / 384 + Math.sqrt(3 / 8) * dz;

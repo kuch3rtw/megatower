@@ -78,6 +78,7 @@ it('lets Ren lose both guards by hiding after a live pursuit back through 10', (
   const g = new Game();
   g.started = true;
   g.advanceFrame(12 * pace);
+  g.player.quiet = false;
   g.door10.inside = true;
   g.player.pos = receivingDoor.room;
   for (let i = 0; i < 1800 && !g.chase.local; i++) g.tick(1 / 60);
@@ -88,7 +89,7 @@ it('lets Ren lose both guards by hiding after a live pursuit back through 10', (
   expect(g.chase.incoming).toBe(true);
   g.advanceFrame(g.door10.duration * (1 - g.door10.progress));
   g.actions.interact('tunnel');
-  g.advanceFrame(1);
+  for (let i = 0; i < 120 && !g.passages.transit; i++) g.tick(1 / 60);
   g.passages.holdTunnel();
   g.advanceFrame(2);
   expect(g.watch?.inside).toBe(false);

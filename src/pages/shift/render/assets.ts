@@ -6,16 +6,14 @@ import { makeFigures } from '../figures';
 import { makeCutaway, openPassage } from '../occlusion';
 import { project, roomWidth, centerU, onLiftStack } from '../projection';
 import type { SurfaceLayer } from './surface';
-import type { PaintLayer } from './paint';
 import type { ConesLayer } from './cones';
 
 export type Prop = 'gate' | 'case' | 'cart';
 
 export type AssetsLayer = ReturnType<typeof createAssetsLayer>;
 
-export function createAssetsLayer(surfaceLayer: SurfaceLayer, paintLayer: PaintLayer, conesLayer: ConesLayer) {
+export function createAssetsLayer(surfaceLayer: SurfaceLayer, conesLayer: ConesLayer) {
   const { world, camera, screen, resize, output } = surfaceLayer;
-  const { line } = paintLayer;
   const { prepareFloor, floorMask, bayFloorMask } = conesLayer;
 
   const images = import.meta.glob<string>('../../../../art/shift/*.{webp,png}', {
@@ -67,50 +65,6 @@ export function createAssetsLayer(surfaceLayer: SurfaceLayer, paintLayer: PaintL
   }
   let cutaway: ReturnType<typeof makeCutaway>;
   const props = new Map<Prop, ReturnType<typeof prepareProp>>();
-  // A low travelling backstop on the rails. Remove this attachment when
-  // reverse travel returns. It has no collision or interaction of its own.
-  function cartBackstop(c: CanvasRenderingContext2D) {
-    const steel = output.standby ? '#26354b' : '#435060';
-    const yellow = output.standby ? '#956135' : '#ffb338';
-    const edge = output.standby ? '#b88450' : '#ffe09c';
-    const black = '#101b29';
-    const origin = world(pt(0, 0));
-    const p = (x: number, y: number, z: number) => {
-      const { u, v } = world(pt(x - .98, y), z);
-      return pt(u - origin.u, v - origin.v);
-    };
-    const face = (color: string, ...points: Point[]) => {
-      c.beginPath();
-      for (const q of points) c.lineTo(q.x, q.y);
-      c.closePath();
-      c.fillStyle = color;
-      c.fill();
-    };
-    c.save();
-    face('#07101f77', p(-.2,-.55,0), p(.42,-.55,0), p(.42,.57,0), p(-.2,.57,0));
-    // Two shoes grip the steel rails, with a bumper against each wheel.
-    for (const y of [-.32, .32]) {
-      const a = y - .1, b = y + .1;
-      face(black, p(-.18,a,.04), p(.42,a,.04), p(.42,b,.04), p(-.18,b,.04));
-      face(steel, p(-.18,a,.05), p(.39,a,.05), p(.39,b,.05), p(-.18,b,.05));
-      face(black, p(.08,a,.2), p(.4,a,.12), p(.4,b,.12), p(.08,b,.2));
-      line(p(-.16,y,.06), p(-.12,y,.06), '#a3aeb4', 4, c);
-    }
-    const l = -.52, r = .52;
-    face(steel, p(.1,l,.24), p(.1,r,.24), p(.1,r,.045), p(.1,l,.045));
-    face('#965023', p(-.1,r,.24), p(.1,r,.24), p(.1,r,.045), p(-.1,r,.045));
-    face(yellow, p(-.1,l,.24), p(.1,l,.24), p(.1,r,.24), p(-.1,r,.24));
-    for (let i = 0; i < 4; i++) {
-      const y = -.49 + .24 * i;
-      face(black, p(-.1,y,.24), p(.1,y+.1,.24), p(.1,y+.21,.24), p(-.1,y+.11,.24));
-    }
-    line(p(-.1,l,.24), p(-.1,r,.24), edge, 2, c);
-    line(p(.1,l,.18), p(.1,r,.18), black, 6, c);
-    line(p(-.065,r,.15), p(.065,r,.15), black, 10, c);
-    line(p(-.045,r,.15), p(.045,r,.15), output.standby ? '#cc5032' : '#ff6242', 5, c);
-    c.restore();
-  }
-
   function prepareProp(id: Prop) {
     const { width: w, height: h } = art[id];
     const canvas = document.createElement('canvas');
@@ -155,7 +109,6 @@ export function createAssetsLayer(surfaceLayer: SurfaceLayer, paintLayer: PaintL
         if (id === 'cart') {
           ctx.save();
           ctx.translate(w / 2, pivot);
-          cartBackstop(ctx);
           ctx.scale(1, 0.5);
           const shade = ctx.createRadialGradient(0, 0, 0, 0, 0, 124);
           shade.addColorStop(0, '#04080bcc');

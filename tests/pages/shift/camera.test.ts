@@ -3,6 +3,7 @@ import {
 } from '../../../src/entities/shift';
 import { expect, it } from 'vitest';
 import platform from '../../../art/shift/platform.bounds.json';
+import { rackParcel } from '../../../src/pages/shift/warehouseKit.json';
 import { roomFrames, shaftFrame } from '../../../src/pages/shift/framing';
 const { rooms } = architecture;
 import { RoomCamera, type Bounds } from '../../../src/pages/shift/camera';
@@ -21,6 +22,20 @@ import {
 
 const portrait = { x: 0, y: 138, width: 390, height: 462 };
 const landscape = { x: 44, y: 5, width: 455, height: 364 };
+
+it('keeps the top of the parcel clear of the projected receiving door sill', () => {
+  const sill = project({ ...architecture.portal, z: 0 });
+  // The door runs along X. Its front trims extend 0.175 tiles towards the rack.
+  for (const side of [-1, 1]) {
+    const top = project({
+      x: fixed.tunnel.x + side * rackParcel.w / 2,
+      y: fixed.tunnel.y - rackParcel.d / 2,
+      z: 1.21 + rackParcel.h + .012, // shelf, carton and tape
+    });
+    const bottom = sill.v + (top.u - sill.u) / 2 + .175 * 96;
+    expect(top.v - bottom).toBeGreaterThan(16);
+  }
+});
 
 // Projected silhouettes of the current scenes. A blank margin around an
 // asset must not contribute to the fit.
@@ -412,15 +427,15 @@ it.each([
       const base = pixel(fixed.tunnel.x, fixed.tunnel.y);
       // Points on the two open faces, including the ribbon, sill and outer frame.
       for (const p of [
-        pixel(6.71, 3.61, 0.9),
-        pixel(7, 3.54, 0.55),
-        pixel(7, 3.61, 0.08),
-        pixel(7.47, 2.76, 0.7),
-        pixel(7, 2.52, 0.46),
+        pixel(7.71, 3.61, 0.9),
+        pixel(8, 3.54, 0.55),
+        pixel(8, 3.61, 0.08),
+        pixel(8.47, 2.76, 0.7),
+        pixel(8, 2.52, 0.46),
       ]) {
         expect(hitsRack(p, base, camera.s)).toBe(true);
       }
-      for (const floor of [pixel(7, 4), pixel(7, 2), pixel(6, 4), pixel(7.08, 3.9), pixel(7.2, 2.08)]) {
+      for (const floor of [pixel(8, 4), pixel(8, 2), pixel(7, 4), pixel(8.08, 3.9), pixel(8.2, 2.08)]) {
         expect(hitsRack(floor, base, camera.s)).toBe(false);
       }
     }

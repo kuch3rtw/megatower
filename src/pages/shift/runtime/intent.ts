@@ -7,6 +7,7 @@ import { isItem, sceneTarget, type Picking, type Press } from './tap';
 
 export type Intent = {
   label: string;
+  cursor?: Point;
   guard?: GuardPlan;
   walkOnly?: boolean;
   steps?: readonly Point[];
@@ -65,5 +66,5 @@ export function previewItem(g: Game, id: InteractionId | '10', paused: boolean):
   if ((id === 'door' && !g.vault.canOperateVault) || (id === 'case' && g.cargo.behindDoor)) return lockedDoor(g);
   const plan = g.actions.planInteraction(id, paused);
   if (!plan) return { label: 'Недоступно', target: id, blocked: true };
-  return { label: plan.id === 'cart' ? 'Толкнуть вправо' : plan.label, target: plan.id, steps: plan.steps };
+  return { label: plan.id === 'cart' ? 'Толкнуть влево' : plan.label, target: plan.id, steps: plan.steps };
 }
