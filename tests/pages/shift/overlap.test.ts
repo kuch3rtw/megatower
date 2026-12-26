@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { pt, type Point } from '../../../src/entities/shift';
-import { onLiftStack, project } from '../../../src/pages/shift/projection';
+import { architecture, fixed, Game, pt, sensorRadius, warehouse, type Point } from '../../../src/entities/shift';
+import { inFrontOfLocker, lockerHinge, onLiftStack, project } from '../../../src/pages/shift/projection';
 import { makeWorkshop } from '../../../src/pages/shift/workshop';
 
 // Projection measured at the upper hinge before launch and after arrival.
@@ -33,3 +33,29 @@ it.each([[4, 8, 2.3, true], [4.48, 8, 1, true], [4, 8.48, .2, true],
     expect(onLiftStack(Math.floor(u), Math.floor(v), Math.round(depth * 16) / 16)).toBe(stack);
   },
 );
+
+it('mounts both beams above the shallow tote at the live alarm boundary', () => {
+  const { lower, upper } = warehouse.sensors;
+  const tote = architecture.rooms.hall.stock.find(p => p.x === 1 && p.y === 0)!;
+  expect(tote.count).toBe(1);
+  expect(lower).toBeGreaterThan(.195 + tote.top_height! + .1);
+  expect(upper).toBeGreaterThan(lower);
+  const g = new Game();
+  g.start();
+  g.player.pos = pt(fixed.case.x + sensorRadius + .01, fixed.case.y);
+  g.security.checkSensors();
+  expect(g.security.alarm).toBe(false);
+  g.player.pos = pt(fixed.case.x + sensorRadius, fixed.case.y);
+  g.security.checkSensors();
+  expect(g.security.alarm).toBe(true);
+});
+
+it('keeps the K16 lid in front of the locker through its entire swing', () => {
+  const sample = (x: number, y: number, z: number) => Math.round((project({ x, y, z }).depth - 32) * 16);
+  expect(inFrontOfLocker(sample(3, 6, 2))).toBe(true);
+  for (const angle of [0, Math.PI / 4, 1.41]) {
+    const x = lockerHinge.x + .889 * Math.sin(angle);
+    const y = lockerHinge.y + .889 * Math.cos(angle);
+    expect(inFrontOfLocker(sample(x, y, 2.4))).toBe(false);
+  }
+});

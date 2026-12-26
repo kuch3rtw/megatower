@@ -10,7 +10,7 @@ type Dependencies = {
   readonly zone: Pick<ZoneView, 'warehouse'>;
   readonly patrolGuard: Pick<GuardView, 'pos'>;
   readonly door10: Pick<ReceivingDoorView, 'crossingRequested' | 'inside' | 'progress'>;
-  readonly vault: Pick<VaultView, 'open'>;
+  readonly vault: Pick<VaultView, 'open' | 'canScanCard'>;
   readonly events: Pick<EventsCommands, 'noise' | 'note' | 'play' | 'record' | 'showEffect'>;
   readonly lift: Pick<LiftView, 'departing'>;
   readonly outcome: Outcome;
@@ -48,6 +48,9 @@ export class Cargo extends SessionSystem<Dependencies> {
   get behindDoor() {
     const g = this.context;
     return g.zone.warehouse && this.canPickUp && !g.vault.open && !this.acrossRail && vault(g.player.pos) !== vault(this.position);
+  }
+  get viaReader() {
+    return this.parcel.kind === 'home' && this.behindDoor && this.context.vault.canScanCard;
   }
   get canDrop() {
     const g = this.context;

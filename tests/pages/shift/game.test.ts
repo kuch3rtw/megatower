@@ -97,8 +97,10 @@ it('boards in quiet mode behind the cart with the outer edges of the shaft clear
   expect(g.vision.seen).toBe(0);
   for (const n of [6, 7]) {
     expect(path(g, pt(6, n), pt(5, n))).toEqual([pt(5, n)]);
-    expect(path(g, pt(n, 6), pt(n, 5))).toEqual([pt(n, 5)]);
   }
+  expect(path(g, pt(6, 6), pt(6, 5))).toEqual([pt(6, 5)]);
+  expect(path(g, pt(7, 6), pt(7, 5))).toBeUndefined();
+  expect(path(g, pt(7, 6), pt(8, 5))).toEqual([pt(8, 6), pt(8, 5)]);
 });
 
 it('leaves cover on both flanks and keeps the barrel out of the left escape lane', () => {
@@ -413,9 +415,15 @@ it('requires 09 on both sides and rearms the beams when Ren closes the shutter i
 
 it('a magnetic run across the railing never opens the door', () => {
   const g = mission(['magnet']);
-  wait(g, 19);
+  wait(g, 22);
   walk(g, 4, 1);
+  expect(g.equipment.magnetic('case')).toBe(false);
+  g.actions.interact('rail');
+  arriveAtRelay(g);
+  walk(g, 2, -1);
   use(g, 'case', true);
+  g.actions.interact('rail');
+  arriveAtRelay(g);
   walk(g, 6, 7);
   use(g, 'lift');
   expect(g.vault.open).toBe(false);
@@ -924,6 +932,20 @@ it('waits for resume even when already next to an item', () => {
   expect(g.player.queued).toBeUndefined();
 });
 
+it('can make both A1 pushes directly from a quiet start', () => {
+  const g = new Game();
+  g.start();
+  for (const x of [5, 4]) {
+    g.actions.interact('cart');
+    arriveAtRelay(g);
+    expect(g.player.pos).toEqual(pt(x, 6));
+    expect(g.props.cart).toEqual(pt(x - 1, 5));
+    expect(g.player.quiet).toBe(true);
+    expect(g.vision.seen).toBe(0);
+    wait(g, .3 * pace);
+  }
+});
+
 it('pushes the cart on arrival and reaches a free side at the end of the rail', () => {
   const g = mission();
   g.player.pos = pt(3, 5);
@@ -1079,9 +1101,9 @@ it('opens a clean escape window by diverting the guard to the right rail', () =>
     };
     wait(g, 21);
     service(g);
-    wait(g, 5.2);
+    wait(g, 3.6);
     if (push) g.actions.interact('cart', false, -1);
-    else g.player.go(pt(3, 6));
+    else g.player.go(pt(5, 6));
     arrive();
     wait(g, 1.5);
     walk(g, 1, 6);
@@ -1191,7 +1213,7 @@ it('cannot grab Ren through a closed shutter even inside contact distance', () =
 it('can cross the edge of the patrol cone without slowing the scene or triggering an alarm', () => {
   const g = mission();
   g.player.quiet = false;
-  g.advanceFrame(.9);
+  g.advanceFrame(1.2);
   g.player.go(pt(1, 6));
   let crossed = false;
   for (let frame = 0; frame < 130; frame++) {
@@ -1199,7 +1221,7 @@ it('can cross the edge of the patrol cone without slowing the scene or triggerin
     if (g.vision.danger && g.patrolGuard.suspicion > 0) crossed = true;
   }
   expect(crossed).toBe(true);
-  expect(g.time).toBeCloseTo(.9 + 130 / 60);
+  expect(g.time).toBeCloseTo(1.2 + 130 / 60);
   expect(g.player.pos).toEqual(pt(1, 6));
   expect(g.vision.danger).toBe(false);
   expect(g.vision.seen).toBe(0);
@@ -1660,6 +1682,7 @@ it('physically returns visible cargo, unlocks the vault and seals it behind the 
   wait(g, 4);
   expect(g.vault.open).toBe(true);
   expect(g.patrol.mode).toBe('returnCase');
+  expect(g.patrol.target).toEqual(pt(1, -1));
   wait(g, 4);
   expect(g.patrol.mode).toBe('seal');
   expect(g.targets.at('case')).toEqual(fixed.case);
@@ -1750,7 +1773,7 @@ it('keeps the first order on the moving deck and starts the clock at docking', (
   expect(g.events.audio.filter((a) => a === 'impact')).toHaveLength(1);
   expect(g.time).toBeGreaterThan(0);
   expect(g.time).toBeLessThan(0.1);
-  expect(g.player.pos.y).toBeLessThan(7);
+  expect(g.player.pos.x).toBeLessThan(6);
 });
 it('keeps the vault behind the shutter and the new aisles separate from the lift', () => {
   const g = mission();
@@ -1759,14 +1782,14 @@ it('keeps the vault behind the shutter and the new aisles separate from the lift
     expect(g.targets.near('lift', cell)).toBe(false);
   }
   expect(clear(g, pt(8, 3))).toBe(false);
-  expect(clear(g, pt(-1, 1))).toBe(false);
+  expect(clear(g, pt(-1, 1))).toBe(true);
   expect(path(g, pt(8, 8), pt(-1, -2))).toBeUndefined();
   g.vault.open = true;
   const route = path(g, pt(8, 8), pt(-1, -2))!;
   expect(route).toContainEqual(pt(2, 2));
   expect(route.at(-1)).toEqual(pt(-1, -2));
   expect(ray(g, pt(4, 1), pt(3, -2))).toBe(false);
-  expect(ray(g, pt(4, 1), fixed.case, fixed.case)).toBe(true);
+  expect(ray(g, pt(4, 1), fixed.case, fixed.case)).toBe(false);
 });
 
 it('descends with the case, locks orders and counts the win only at the lower stop', () => {
@@ -1803,7 +1826,7 @@ it('descends with the case, locks orders and counts the win only at the lower st
 it('trips before pickup, even in the dark, and sends the guard through the locked shutter', () => {
   const g = mission();
   g.props.power = false;
-  g.player.pos = pt(2, 0);
+  g.player.pos = pt(2, -1);
   g.actions.interact('case');
   wait(g, 0.5);
   expect(g.security.alarm).toBe(true);
@@ -1825,8 +1848,8 @@ it('trips before pickup, even in the dark, and sends the guard through the locke
 
 it('detects a blink inside the perimeter and prevents extraction even after contact breaks', () => {
   const g = mission(['blink', 'chance']);
-  g.player.pos = pt(2, 1);
-  expect(g.equipment.blink(pt(1, 0))).toBe(true);
+  g.player.pos = pt(2, -1);
+  expect(g.equipment.blink(pt(1, -1))).toBe(true);
   expect(g.security.alarm).toBe(true);
   g.player.pos = pt(6, 7);
   g.cargo.parcel = { kind: 'ren' };
@@ -2085,7 +2108,7 @@ it('only breaks the guard line behind waist-high cargo when crouched', () => {
   const g = mission();
   for (const [guard, pos] of [
     [pt(5, 4), pt(5, 6)],
-    [pt(1, -1), pt(3, -1)],
+    [pt(-1, -1), pt(1, -1)],
     [pt(3, 8), pt(1, 8)],
   ]) {
     g.patrolGuard.pos = guard;

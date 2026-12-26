@@ -57,7 +57,7 @@ it('lets Ren double back behind the warehouse stack and resume play', () => {
   g.advanceFrame(4);
   expect(g.patrolGuard.pursuit).toBeUndefined();
   expect(g.patrol.mode).toBe('patrol');
-  expect(g.player.go(pt(7, 5))).toBe(true);
+  expect(g.player.go(pt(8, 5))).toBe(true);
   expect(g.outcome).toBe('');
 });
 

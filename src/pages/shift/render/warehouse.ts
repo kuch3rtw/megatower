@@ -97,7 +97,7 @@ export function createWarehouseLayer(inputs: Inputs) {
     strips.length = 0;
     const handlePosition = blackOut + motion.rattle * (1 - 2 * blackOut);
     const displayTime = motion.displayTime;
-    mechanisms(g, handlePosition);
+    mechanisms(g, handlePosition, assets.clipLocker);
     if (g.watch) drawPassage();
     if (g.receiving && g.door10.progress === 1) {
       drawReceivingDoor(g);

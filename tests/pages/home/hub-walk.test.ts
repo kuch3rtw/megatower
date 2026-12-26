@@ -71,3 +71,18 @@ it('keeps the interaction on pause and consumes it once even at zero distance', 
   expect(walk.advance(0, false)).toBe('board');
   expect(walk.advance(0, false)).toBeUndefined();
 });
+
+it('keeps the indicated side of a fixture and forgets it on cancellation', () => {
+  const area = { ...room, items: [], blocked: [{ x: 2, y: 2 }] };
+  const walk = new HubWalk(area, { x: 3, y: 2 });
+  const cells = [{x:3,y:3}, {x:2,y:3}, {x:1,y:3}, {x:1,y:2}, {x:1,y:1}];
+  const target = cells[4];
+  const direct = walk.steer(target);
+  const otherSide = walk.steer(cells[3], direct);
+  const trail = walk.steer(target, otherSide);
+  expect(walk.previewPath(target)).toEqual(cells);
+  walk.clearPreview();
+  expect(walk.previewPath(target)!.length).toBeLessThan(cells.length);
+  expect(walk.go(target, 'floor', trail)).toBe(true);
+  expect(walk.path).toEqual(cells);
+});

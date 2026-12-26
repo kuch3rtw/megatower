@@ -39,7 +39,7 @@ export const names = {
 export type Item = keyof typeof names;
 export const items = Object.keys(names) as Item[];
 export const fixed = {
-  case: pt(0, -1),
+  case: architecture.warehouse.caseStand,
   service: architecture.duct.warehouse,
   door: pt(2, 2.5),
   light: pt(7, 0),
@@ -50,7 +50,7 @@ export const fixed = {
   tunnel: pt(architecture.rooms.hall.high[2][0], architecture.rooms.hall.high[2][2]),
   rail: hall.rail!.jump,
 };
-export const sensorRadius = 1.26;
+export const sensorRadius = architecture.warehouse.sensors.radius;
 // Normalized interval beneath the rack, shared by visibility and the crawl pose.
 export const tunnelCover = { start: 0.18, end: 0.82 } as const;
 // Both floors share the same horizontal coordinates. Fourteen ladder rungs separate them.

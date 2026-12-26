@@ -40,10 +40,10 @@ it('slides the preview without moving Ren or panning, then commits the release c
   expect(gestures.selection?.steps?.at(-1)).toEqual(pt(2, 6));
   expect(game.player.route).toEqual(route);
   expect(pan).not.toHaveBeenCalled();
-  send('pointerup', 30);
+  send('pointerup', 40);
   expect(gestures.selection).toBeUndefined();
   expect(move).toHaveBeenCalledTimes(1);
-  expect(game.player.route.at(-1)).toEqual(pt(3, 6));
+  expect(game.player.route.at(-1)).toEqual(pt(4, 6));
   expect(tap).not.toHaveBeenCalled();
 });
 
@@ -94,7 +94,7 @@ it('keeps manual pause and appends the previewed leg', () => {
 });
 
 it('allows a hold on reachable floor inside the lift touch margin while preserving short taps', () => {
-  const { gestures, send, tap, move } = scene(false, 'lift');
+  const { gestures, send, tap, move, game } = scene(false, 'lift');
   send('pointerdown');
   send('pointerup');
   expect(tap).toHaveBeenCalledTimes(1);
@@ -103,7 +103,7 @@ it('allows a hold on reachable floor inside the lift touch margin while preservi
   expect(gestures.selection?.cell).toEqual(pt(6, 6));
   send('pointermove', 20);
   send('pointerup', 20);
-  expect(move).toHaveBeenCalledWith(pt(2, 6));
+  expect(move).toHaveBeenCalledWith(pt(2, 6), game.player.route);
   expect(tap).toHaveBeenCalledTimes(1);
 });
 
@@ -121,8 +121,37 @@ it.each(['cart', 'guard'] as const)('slides through a %s hit area to the floor b
   expect(gestures.selection?.steps?.at(-1)).toEqual(pt(2, 4));
   send('pointerup', 20);
   expect(game.lift.ascending).toBe(true);
-  expect(move).toHaveBeenCalledWith(pt(2, 4));
+  expect(move).toHaveBeenCalledWith(pt(2, 4), game.player.route);
   expect(game.player.route.at(-1)).toEqual(pt(2, 4));
   expect(game.props.cartMoved).toBe(false);
   expect(tap).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('changes the approach to the same target without tracing waypoints (pause %s)', paused => {
+  const { gestures, send, game, view } = scene(paused);
+  game.player.pos = pt(5, 6);
+  if (paused) game.player.walk(pt(4, 6));
+  const target = pt(2, 5);
+  const cells = [target, pt(1, 7), pt(2, 6), pt(3, 5)];
+  view.floor = p => cells[p.x];
+  send('pointerdown', 0);
+  vi.advanceTimersByTime(310);
+  const direct = game.player.planWalk(target, paused)!;
+  expect(gestures.selection?.steps).toEqual(direct);
+  expect(direct.at(-2)).toEqual(cells[3]);
+  send('pointermove', 1);
+  send('pointermove', 2);
+  send('pointermove', 0);
+  const detour = gestures.selection?.steps!;
+  expect(detour.slice(-2)).toEqual([cells[2], target]);
+  expect(detour.length).toBeGreaterThan(direct.length);
+  expect(detour).not.toContainEqual(cells[1]);
+  expect(detour.slice(0, -1)).not.toContainEqual(target);
+  expect(game.player.route).toEqual(paused ? [pt(4, 6)] : []);
+  send('pointermove', 3);
+  send('pointermove', 0);
+  expect(gestures.selection?.steps).toEqual(direct);
+  send('pointermove', 2);
+  send('pointerup', 0);
+  expect(game.player.route).toEqual(detour);
 });

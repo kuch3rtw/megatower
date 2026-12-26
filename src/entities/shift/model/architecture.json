@@ -1,8 +1,13 @@
 {
   "receivingOrigin": { "x": 4, "y": -7 },
   "warehouse": {
+    "caseStand": { "x": 0, "y": -1 },
+    "sensors": { "radius": 1.26, "upper": 1.76, "lower": 0.86 },
     "vaultRight": 3.5,
-    "vaultBack": -3.5,
+    "vaultBack": -2.5,
+    "vaultLeft": -2.5,
+    "vaultPartition": {"jambWallStart": -0.5, "height": 0.48, "thickness": 0.12},
+    "serviceBack": -3.5,
     "hallBack": -0.5,
     "hallRight": 7.5,
     "vaultCap": 3.635,
@@ -13,15 +18,17 @@
     "hall": {
       "framing": { "roof": 200, "rim": 40 },
       "coverShape": "round",
-      "floor": [[1,7,1,7], [-2,3,-2,0], [-1,1,-3,-3], [6,8,6,8],
+      "floor": [[1,7,1,7], [-2,3,-2,0], [-2,0,1,2], [6,8,6,8],
         [1,5,8,8], [3,5,9,9], [8,8,2,2], [8,10,3,5], [11,11,4,5], [10,11,6,6]],
       "rail": {"axis":"x", "line":3.5, "from":0.5, "to":2.5, "jump":1},
       "stock": [
-        {"x":-2, "y":-2, "model":"sealed", "paint":"orange", "count":2, "serial":13},
-        {"x":-2, "y":-1, "model":"sealed", "paint":"orange", "count":2, "serial":14},
-        {"x":-2, "y":0, "model":"sealed", "paint":"orange", "count":1, "serial":15},
-        {"x":2, "y":-2, "model":"sealed", "paint":"aqua", "count":2, "serial":13},
-        {"x":2, "y":-1, "model":"sealed", "paint":"aqua", "count":1, "serial":14}
+        {"x":-2, "y":-2, "model":"sealed", "paint":"orange", "count":2, "serial":14},
+        {"x":-2, "y":-1, "model":"crate", "scale":0.92},
+        {"x":1, "y":1, "model":"sealed", "paint":"aqua", "count":2, "serial":11, "top_height":0.37},
+        {"x":3, "y":-2, "model":"sealed", "paint":"aqua", "count":1, "serial":15},
+        {"x":1, "y":0, "model":"sealed", "paint":"orange", "count":1, "serial":13, "top_height":0.47},
+        {"x":3, "y":6, "model":"sealed", "paint":"aqua", "count":2, "serial":16},
+        {"x":7, "y":5, "model":"sealed", "paint":"kraft", "count":2, "serial":18, "top_height":0.67}
       ],
       "high": [[4,4,8,8], [7,7,3,3], [8,8,3,3]],
       "low": [[0,0,-1,-1], [10,10,5,5]]

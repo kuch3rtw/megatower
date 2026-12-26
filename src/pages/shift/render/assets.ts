@@ -4,7 +4,7 @@ import { duct, cardMount, steam, portal, pt, type Point } from '../../../entitie
 import { extractor as fanAsset } from '../warehouseKit.json';
 import { makeFigures } from '../figures';
 import { makeCutaway, openPassage } from '../occlusion';
-import { project, roomWidth, centerU, onLiftStack } from '../projection';
+import { project, roomWidth, centerU, onLiftStack, inFrontOfLocker, lockerHinge } from '../projection';
 import type { SurfaceLayer } from './surface';
 import type { ConesLayer } from './cones';
 
@@ -141,6 +141,37 @@ export function createAssetsLayer(surfaceLayer: SurfaceLayer, conesLayer: ConesL
     }
     return { draw, contains };
   }
+  // The door is painted in screen space, after the baked warehouse. Cache
+  // its visible spans in room pixels, including the full swing and display.
+  const hinge = project(lockerHinge);
+  let lockerMask: Path2D;
+  function buildLockerMask() {
+    const mask = new Path2D();
+    const left = Math.floor(hinge.u) - 160, right = Math.ceil(hinge.u) + 180;
+    for (let v = Math.floor(hinge.v) - 380; v < hinge.v + 100; v++) {
+      let start = left;
+      for (let u = left; u <= right; u++) {
+        if (u < right && !inFrontOfLocker(roomDepth[v * roomWidth + u])) continue;
+        if (u > start) mask.rect(start - hinge.u, v - hinge.v, u - start, 1);
+        start = u + 1;
+      }
+    }
+    return mask;
+  }
+  function clipLocker() {
+    const c = output.c, at = screen(lockerHinge);
+    const transform = c.getTransform();
+    c.translate(at.x, at.y);
+    c.scale(camera.s, camera.s);
+    c.clip(lockerMask);
+    c.setTransform(transform);
+  }
+  function lockerCovered(p: Point) {
+    const at = screen(lockerHinge);
+    const u = Math.floor(hinge.u + (p.x - at.x) / camera.s);
+    const v = Math.floor(hinge.v + (p.y - at.y) / camera.s);
+    return inFrontOfLocker(roomDepth[v * roomWidth + u]);
+  }
   function hitsLiftStack(p: Point) {
     const { w, h, x, y, s } = camera;
     const u = Math.floor((p.x - w / 2 - x) / s + centerU),
@@ -211,6 +242,7 @@ export function createAssetsLayer(surfaceLayer: SurfaceLayer, conesLayer: ConesL
       pivot.u - roomArt.ventilation.width/2, pivot.v - roomArt.ventilation.height/2);
     const mask = room.pixels;
     roomDepth = mask;
+    lockerMask = buildLockerMask();
     cutaway = makeCutaway(mask);
     for (const id of ['cart', 'case', 'gate'] as const) props.set(id, prepareProp(id));
     prepareFloor(floorMask, mask, true);
@@ -227,7 +259,7 @@ export function createAssetsLayer(surfaceLayer: SurfaceLayer, conesLayer: ConesL
   }
 
   return {
-    preload, hitsLiftStack, art, props, get roomDepth() { return roomDepth; },
+    preload, clipLocker, lockerCovered, hitsLiftStack, art, props, get roomDepth() { return roomDepth; },
     silhouette, roomArt, dimmed,
     actors(...args: Parameters<typeof actors>) {
       const [ctx,,npc] = args;

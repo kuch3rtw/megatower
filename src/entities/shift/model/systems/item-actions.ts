@@ -1,12 +1,14 @@
 import type { Item, Point } from '../world';
 import type {
-  EventsCommands, LiftView, LockerCommands, PassagesCommands, PassagesView, PlayerCommands,
+  CargoView, VaultView, EventsCommands, LiftView, LockerCommands, PassagesCommands, PassagesView, PlayerCommands,
   PlayerView, TargetsView, TheftCommands,
 } from '../ports';
 import type { ItemCommands, RouteRules, UseRules } from '../ports/commands';
 
 type Orders = {
   readonly locked: boolean;
+  readonly cargo: Pick<CargoView, 'parcel' | 'viaReader'>;
+  readonly vault: Pick<VaultView, 'open' | 'shutterTravel'>;
   readonly locker: Pick<LockerCommands, 'leaveLocker'>;
   readonly player: Pick<PlayerView, 'hidden' | 'pos' | 'route'> &
     Pick<PlayerCommands, 'queueOrder' | 'select' | 'takeOrder'>;
@@ -41,9 +43,16 @@ export function itemOrders(g: Orders, commands: ItemCommands, route: Route, exec
     return route.canUseFrom(id, commands[id], g.player.route.at(-1) ?? g.player.pos, requested);
   }
 
+  const pickupLabel = 'Открыть №09 и забрать К-17';
+
   function planInteraction(selected: Item, paused: boolean) {
     const command = commands[selected];
     if (!g.targets.canInteract(selected) || command.canApproach?.() === false || command.ready?.() === false) return;
+    if (selected === 'case' && g.cargo.viaReader) {
+      const steps = route.plan('door', commands.door, paused, 0);
+      if (steps) return { id: selected, steps, label: pickupLabel };
+      return;
+    }
     const id = command.redirect?.() ?? selected;
     const steps = !g.passages.waitingInside && alreadyInReach(id, 0) ? g.player.route : route.plan(id, commands[id], paused, 0);
     if (steps) return { id, steps, label: label(id) };
@@ -57,7 +66,8 @@ export function itemOrders(g: Orders, commands: ItemCommands, route: Route, exec
 
     hooks.cancelOtherOrders();
     if (selected.check?.('order') === false) return;
-    id = selected.redirect?.() ?? id;
+    const collectCase = id === 'case' && g.cargo.viaReader;
+    id = collectCase ? 'door' : selected.redirect?.() ?? id;
     const command = commands[id];
     if (passages.waitingInside && !passages.exitTowards(targets.at(id), id)) return;
     if (passages.transit?.id === id) return;
@@ -77,6 +87,7 @@ export function itemOrders(g: Orders, commands: ItemCommands, route: Route, exec
     player.queueOrder({
       id, state: command.switched?.() ?? false, dir, label: hideInside ? 'Затаиться' : label(id) + (dir ? ' ↘' : ''),
       ...(hideInside && { hideInside }),
+      ...(collectCase && { collectCase, label: pickupLabel }),
     });
     if (!paused && !g.lift.ascending && !player.route.length) arrive();
   }
@@ -84,6 +95,25 @@ export function itemOrders(g: Orders, commands: ItemCommands, route: Route, exec
   function arrive() {
     const order = g.player.takeOrder();
     if (!order) return;
+    if (order.collectCase) {
+      // A guard may already have opened the shutter. Never toggle it shut.
+      if (g.cargo.parcel.kind !== 'home') return;
+      if (!g.vault.open) {
+        if (order.state) {
+          g.events.note('Проход закрылся. Выбери другой путь', 'feedback');
+          return;
+        }
+        if (!use('door')) return;
+      }
+      if (g.vault.shutterTravel < 1) {
+        g.player.queueOrder({ ...order, state: true });
+        return;
+      }
+      // Only now is the inside path legal. A stop or a new order during
+      // either leg clears the same queue as any other interaction.
+      interact('case');
+      return;
+    }
     // A timer may have fired or a guard may have restored power en route.
     if ((commands[order.id].switched?.() ?? false) !== order.state) {
       g.events.note('Состояние изменилось. Выбери действие заново', 'feedback', 'Состояние изменилось');

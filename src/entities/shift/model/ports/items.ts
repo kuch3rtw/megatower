@@ -18,6 +18,7 @@ export interface CargoView {
   readonly canPickUp: boolean;
   readonly inReceiving: boolean;
   readonly behindDoor: boolean;
+  readonly viaReader: boolean;
   readonly acrossRail: boolean;
 }
 

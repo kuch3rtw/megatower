@@ -85,3 +85,11 @@ export function hitsCartGrip(p: Pixel, grip: NonNullable<ReturnType<typeof cartG
   return Math.hypot(x, y) <= Math.min(7, grip.width / 2) ||
     (Math.abs(x) <= grip.width / 2 && Math.abs(y - grip.slope * x) <= Math.max(4, grip.width * .22));
 }
+
+// The swinging door reaches furthest towards the camera at 45 degrees.
+// A surface nearer than its top outer corner hides even the open leaf.
+export const lockerHinge = { x: .535, y: 3.56, z: 0 };
+const nearestLocker = project({ ...lockerHinge, x: lockerHinge.x + .889 * Math.SQRT2, z: 2.4 }).depth;
+export function inFrontOfLocker(sample: number) {
+  return 32 + sample / 16 < nearestLocker - 1 / 32;
+}

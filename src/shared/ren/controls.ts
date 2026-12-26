@@ -2,7 +2,7 @@ import { renCommand, type RenCommand } from './tap';
 
 type Cell = { x: number; y: number };
 type Commands<T> = {
-  move(to: Cell): void;
+  move(to: Cell, steps?: Cell[]): void;
   stop(): void;
   resume(): void;
   toggle(): void;
@@ -56,8 +56,8 @@ export function createRenControls<T>(room: Room<T>) {
       cancel: saved && room.allows('cancel') ? cancelSaved : undefined,
     });
   }
-  function move(to: Cell) {
-    if (room.allows('move')) room.move(to);
+  function move(to: Cell, steps?: Cell[]) {
+    if (room.allows('move')) room.move(to, steps);
   }
   function interact(target: T) {
     if (room.allows('interact')) room.interact(target);

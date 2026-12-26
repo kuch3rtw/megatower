@@ -8,8 +8,8 @@ export const {cabin,landing,platform,rideSeconds}=plan;
 export const floor={columns:landing.columns,rows:landing.rows+platform.span};
 export const blocked=Array.from({length:floor.columns*floor.rows},(_,i)=>({x:i%floor.columns,y:Math.floor(i/floor.columns)}))
   .filter(p=>p.y>=landing.rows && (p.x<platform.x || p.x>=platform.x+platform.span));
-export function routeTo(from:Cell,to:Cell) {
-  return findPath([],from,[{...to,angle:0}],floor,0,blocked)?.path;
+export function routeTo(from:Cell,to:Cell,avoid?:Cell) {
+  return findPath([],from,[{...to,angle:0}],floor,0,avoid ? [...blocked,avoid] : blocked)?.path;
 }
 export function threshold(technical:boolean) {
   const room=technical ? landing : lobby;

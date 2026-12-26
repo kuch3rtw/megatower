@@ -12,7 +12,7 @@ export function vaultFloor(g: Game, cell: Point) {
 }
 
 // A tap right on the sill straddles both rows. Higher up the empty
-// doorway, the inverse projection can land in the gap outside the room.
+// doorway, leave the centre of the new walkable tile (0,1) free for movement.
 export function doorwayStep(
   g: Game,
   cell: Point,
@@ -26,7 +26,7 @@ export function doorwayStep(
   const u = Math.abs(tap.x - sill.x) / scale;
   const v = (sill.y - tap.y) / scale;
   const sillTap = u + 2 * Math.abs(v) <= 31;
-  const gap = cell.x === 0 && cell.y === 1 && u < 48 && v > 0 && v < 268;
+  const gap = cell.x === 0 && cell.y === 1 && u < 36 && v > 0 && v < 268;
   if (!sillTap && !gap) return;
   const from = paused ? g.player.route.at(-1) ?? g.player.pos : g.player.pos;
   return pt(2, from.x <= 3 && from.y < fixed.door.y ? 3 : 2);

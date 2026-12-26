@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from textwrap import indent
 
 ROOT = Path(__file__).resolve().parents[1]
 PARTS = {
@@ -40,11 +41,40 @@ assets.extractor('hall')
     text = text.replace(marker, marker + aisles + f"\ndock_aisles({plan['rooms']['hall']!r})\n")
     # Move whole assemblies, including labels and local lights, in Blender space.
     hall = plan['rooms']['hall']
-    stack, drum, rack = [(x,y) for x,_,y,_ in hall['high']]
+    stack, drum, rack = [(x,y) for x,_,y,_ in hall['high'][:3]]
     # A single shallow parcel on the roller frame clears the door in projection.
     start = text.index('pallet(', text.index('# Roller bed'))
     end = text.index('box(panel,6.54', start)
     text = text[:start] + "carton(7,3,1.21,**spec['rackParcel'])\n" + text[end:]
+    # Open the left return into the vault, preserving the roof plant and
+    # its animated rotors. The inner wall follows the shared room plan.
+    shell = plan['warehouse']
+    start_wall = shell['vaultPartition']['jambWallStart']
+    width = shell['vaultRight'] - start_wall
+    center = start_wall + width/2
+    first = int(hall['rail']['to'] + .5)
+    text = text.replace('count=1 if side else 4', f'count={first} if side else 4')
+    text = text.replace('2.52 if side', f'{first+.52} if side').replace('for y in [1.4,6.73]', 'for y in [6.73]')
+    # Reuse the original armoured panels on both sides of the shutter.
+    span = 1.5 - start_wall
+    text = text.replace('for a,l in [(.51,1.98),(3,.99)]:',
+                        f'vault_partition()\nfor a,l in [({1.51-span/2},{span-.02}),(3,.99)]:')
+    for anchor in ['2.5,2.724', '2.69,2.757']:
+        text = text.replace(f'1.5,{anchor},4.03', f'{center},{anchor},{width+.03}')
+    start = text.index('    # Return walls, cable')
+    end = text.index('    face(black,mid,-4.01', start)
+    # Remove the old cross-wall from the new walkable strip at x=-1.
+    text = text[:start] + "    if not side:\n" + indent(text[start:end], '    ') + text[end:]
+    start = text.index('for x in [-1.26,1.26]:', text.index('# Sensor posts'))
+    end = text.index('# Armoured wall', start)
+    text = text[:start] + "sensor_posts(shell, hall)\n" + text[end:]
+    start = text.index('box(iron,-.89,-3.185')
+    end = text.index('box(black,0,-1,.48', start)
+    liner = (ROOT / 'tools/vault_back.py').read_text()
+    text = text[:start] + f"shell={plan['warehouse']!r}\nhall={hall!r}\n" + liner + '\n' + text[end:]
+    start = text.index('# Scanner array')
+    text = text[:start] + text[text.index('# Sealed K-series', start):]
+    text = text.replace('light(-2,-.3,2.53', 'light(-1,-.3,2.53').replace('light(.85,-2.43', 'light(.85,-2.1')
     hatch = plan['duct']['warehouse']
     for first, last, (x,y), (u,v), cover in [
         ('# Flush maintenance lid', '# Sensor posts', (2,7), (hatch['x'], hatch['y']), False),
@@ -67,7 +97,10 @@ for obj in group:
     text = text.replace('# Save an editable', f'dock_cover.update(dock_cargo({hall!r}))\n# Save an editable')
     start = text.index('for x,y,n in [', text.index('# Sealed K-series transport containers'))
     end = text.index('light(-1.04,-.77,2.82', start)
-    text = text[:start] + f"assets.stock({plan['rooms']['hall']['stock']!r})\n" + text[end:]
+    text = text[:start] + '''before = set(scene.objects)
+assets.stock(hall['stock'])
+dock_cover.update(set(scene.objects) - before)
+''' + text[end:]
     # Bind the original shaders before weathering and grain read their colours.
     start = text.index('for m in [wall,steel,iron,black,orange')
     palette = f"""
@@ -130,10 +163,6 @@ def main():
                 text = text[:posts] + text[text.index("save('railing')", posts):]
             if name == 'drum/warehouse.py':
                 text = warehouse_scene(text)
-                marker = '# Sealed K-series transport containers'
-                if text.count(marker) != 1:
-                    raise ValueError('Missing vault cargo pass')
-                text = text.replace(marker, (ROOT / 'tools/vault_back.py').read_text() + '\n' + marker)
             if job == 'actors':
                 # The guard has no armour module. Use its free joint for a
                 # detachable pass, animated with the other bones in Motion.

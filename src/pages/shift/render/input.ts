@@ -58,7 +58,7 @@ export function createInputLayer(inputs: Inputs) {
   function hitsVaultReader(g: Game, p: Point) {
     return g.zone.warehouse && hitsReader(p, reader(), camera.s);
   }
-  // null means opaque scenery. Only undefined may fall through to a floor tap.
+  // null masks controls behind scenery. The tap resolver still checks the floor.
   function hit(g: Game, p: Point, magnet = false): Item | null | undefined {
     if (g.zone.receiving) {
       if (hitsCase(g, p, screen, camera.s)) return 'case';
@@ -72,6 +72,7 @@ export function createInputLayer(inputs: Inputs) {
     if (g.cargo.carried && !magnet && !g.lift.moving && !g.lift.departing &&
         dist(p, inputs.geometryLayer.liftPanel(g)) <= Math.max(12, 32 * camera.s)) return 'lift';
     const wall = wallTarget(p);
+    if (wall === 'locker' && inputs.assets.lockerCovered(p)) return null;
     if (wall === null || (wall && !magnet)) return wall;
     const base = picking.cartBase ?? screen(g.props.cart);
     const cart = hitsCart(p, base, camera.s) && props.get('cart')?.contains(p, base);
@@ -87,6 +88,7 @@ export function createInputLayer(inputs: Inputs) {
     let winner: Item | undefined,
       best = Infinity;
     for (const id of items) {
+      if (id === 'locker' && inputs.assets.lockerCovered(p)) continue;
       if (id === 'door' || id === 'lift') continue;
       if ((!g.cargo.canPickUp && id === 'case') || (magnet && !['case', 'cart'].includes(id))) continue;
       if ((id === 'service' && !g.props.canService) || (id === 'barrel' && !g.props.canShiftBarrel)) continue;

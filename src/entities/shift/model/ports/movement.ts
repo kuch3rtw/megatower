@@ -1,6 +1,6 @@
 import type { Point, Item, Sound, Crossing, Passage } from '../world';
 
-export type ItemOrder = { id: Item; state: boolean; dir: number; label: string; hideInside?: boolean };
+export type ItemOrder = { id: Item; state: boolean; dir: number; label: string; hideInside?: boolean; collectCase?: boolean };
 
 export interface PlayerView {
   readonly pos: Point;

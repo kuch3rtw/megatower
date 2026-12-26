@@ -99,6 +99,7 @@ export function createFixturesLayer(inputs: Inputs) {
         strip(at(p.x - 0.55, p.y - 0.37, 1.66), at(p.x - 0.55, p.y + 0.37, 1.66));
         break;
       case 'locker':
+        assets.clipLocker();
         if (!g.player.hidden && motion.angle < 0.7) {
           strip(lockerPoint(0.23, 0.98, motion.angle, 0.06), lockerPoint(0.23, 1.33, motion.angle, 0.06), 7, 85);
           // Ren can stand directly in front of the latch. Spill light through

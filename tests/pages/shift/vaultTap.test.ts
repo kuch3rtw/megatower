@@ -20,23 +20,21 @@ function projection(scale: number) {
 
 const scales = [0.187, 0.238, 0.44, 0.56];
 
-it.each(scales)('keeps all 21 vault cells reachable around K-17 at scale %f', (scale) => {
+it.each(scales)('keeps all 24 vault cells reachable around K-17 at scale %f', (scale) => {
   const screen = projection(scale);
   const g = new Game();
   g.started = true;
   const cells: Point[] = [];
   for (let x = firstCell; x <= 3; x++)
     for (let y = firstCell; y <= 2; y++) if (clear(g, pt(x, y))) cells.push(pt(x, y));
-  expect(cells).toHaveLength(21);
+  expect(cells).toHaveLength(24);
   for (const pos of [pt(2, 3), pt(2, 2)]) {
     g.player.pos = pos;
     g.vault.open = pos.y === 3;
     for (const cell of cells) {
       expect(vaultFloor(g, cell)).toBe(true);
       // The centre of (-1,-2) is behind the lower clasp. Tap beside it.
-      // The reader covers the centre of (1, 1) at overview scale.
-      const p = screen(cell.x === -1 && cell.y === -2 ? pt(-1.2, -1.59) :
-        cell.x === 1 && cell.y === 1 ? pt(1.38, 1.38) : cell);
+      const p = screen(cell.x === -1 && cell.y === -2 ? pt(-1.2, -1.59) : cell);
       const tap = pt(Math.round(p.x), Math.round(p.y));
       expect(hitsCase(g, tap, screen, scale)).toBe(false);
       expect(vaultProp(g, tap, screen, scale)).toBeUndefined();
@@ -104,14 +102,11 @@ it('aligns the navigable rear recess with its walls and leaves the sensors armed
   const g = new Game();
   g.started = true;
   g.player.pos = pt(0, -2);
-  expect(g.player.go(pt(0, -3))).toBe(true);
-  expect(g.player.route).toEqual([pt(0, -3)]);
-  expect(boundaryDistance(g.player.pos, 0, -1)).toBe(1.5);
-  for (const side of [-1, 1]) {
-    expect(clear(g, pt(side, -3))).toBe(true);
-    expect(clear(g, pt(2 * side, -3))).toBe(false);
-    expect(boundaryDistance(pt(0, -3), side, 0)).toBe(1.5);
-  }
+  expect(g.player.go(pt(0, -3))).toBe(false);
+  expect(boundaryDistance(g.player.pos, 0, -1)).toBe(.5);
+  expect(boundaryDistance(g.player.pos, -1, 0)).toBe(2.5);
+  expect(boundaryDistance(g.player.pos, 1, 0)).toBe(3.5);
+  for (let x = -1; x <= 3; x++) expect(clear(g, pt(x, -3))).toBe(false);
   g.tick(1 / 60);
   expect(g.security.alarm).toBe(true);
 });

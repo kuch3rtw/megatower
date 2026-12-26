@@ -1,4 +1,4 @@
-import { walkHoldLabel } from '../../shared/ren/walk-hold';
+import { approachWalk, walkHoldLabel } from '../../shared/ren/walk-hold';
 import { labelWidth, paintLabel } from '../../shared/ren/label';
 import { deckSigns, paintSign, positionSign } from './exit-controls';
 import { project } from '../lab/camera';
@@ -74,13 +74,12 @@ export function journey(canvas:HTMLCanvasElement,nav:HTMLElement,status:HTMLElem
       ['На склад',()=>walk(platform.stop,'platform')],
     ]);
   }
-  function plan(target: Cell) {
+  function plan(target: Cell, avoid?: Cell) {
     const start=view.path[0]??view.pos;
-    const steps=routeTo(start,target);
+    const steps=routeTo(start,target,avoid);
     return steps && (start===view.pos ? steps : [start,...steps]);
   }
-  function walk(target:Cell,action?:typeof intent) {
-    const steps=plan(target);
+  function walk(target:Cell,action?:typeof intent,steps=plan(target)) {
     if (!steps) return;
     view.path=steps;
     intent=action;
@@ -93,12 +92,18 @@ export function journey(canvas:HTMLCanvasElement,nav:HTMLElement,status:HTMLElem
     const x=Math.floor((u-ox)/256+(v-oy)/128),y=Math.floor((v-oy)/128-(u-ox)/256);
     return {u,v,x,y};
   }
+  let trail: Cell[] | undefined;
   function selectFloor(point: Cell) {
     if(mode!=='floor' && mode!=='walk') return;
     const {x,y}=projectPoint(point);
     selecting=true;
-    view.preview=plan({x,y});
-    if (view.preview) return () => walk({x,y});
+    const direct=plan({x,y});
+    const steps=direct && approachWalk(trail,{x,y},direct,plan,
+      (a,b) => routeTo(a,b)?.length === 1,view.path.length ? 1 : 0);
+    view.preview=steps;
+    if (!steps) return;
+    trail=steps;
+    return () => walk({x,y},undefined,steps);
   }
   function pick(point:Cell,commit=false) {
     if(mode!=='floor' && mode!=='walk') return;
@@ -188,7 +193,7 @@ export function journey(canvas:HTMLCanvasElement,nav:HTMLElement,status:HTMLElem
     },
     undock(){mode='unload';},
     suspend:hooks.suspend,
-    cancel(){view.preview=undefined; selecting=false;},
+    cancel(){trail=undefined; view.preview=undefined; selecting=false;},
     frame(dt:number) {
       if(!selecting && !update(dt)) return;
       c.resetTransform();

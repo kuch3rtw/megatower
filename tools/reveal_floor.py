@@ -12,8 +12,8 @@ for ob in scene.objects:
     if z < 0.07:
         continue
     if (ob in dock_cover or
-            -0.5 <= x <= 3.6 and 2.25 <= y <= 2.81 or
+            shell['vaultLeft'] <= x <= 3.6 and 2.25 <= y <= 2.81 or
             3.35 <= x <= 3.65 and -1.65 <= y <= 2.5 or
             3.3 <= x <= 5.1 and -1.65 <= y <= .55 or
-            -2.55 <= x <= 2.6 and -2.55 <= y <= 0.55):
+            -.6 <= x <= .6 and -1.6 <= y <= -.4):
         ob.visible_camera = False

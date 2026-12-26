@@ -16,8 +16,8 @@ export function createHubRen(hub: Hub) {
     hub.status(hub.walk().moving ? 'Коснись Рэна, чтобы остановиться' : 'Коснись Рэна, чтобы открыть меню');
   }
 
-  function go(to: Cell, goal?: Interaction) {
-    if (!hub.walk().go(to, goal)) return;
+  function go(to: Cell, goal?: Interaction, steps?: Cell[]) {
+    if (!hub.walk().go(to, goal, steps)) return;
     hub.leave();
     showDestination();
   }
@@ -27,7 +27,7 @@ export function createHubRen(hub: Hub) {
     get canResume() { return hub.walk().paused; },
     get quiet() { return hub.quiet(); },
     allows: () => !hub.blocked(),
-    move: to => go(to),
+    move: (to, steps) => go(to, undefined, steps),
     interact: ({ to, goal }) => go(to, goal),
     stop() {
       if (hub.walk().stop()) hub.status('Путь сохранён · Коснись Рэна, чтобы продолжить');

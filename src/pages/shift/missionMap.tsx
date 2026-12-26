@@ -26,7 +26,6 @@ function floorPlan(g: Game, room: UpperRoom, selected: boolean) {
     const p = pt(x,y);
     // Include the cabinet backs, desk and wall fixtures outside the walkable grid.
     const wall = (x === 0 && y >= 1 && y <= 7) ||
-      (x >= -2 && x < warehouse.vaultRight && y === warehouse.vaultBack + .5) ||
       (x > warehouse.vaultRight && x < warehouse.hallRight && y === warehouse.hallBack + .5);
     if (bay ? !bayFootprint(p) : !onFloor(p) && !wall) continue;
     const q = planPoint(p, room);
@@ -67,6 +66,7 @@ function upperPlan(g: Game, selected: UpperRoom) {
     return `M${a.x} ${a.y}L${b.x} ${b.y}`;
   }).join(' ');
   const vault = planPoint(fixed.door, 'hall');
+  const left = planPoint(pt(warehouse.vaultLeft,warehouse.vaultBack),'hall');
   const joint = planPoint(pt(warehouse.vaultRight,warehouse.vaultBack),'hall');
   const corner = planPoint(pt(warehouse.vaultRight,warehouse.hallBack),'hall');
   return <>
@@ -74,8 +74,8 @@ function upperPlan(g: Game, selected: UpperRoom) {
     {floorPlan(g, 'bay', selected === 'bay')}
     {duct}
     <g pointerEvents="none">
-    <path d={`M${joint.x} ${joint.y-40} V${joint.y} H${corner.x} V${corner.y+80}`} stroke="#a8bdca" fill="none" strokeWidth="2"/>
-    <path d={`M${vault.x} ${vault.y-30}v20m0 20v20`} stroke="#a8bdca" strokeWidth="3"/>
+    <path d={`M${vault.x} ${left.y} H${left.x} V${joint.y} H${corner.x} V${corner.y+80}`} stroke="#a8bdca" fill="none" strokeWidth="2"/>
+    <path d={`M${vault.x} ${left.y}V${vault.y-10}m0 20V${joint.y}`} stroke="#a8bdca" strokeWidth="3"/>
     <path d={`M${vault.x} ${vault.y-10}v20`} stroke={g.vault.open ? '#79efda' : '#f2bc62'} strokeWidth="5"/>
     <path d={`M${jets.x} ${jets.y}h${(steam.to-steam.from)*20}`} stroke="#a4ecff" strokeWidth={g.bay.steamLeft ? 7 : 3} strokeDasharray="5 3"/>
     <path d={rails} stroke="#ffc46a" strokeWidth="4"/>

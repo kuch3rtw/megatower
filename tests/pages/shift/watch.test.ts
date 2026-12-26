@@ -203,9 +203,10 @@ function takeCargo(setup: { capture?: boolean; radio?: boolean }) {
   expect(g.player.pos).toEqual(pt(-1, 0));
   // Slip behind the crates as the patrol leaves the vault.
   g.player.go(pt(2, 0));
+  expect(g.player.route).toContainEqual(pt(1, -2));
   g.advanceFrame(1.15);
   g.player.quiet = true;
-  g.player.go(pt(3, -2));
+  expect(g.player.go(pt(2, -2))).toBe(true);
   g.advanceFrame(2);
   expect(g.vault.open).toBe(true);
   expect(g.security.sensorsArmed).toBe(false);
@@ -218,7 +219,7 @@ function takeCargo(setup: { capture?: boolean; radio?: boolean }) {
 it.each([{}, { radio: false }, { capture: false }])('extracts K-17 without implants with guard settings %j', setup => {
   const g = takeCargo(setup);
   // Let the next patrol pass the open doorway.
-  g.advanceFrame(21);
+  g.advanceFrame(20.5);
   g.actions.interact('rail');
   finish(g);
   // The landing is audible to both guards. Break sight in the tunnel.
@@ -292,7 +293,7 @@ it('keeps 10 locked for the holder of 09', () => {
 
 it.each([false, true])('intercepts a witnessed crawl with cargo, hiding=%s', hide => {
   const g = takeCargo({ radio: false });
-  g.advanceFrame(2);
+  g.advanceFrame(19.5);
   g.actions.interact('rail');
   finish(g);
   g.actions.interact('tunnel');

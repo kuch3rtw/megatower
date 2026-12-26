@@ -41,8 +41,8 @@ export class PlayerMovement extends SessionSystem<MovementContext> {
 
   // Only a walk ordered by the player may be resumed. Compound actions also
   // call go(), but their timing, target and queued effect must not be replayed.
-  walk(to: Point, paused = false) {
-    if (!this.go(to,paused)) return false;
+  walk(to: Point, paused = false, steps?: Point[]) {
+    if (!this.go(to, paused, undefined, steps)) return false;
     this.walking = this.route;
     return true;
   }
@@ -102,7 +102,7 @@ export class PlayerMovement extends SessionSystem<MovementContext> {
     const reverse = !g.passages.transit && !paused && keep.length && steps.length && dist(this.pos, steps[0]) < 1;
     return reverse ? steps : [...keep, ...steps];
   }
-  go(to: Point, paused = false, occupied?: Point) {
+  go(to: Point, paused = false, occupied?: Point, steps?: Point[]) {
     const g = this.context;
     if (g.locked || g.ventilation.changingFloor || g.devices.cutting) return false;
     if (g.passages.waitingInside && (!g.routes.clear(to) || !g.passages.exitTowards(to))) return false;
@@ -117,9 +117,18 @@ export class PlayerMovement extends SessionSystem<MovementContext> {
       else g.events.note('Здесь нет прохода');
       return false;
     }
+    if (steps && (steps.length !== route.length || steps.some((p, i) => dist(p, route[i])))) {
+      if (!steps.length || g.passages.transit) return false;
+      const prefix = g.routes.prefix(paused);
+      const start = paused ? prefix.at(-1) ?? this.pos : this.pos;
+      const leg = paused ? steps.slice(prefix.length) : steps;
+      if (dist(steps[steps.length - 1], to) ||
+          (paused && prefix.some((p, i) => !steps[i] || dist(p, steps[i]))) ||
+          (leg.length && !walkStillOpen(start, leg, (a, b) => g.routes.walkRoute(a, b)))) return false;
+    }
     g.orders.cancelRoom();
     this.clearWalk();
-    this.route = route;
+    this.route = steps ?? route;
     g.orders.cancelTasks();
     g.orders.clearEntryHint();
     this.queued = undefined;

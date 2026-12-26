@@ -21,9 +21,9 @@ bay=plan['rooms']['bay']
 origin=plan['receivingOrigin']
 warehouse=plan['warehouse']
 join=warehouse['vaultRight']-origin['x']
-back=warehouse['vaultBack']-origin['y']
+back=warehouse['serviceBack']-origin['y']
 front=warehouse['hallBack']-origin['y']
-assert (join,back,front)==(-.5,3.5,6.5)
+assert back < warehouse['vaultBack'] - origin['y'] < front
 # The shared doorway crosses the recessed desk on the warehouse side.
 door=plan['portal']['x']-origin['x']
 box(navy,door,front+.5,-.17,1.14,1,.31)

@@ -42,3 +42,24 @@ export function bindHoldCancel(surface: HTMLElement, cancel: () => void, signal:
   surface.addEventListener('contextmenu', e => e.preventDefault(), { signal });
   signal.addEventListener('abort', cancel, { once: true });
 }
+
+// Only the side of entry matters. Replan from Ren with the destination
+// blocked until the last step, so an approach never crosses its own goal.
+export function approachWalk(previous: Point[] | undefined, target: Point, direct: Point[],
+  plan: (via: Point, avoid: Point) => Point[] | undefined,
+  canEnter: (via: Point, target: Point) => boolean, locked = 0) {
+  const last = previous?.at(-1);
+  if (!previous || !last || direct.length <= locked) return direct;
+  const dx = last.x - target.x, dy = last.y - target.y;
+  // Pointerup and sub-cell motion must keep the previewed side.
+  if (!dx && !dy) return previous;
+  if (Math.abs(dx) === Math.abs(dy)) return direct;
+  const via = Math.abs(dx) > Math.abs(dy)
+    ? { x: target.x + Math.sign(dx), y: target.y }
+    : { x: target.x, y: target.y + Math.sign(dy) };
+  const entry = direct.at(-2);
+  if (entry?.x === via.x && entry.y === via.y) return direct;
+  if (!canEnter(via, target)) return direct;
+  const steps = plan(via, target);
+  return steps ? [...steps, target] : direct;
+}

@@ -1,3 +1,4 @@
+import { approachWalk } from '../../shared/ren/walk-hold';
 import { walkStillOpen } from '../../entities/shift';
 import type { Cell } from '../lab/path';
 import type { Fixture } from './furnishings';
@@ -44,8 +45,19 @@ export class HubWalk {
     return this.plan(target);
   }
 
-  go(target: Cell, goal: Goal = 'floor') {
-    const steps = this.plan(target);
+  steer(target: Cell, previous?: Cell[]) {
+    const direct = this.plan(target);
+    if (!direct) return;
+    const steps = approachWalk(previous, target, direct,
+      (via, avoid) => planWalk(this.area, this.point, this.path[0], via, this.open, avoid),
+      (a, b) => walk(this.area, a, b, this.open)?.length === 1, this.path.length ? 1 : 0);
+    this.preview = { ...target, steps };
+    return steps;
+  }
+
+  clearPreview() { this.preview = undefined; }
+
+  go(target: Cell, goal: Goal = 'floor', steps = this.plan(target)) {
     if (!steps) return false;
     this.preview = this.saved = undefined;
     this.active = { steps, goal };

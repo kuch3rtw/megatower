@@ -101,6 +101,8 @@ export function consequence(g: Game, choice: ActionChoice, paused: boolean): Con
       return { title: 'Открыть №09', detail: g.security.circuit === 'armed' ? 'Лазеры погаснут до закрытия' : 'Проход к кейсу К-17' };
     }
     case 'case':
+      if (g.cargo.viaReader)
+        return { title: 'Кейс К-17', detail: 'Рэн откроет №09 по карте' };
       if (g.cargo.behindDoor) return blocked('Кейс К-17', g.vault.doorLocked ? 'Обход через перила' : 'Сначала открой дверь №09');
       if (g.cargo.acrossRail && !g.player.route.length) return { title: 'Кейс К-17', detail: 'Сначала нужно перелезть через перила' };
       return g.security.sensorsArmed && g.cargo.parcel.kind === 'home'

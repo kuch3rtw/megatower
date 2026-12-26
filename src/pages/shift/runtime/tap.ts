@@ -39,7 +39,11 @@ export function sceneTarget(g: Game, view: Picking, { p, origin, pressedGuard }:
     if (!g.zone.receiving) return { cell: floor(p) };
   }
   const picked = hit(g, p);
-  if (picked === null) return { scenery: true } as const;
+  if (picked === null) {
+    // Opaque scenery hides other controls, but the floor behind it can be reachable.
+    const { cell } = heldDestination(g, view, p, paused);
+    return cell ? { cell } : { scenery: true } as const;
+  }
   const id = picked ?? (hitsCase(g, origin, screen, camera.s) ? 'case' : undefined);
   if (id) return { id };
   if (g.door10.inside) return { cell: floor(p) };
@@ -107,8 +111,10 @@ export function createTap(state: Pick<ShiftSession, 'game' | 'paused' | 'aim' | 
         };
       } else {
         const id = target.receiving ? '10' : target.id;
-        if (id) {
-          if (g.passages.transit && !g.passages.waitingInside) return;
+        if (id && g.passages.transit && !g.passages.waitingInside) return;
+        if (id === 'case' && g.cargo.parcel.kind === 'home' && g.vault.canOperateVault) {
+          g.actions.interact('case', paused);
+        } else if (id) {
           const sign = id === '10' && !g.door10.inside && onSign(p, receivingSign(screen, camera.s));
           const projected = sign ? g.door10.landing : view.floor(p);
           const floorCell = g.door10.inside ? projected : doorwayStep(g, projected, p, screen, camera.s, paused) ?? projected;

@@ -60,17 +60,17 @@ export function hubEntry(start?:string) {
     ? { index:3, point:rooms[3].exits.find(exit=>exit.to===4)! }
     : { index:0, point:spawn };
 }
-export function walk(area: Area, start: Cell, target: Cell,open=false) {
+export function walk(area: Area, start: Cell, target: Cell,open=false,avoid?:Cell) {
   const plant = planterCell(area,Number(open));
   const blocked = plant ? [...(area.blocked ?? []),plant] : area.blocked;
-  return findPath(area.items, start, [{ ...target, angle: 0 }], area, 0, blocked)?.path;
+  return findPath(area.items, start, [{ ...target, angle: 0 }], area, 0, avoid ? [...(blocked ?? []), avoid] : blocked)?.path;
 }
 
 // Both the held preview and the committed walk must finish the current edge
 // before turning. A stop may also leave Ren between two cell centres.
-export function planWalk(area:Area, pos:Cell, next:Cell|undefined, target:Cell,open=false) {
+export function planWalk(area:Area, pos:Cell, next:Cell|undefined, target:Cell,open=false,avoid?:Cell) {
   const start = next ?? {x:Math.round(pos.x),y:Math.round(pos.y)};
-  const route = walk(area,start,target,open);
+  const route = walk(area,start,target,open,avoid);
   if (!route) return;
   return start.x===pos.x && start.y===pos.y ? route : [start,...route];
 }

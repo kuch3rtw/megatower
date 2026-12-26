@@ -1,4 +1,5 @@
 import type { SelfMenu } from '../../shared/ren/controls';
+import type { HubWalk } from './hub-walk';
 import type { HubRen } from './hub-ren';
 import { bindPointerTap } from '../../shared/lib/pointer-tap';
 import type { createSilhouette } from '../../shared/ren/tap';
@@ -26,7 +27,7 @@ type Input = {
   speech: HTMLButtonElement;
   blocked(): boolean;
   travel(): Travel | undefined;
-  walk(): { readonly pos: Cell; readonly moving: boolean };
+  walk(): Pick<HubWalk, 'pos' | 'moving' | 'steer' | 'clearPreview'>;
   silhouette: Pick<ReturnType<typeof createSilhouette>, 'hit' | 'anchor'>;
   fixtures: Pick<ReturnType<typeof createFixtureActions>, 'state' | 'menu'>;
   menu: Pick<ReturnType<typeof createRenMenu>, 'open'>;
@@ -107,11 +108,15 @@ export function bindHubInput(canvas: HTMLCanvasElement, nav: HTMLElement, input:
     }
   }
 
+  let trail: Cell[] | undefined;
   function select(p: Cell) {
     const { index, left, top, scale } = input.view();
     const cell = floorCell(index, (p.x-left)/scale, (p.y-top)/scale);
+    const steps = input.walk().steer(cell, trail);
     input.preview(cell, true);
-    return () => input.ren.move(cell);
+    if (!steps) return;
+    trail = steps;
+    return () => input.ren.move(cell, steps);
   }
 
   function begin(point: Cell) {
@@ -153,6 +158,8 @@ export function bindHubInput(canvas: HTMLCanvasElement, nav: HTMLElement, input:
     if (person && !input.blocked()) openMenu({person});
   },{signal});
   return bindPointerTap(canvas, begin, () => {
+    trail = undefined;
+    input.walk().clearPreview();
     input.preview();
     input.travel()?.cancel();
   }, signal);

@@ -11,7 +11,7 @@ function scene(id?: Item, room: 'hall' | 'bay' = 'hall') {
   if (room === 'bay') game.startBayPractice();
   else game.start();
   const view: Picking = {
-    camera: { s: .2 } as Picking['camera'],
+    camera: { s: .2, contains: () => true } as unknown as Picking['camera'],
     screen: p => pt(p.x * 100, p.y * 100),
     floor: p => p,
     hit: () => id,
@@ -183,13 +183,28 @@ it.each(['purge', 'relay', 'cache', 'belt', 'cabinet', 'duct'] as const)(
   },
 );
 
-it('ignores a foreground obstruction even over the cart and a reachable floor cell', () => {
+it.each([[3, 7], [2, 6]])('walks to reachable floor (%i,%i) behind the lift stack on a short tap', (x, y) => {
+  const { game, view, state, hold, release } = scene();
+  const cell = pt(x, y);
+  view.hit = () => null;
+  view.floor = () => cell;
+  const p = view.screen(game.props.cart);
+  const steps = game.player.planWalk(cell);
+  expect(steps?.at(-1)).toEqual(cell);
+  expect(hold(p)?.steps).toEqual(steps);
+  release(p);
+  expect(state.choice).toBeUndefined();
+  expect(game.player.route).toEqual(steps);
+  expect(game.props.cartMoved).toBe(false);
+});
+
+it.each([[4, 8], [-3, 1]])('preserves the current order over blocked floor (%i,%i) behind scenery', (x, y) => {
   const { game, view, state, hold, release } = scene();
   game.actions.interact('radio');
   const route = [...game.player.route];
   const order = game.player.queued;
   view.hit = () => null;
-  view.floor = () => pt(2, 4);
+  view.floor = () => pt(x, y);
   const p = view.screen(game.props.cart);
   expect(hold(p)).toBeUndefined();
   release(p);
@@ -330,4 +345,27 @@ it('does not queue a push when tapping during a crossing', () => {
   expect(state.choice).toBeUndefined();
   expect(g.player.queued).toBeUndefined();
   expect(g.props.cartMoved).toBe(false);
+});
+
+it('orders the K17 pickup directly with pass 09 and previews the reader first', () => {
+  const { game, state, hold, release } = scene('case');
+  game.vault.collectCard();
+  const preview = hold();
+  expect(preview?.target).toBe('case');
+  expect(preview?.steps?.at(-1)).toEqual(pt(2, 3));
+  expect(game.vault.open).toBe(false);
+  release();
+  expect(state.choice).toBeUndefined();
+  expect(game.player.route).toEqual(preview?.steps);
+  expect(game.player.queued).toMatchObject({ id: 'door', collectCase: true });
+});
+
+it.each(['missing', 'locked', 'dropped'])('keeps the normal case menu when %s', reason => {
+  const { game, state, release } = scene('case');
+  if (reason !== 'missing') game.vault.collectCard();
+  if (reason === 'locked') game.vault.lockDoor();
+  if (reason === 'dropped') game.cargo.parcel = { kind: 'floor', p: pt(2, 4) };
+  release();
+  expect(state.choice?.id).toBe('case');
+  expect(game.player.queued).toBeUndefined();
 });

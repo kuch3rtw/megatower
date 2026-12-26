@@ -57,3 +57,50 @@ it('binds commands once per session and reads current state when invoked', () =>
   expect(b.actions.label('radio')).toBe('Завести на 4 с');
   expect(a.actions).toBe(actions);
 });
+
+function atReader() {
+  const game = new Game([], false, { staffed: false });
+  game.started = true;
+  game.player.pos = pt(2, 3);
+  game.vault.collectCard();
+  return game;
+}
+
+it('scans once, waits for the shutter and picks up K17 without a second order', () => {
+  const g = atReader();
+  const scan = vi.spyOn(g.vault, 'operateVault');
+  g.actions.interact('case');
+  expect(scan).toHaveBeenCalledWith(true, false);
+  expect(g.security.sensorsArmed).toBe(false);
+  g.advanceFrame(.2);
+  expect(g.player.pos).toEqual(pt(2, 3));
+  expect(g.player.queued?.collectCase).toBe(true);
+  for (let i=0; i<500 && !g.cargo.carried; i++) g.tick(1/60);
+  expect(scan).toHaveBeenCalledTimes(1);
+  expect(g.cargo.carried).toBe(true);
+  expect(g.player.queued).toBeUndefined();
+});
+
+it('cancels the pickup if the player changes destination while 09 opens', () => {
+  const g = atReader();
+  g.actions.interact('case');
+  g.player.walk(pt(2,4));
+  g.advanceFrame(1);
+  expect(g.player.queued).toBeUndefined();
+  expect(g.cargo.carried).toBe(false);
+  expect(g.player.pos).toEqual(pt(2,4));
+});
+
+it('keeps an already open door open and respects a lock acquired during the approach', () => {
+  const g = atReader();
+  g.actions.interact('case', true);
+  g.vault.setVaultDoor(true);
+  g.actions.arrive();
+  expect(g.vault.open).toBe(true);
+  const locked = atReader();
+  locked.actions.interact('case', true);
+  locked.vault.lockDoor();
+  locked.actions.arrive();
+  expect(locked.vault.open).toBe(false);
+  expect(locked.player.queued).toBeUndefined();
+});

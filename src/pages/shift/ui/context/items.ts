@@ -48,6 +48,7 @@ export const itemsContext: ContextRule = ({ g, guide, hint, priority }, panel) =
         : id === 'case' && g.cargo.behindDoor
         ? g.vault.doorLocked
           ? 'Дверь 09 заблокирована. Путь через перила'
+          : g.cargo.viaReader ? 'Рэн откроет №09 по карте'
           : g.vault.hasCard ? 'Коснись двери №09' : describe.door
         : id === 'lift' && g.cargo.carried
         ? 'Кейс у тебя'
@@ -66,7 +67,9 @@ export const itemsContext: ContextRule = ({ g, guide, hint, priority }, panel) =
       id === 'light' && !g.props.power || id === 'lift' && g.cargo.carried || id === 'rail' && (g.cargo.acrossRail || g.cargo.carried) ||
         id === 'tunnel' && g.cargo.carried ? 'feedback' : 'advice',
     );
-    if (id === 'case' && g.cargo.behindDoor) {
+    if (id === 'case' && g.cargo.viaReader) {
+      panel.button('Забрать К-17', { kind: 'activate', id }, 'primary');
+    } else if (id === 'case' && g.cargo.behindDoor) {
       if (g.loadout.includes('magnet') && g.equipment.magnetic(id) && g.equipment.ready.magnet <= g.time)
         panel.button('Притянуть', 'pull', 'primary');
     } else if (!g.targets.near(id))

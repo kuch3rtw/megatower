@@ -80,17 +80,18 @@ def warehouse_kit(spec, box, pipe, text, cord, materials):
             for i in range(5):
                 face(m.black, -.43+i*.06, 1.11, 1.32, .031, .01, .17)
 
-    def sealed(x, y, paint, count, serial):
+    def sealed(x, y, paint, count, serial, top_height=.87):
         pallet(x, y, 0)
         enamel = getattr(m, paint)
         for k in range(count):
-            z = .63 + k*.92
-            box(enamel, x, y, z, .94, .93, .87, .053)
-            for h in (-.397, .397):
+            height = top_height if k == count-1 else .87
+            z = .195 + k*.92 + height/2
+            box(enamel, x, y, z, .94, .93, height, .053)
+            for h in (.038-height/2, height/2-.038):
                 box(m.iron, x, y, z+h, .98, .977, .084)
             for j in (-.33, .33):
-                box(m.steel, x+j, y, z, .074, .96, .91)
-                box(m.steel, x, y+j, z, .96, .074, .91)
+                box(m.steel, x+j, y, z, .074, .96, height+.04)
+                box(m.steel, x, y+j, z, .96, .074, height+.04)
                 box(m.black, x+j, y+.484, z, .094, .035, .15)
             box(m.cream, x+.474, y, z, .016, .41, .27)
             text('K'+str(serial), x+.488, y, z, .185, m.black, True)

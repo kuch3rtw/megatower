@@ -31,6 +31,16 @@ it.each(['hall', 'bay'] as const)('uses the same stock and rail for movement and
   expect(room.canStep(b, a)).toBe(false);
 });
 
+it('keeps the left load low and both aisles into the rear of 09 clear', () => {
+  expect(hall.open(pt(-2, -1))).toBe(false);
+  expect(hall.high).not.toContainEqual(pt(-2, -1));
+  expect(hall.open(pt(3, -1))).toBe(true);
+  for (const aisle of [-1, 2]) {
+    for (let y = 2; y > -2; y--)
+      expect(hall.canStep(pt(aisle, y), pt(aisle, y - 1))).toBe(true);
+  }
+});
+
 it('keeps every open bay tile and every panel reachable from the doorway', () => {
   for (const p of [...bay.tiles.filter(t => bay.open(t)), spareCard, ...Object.values(machines).map(m => m.at)]) {
     expect(bay.route(receivingDoor.room, p), JSON.stringify(p)).toBeDefined();
@@ -94,5 +104,20 @@ it('connects both dock aisles with room to walk behind cover', () => {
   for (const n of [6, 7, 8]) {
     expect(hall.contains(pt(n, 9))).toBe(false);
     expect(hall.contains(pt(9, n))).toBe(false);
+  }
+});
+
+it('keeps the A1 push positions, the bypass and both rack entrances reachable', () => {
+  for (const cell of [pt(3,6), pt(7,5), pt(4,8), pt(-2,-2)]) {
+    expect(hall.high).toContainEqual(cell);
+  }
+  for (const x of [5,4,3]) {
+    const cart = pt(x,5);
+    const blocked = (_: typeof cart, p: typeof cart) => p.x === cart.x && p.y === cart.y;
+    for (const target of [pt(4,6), pt(5,6), pt(4,1), pt(8,4), pt(8,2)]) {
+      const steps = hall.route(pt(6,7), target, blocked);
+      expect(steps?.at(-1)).toEqual(target);
+      expect(steps).not.toContainEqual(cart);
+    }
   }
 });

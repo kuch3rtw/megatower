@@ -1,7 +1,7 @@
 import type { receivingSign } from './receiving-sign';
 import { extractor as fan } from './warehouseKit.json';
 import { fixed, pt, seconds, type Game, type Point } from '../../entities/shift';
-import { heightUnit } from './projection';
+import { heightUnit, lockerHinge } from './projection';
 import { PropMotion } from './props';
 
 import { edgePulse, glassPanel, mountDisplay } from '../../shared/ui/neon';
@@ -50,8 +50,8 @@ export function makeWorkshop(
 
   function lockerPoint(u: number, z: number, angle = motion.angle, out = 0.0) {
     return at(
-      0.535 + u * Math.sin(angle) + out * Math.cos(angle),
-      3.56 + u * Math.cos(angle) - out * Math.sin(angle),
+      lockerHinge.x + u * Math.sin(angle) + out * Math.cos(angle),
+      lockerHinge.y + u * Math.cos(angle) - out * Math.sin(angle),
       z,
     );
   }
@@ -479,7 +479,7 @@ export function makeWorkshop(
       base: pt(handle.x - 17 * s, handle.y - 8.5 * s),
     };
   }
-  function mechanisms(g: Game, lever: number) {
+  function mechanisms(g: Game, lever: number, clipLocker: () => void) {
     const c = context();
     const s = camera.s,
       e = g.events.effect,
@@ -515,7 +515,10 @@ export function makeWorkshop(
         line(spark(t), spark(t * 0.81), i % 2 ? '#aaf4ff' : '#ffce87', 2 * s);
       }
     }
+    c.save();
+    clipLocker();
     lockerDoor(g);
+    c.restore();
     tuning(g);
     const music = g.time - g.props.rangAt;
     if (g.props.radioAt || music < 2.1) {

@@ -1,4 +1,4 @@
-import { bindHoldCancel, createWalkHold, tapSlop } from '../../../shared/ren/walk-hold';
+import { bindHoldCancel, createWalkHold, approachWalk, tapSlop } from '../../../shared/ren/walk-hold';
 import type { RenCommand } from '../../../shared/ren/tap';
 import { dist, fixtures, pt, type Point } from '../../../entities/shift';
 import { heldDestination, type Picking } from './tap';
@@ -8,7 +8,7 @@ import type { ShiftSession, View, Sync } from './session';
 type Actions = {
   invalidate(): void;
   sync: Sync;
-  move(cell: Point): void;
+  move(cell: Point, steps?: Point[]): void;
   pressSelf(): RenCommand | undefined;
   ren(command: RenCommand, p: Point): void;
   tap(p: Point, origin: Point, pressedGuard: ReturnType<View['hitGuard']>): void;
@@ -26,7 +26,21 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
     drag = false;
   let throwing = false,
     throwAt: Point | undefined;
-  const hold = createWalkHold(() => {
+  let trail: Point[] | undefined;
+  let selection: ReturnType<typeof heldDestination> | undefined;
+  function select(p: Point) {
+    const { game: g, paused } = state;
+    const next = heldDestination(g, view, p, paused);
+    selection = next;
+    if (!next.cell || !next.steps || g.passages.transit) return;
+    const steps = approachWalk(trail, next.cell, next.steps,
+      (via, avoid) => g.player.planWalk(via, paused, avoid),
+      (a, b) => g.routes.walkRoute(a, b)?.length === 1, g.routes.prefix(paused).length);
+    trail = steps;
+    selection = { ...next, steps };
+  }
+  const hold = createWalkHold(p => {
+    select(p);
     // A held pointer owns the floor, even if the original tap hit a sprite.
     state.choice = undefined;
     pressedGuard = drag = throwing = false;
@@ -49,6 +63,7 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
     const p = at(e);
     canvas.setPointerCapture(e.pointerId);
     hold.clear();
+    trail = selection = undefined;
     touches.set(e.pointerId, p);
     origin = p;
     moved = touches.size > 1;
@@ -113,8 +128,10 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
     const held = !!hold.point;
     hold.clear();
     if (held) {
-      const cell = canSelect() && heldDestination(g, view, p, paused).cell;
-      if (cell) move(cell);
+      if (canSelect()) {
+        select(p);
+        if (selection?.cell) move(selection.cell, selection.steps);
+      }
       sync();
       return;
     }
@@ -175,7 +192,7 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
   return {
     zoom, zoomTo, cancel,
     get selection() {
-      return hold.point && heldDestination(state.game, view, hold.point, state.paused);
+      return hold.point && selection;
     },
     get throwAt() { return throwAt; },
     get press() {

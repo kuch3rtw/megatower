@@ -1,7 +1,7 @@
 import { previewTrace, previewTarget } from '../../../shared/ren/walk';
 import { guardFor } from '../runtime/guard';
 import { ventScreen } from '../ventilation';
-import { pt, type Game, type Point } from '../../../entities/shift';
+import { hall, vault, pt, type Game, type Point } from '../../../entities/shift';
 import type { Intent } from '../runtime/intent';
 import type { GeometryLayer } from './geometry';
 import type { PaintLayer } from './paint';
@@ -12,6 +12,7 @@ export function createIntentPainter(surface: SurfaceLayer, geometry: GeometryLay
   const { reader, liftPanel, receivingReader, picking, markerHeight, badgePoint } = geometry;
   const { label, ring, dot, line } = paint;
   const ink = '#061521';
+  const vaultTiles = hall.tiles.filter(p => vault(p) && hall.open(p));
   return function paintIntent(g: Game, { steps, label: text, target, blocked, guard, walkOnly, cursor }: Intent, arcOpen: boolean) {
     const { c } = output;
     c.save();
@@ -19,6 +20,26 @@ export function createIntentPainter(surface: SurfaceLayer, geometry: GeometryLay
     const color = blocked ? amber : mint;
     const floor = g.ventilation.inside ? (p: typeof g.player.pos) => ventScreen(screen, p) : screen;
     const start = g.zone.warehouse ? screen(g.player.pos, g.lift.platformHeight) : floor(g.player.pos);
+    // Mark floor centres even when the shutter or a stack covers the tile.
+    if (cursor && g.zone.warehouse && vault(cursor) && hall.contains(cursor)) {
+      const r = Math.max(3, camera.s * 17);
+      c.beginPath();
+      for (const tile of vaultTiles) {
+        if (tile.x === cursor.x && tile.y === cursor.y) continue;
+        const { x, y } = screen(tile);
+        c.moveTo(x-r, y);
+        c.lineTo(x, y-r*.55);
+        c.lineTo(x+r, y);
+        c.lineTo(x, y+r*.55);
+        c.closePath();
+      }
+      c.lineWidth = 2.8;
+      c.strokeStyle = '#061521ad';
+      c.stroke();
+      c.lineWidth = 1.15;
+      c.strokeStyle = '#d6f6ffcf';
+      c.stroke();
+    }
     let anchor = start;
     if (steps) {
       anchor = previewTrace(c,start,steps,floor);

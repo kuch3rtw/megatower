@@ -28,7 +28,7 @@ export function createShiftRen(state: Pick<ShiftSession, 'game' | 'paused' | 'ai
       return !paused && !aim && g.started && !g.lift.ascending && !g.passages.transit &&
         g.door10.progress >= 1 && !g.player.hidden;
     },
-    move: to => state.game.player.walk(to, state.paused),
+    move: (to, steps) => state.game.player.walk(to, state.paused, steps),
     stop: () => state.game.player.interrupt(),
     resume: () => state.game.player.resume(),
     cancel() {

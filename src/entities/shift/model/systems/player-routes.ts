@@ -42,8 +42,8 @@ export class PlayerRoutes extends SessionSystem<Dependencies> {
   }
   walkRoute(from: Point, to: Point, occupied?: Point) {
     const g = this.context;
-    if (g.ventilation.inside) return ventilation.route(from, to);
     const blocked = (_: Point, p: Point) => !!occupied && dist(occupied, p) < .57;
+    if (g.ventilation.inside) return ventilation.route(from, to, blocked);
     if (!g.door10.inside) return path(g, from, to, occupied);
     if (!g.zone.receiving) return findPath(from, to, (a, p) => receivingFloor(p) && !blocked(a, p));
     return receivingLayout.route(from, to, blocked);
