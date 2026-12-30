@@ -1454,7 +1454,7 @@ test('only reaching the panel starts one request, including after stop, pause an
   g.ticks(30);
   g.toggleRun(); const frozen=g.snapshot();
   g.ticks(75);assert.deepEqual(g.snapshot(),frozen);
-  g.toggleRun();g.order('request');g.order('take');
+  g.toggleRun();g.order('request');
   g.ticks(27);
   assert.equal(g.snapshot().storage,'ready');
   g.ticks(135);
@@ -1463,6 +1463,78 @@ test('only reaching the panel starts one request, including after stop, pause an
   g.reset();
   assert.equal(g.snapshot().storage,undefined);
   assert.equal(g.snapshot().job,'first');
+});
+
+function returningCase(){
+  const g=operatorRun();
+  g.ticks(355);g.toggleLow();g.moveTo([[-3,-1]]);
+  g.ticks(35);g.toggleLow();g.ticks(68);g.prepareFrame();
+  g.toggleLow();g.order('request');
+  g.until(s=>s.storage==='returning');
+  return g;
+}
+
+test('returning K-17 and the receiver select the same pickup without acquiring it from the rack',()=>{
+  const g=returningCase();
+  for(let i=0;i<Math.round(storageTime.release*10);i++){
+    const [x,y,z]=freightFrame('vault','vault',i/10,0,true).target;
+    g.tap([x,y],z+.17);
+    assert.equal(g.actionArc()?.key,'take','return tick '+i);
+    const pickup=g.actionArc();
+    g.confirmChoice('dismiss');
+    g.tap(m.key);
+    assert.deepEqual(g.actionArc(),pickup);
+    g.confirmChoice('dismiss');
+    g.ticks(1);
+  }
+  g.ticks(2);
+  assert.equal(g.snapshot().storage,'ready');
+  assert(!g.hud().moving);
+  g.tap(m.key);
+  assert.equal(g.actionArc()?.key,'take');
+  g.confirmChoice('use');
+  g.until(s=>s.job==='carry',20);
+});
+
+test('confirmed pickup waits for the jaws while patrols move and a manual pause freezes both',()=>{
+  const g=returningCase();
+  g.use(m.key,0);
+  assert.equal(g.hud().destination,'За кейсом');
+  const route=g.snapshot().steps;
+  g.tap(m.key,.87);
+  assert.equal(g.snapshot().steps,route);
+  g.ticks(20);
+  assert(g.hud().waiting && !g.hud().moving);
+  const {pos,guards}=g.snapshot();
+  assert.equal(Math.abs(pos[0]-m.key[0])+Math.abs(pos[1]-m.key[1]),1);
+  g.toggleRun();g.ticks(70);
+  assert.deepEqual(g.snapshot().guards,guards);
+  assert(g.hud().waiting);
+  g.toggleRun();g.ticks(35);
+  assert.notDeepEqual(g.snapshot().guards,guards);
+  assert.equal(g.snapshot().storage,'returning');
+  assert.equal(g.snapshot().task,'take');
+  g.ticks(2);
+  assert.equal(g.snapshot().job,'carry');
+  assert(!g.hud().waiting && !g.hud().destination);
+});
+
+test('stopping, redirecting and walk-only all leave the released case on the receiver',()=>{
+  for(const action of ['stop','self','redirect','walk']){
+    const g=returningCase();
+    g.tap(m.key,.87);
+    g.confirmChoice(action==='walk'?'walk':'use');
+    g.ticks(20);
+    assert.equal(g.hud().waiting,action!=='walk');
+    if(action==='stop')g.stop();
+    if(action==='self')g.self();
+    if(action==='redirect')g.tap([-1,-6]);
+    assert(!g.hud().waiting && !g.snapshot().task);
+    assert(!g.hud().canResume);
+    g.ticks(40);
+    assert.equal(g.snapshot().storage,'ready');
+    if(action==='redirect')assert.deepEqual(g.snapshot().pos,[-1,-6]);
+  }
 });
 
 function waitWestOfIsland(){

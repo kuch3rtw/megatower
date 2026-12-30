@@ -335,7 +335,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     else note('Проход закрыт. Выбери другой путь.');
   }
   const ren = createRenControls({
-    get moving() { return steps.length > 0; },
+    get moving() { return steps.length > 0 || waitingForCase(); },
     get canResume() { return memory.canResume; },
     get quiet() { return low; },
     allows(command) {
@@ -364,6 +364,9 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
   let job, elapsed, task, branch, seenOnce, painted, requested;
   const storage = () => job==='vault' ? storagePhase(elapsed,requested) : undefined;
   const available = () => storage()==='early' || storage()==='ready';
+  // The return trip accepts an order, but only the open receiver releases K-17.
+  const canOrderPickup = () => available() || storage()==='returning';
+  const waitingForCase = () => task==='take' && !steps.length && storage()==='returning';
   const intercepting = () => job === 'transfer' && branch === 'scanner';
   const scannerReady = () => job === 'hold' && (staff.state === 'generator' || staff.state === 'fix');
   const consoleCell = controls.scan;
@@ -501,7 +504,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     switch (what) {
       case 'cut': return canCut();
       case 'scan': return scannerReady();
-      case 'take': return available();
+      case 'take': return canOrderPickup();
       case 'request': return storage()==='stored';
       case 'exit': return job==='carry';
       default: return true;
@@ -519,7 +522,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     if (!route) return note('Подойди с другой стороны.');
     follow(route,false);
     task = what;
-    note('Тап по Рэну остановит движение.');
+    if (what!=='take' || storage()!=='returning') note('Тап по Рэну остановит движение.');
     if (run) resolveTask();
   }
   function approach(what) {
@@ -574,7 +577,8 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
       return;
     }
     const route = approach(key);
-    const [title,action,hint] = arcText[key];
+    const [title,action,description] = arcText[key];
+    const hint = key==='take' && storage()==='returning' ? 'Забрать после подъёма' : description;
     return {key,title,action,hint,route,walk:key!=='exit' && !!route?.length,
       target:anchor(key)};
   }
@@ -624,7 +628,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
   function advance(dt) {
     elapsed += dt;
     // The clamp wins a tie. A tap does not reserve the case in transit.
-    if (task==='take' && !available()) {
+    if (task==='take' && !canOrderPickup()) {
       task = '';
       steps = [];
       note('Захват закрылся. Кейс уходит в стеллаж.');
@@ -713,14 +717,16 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
             title = 'Кейс в стеллаже';
             desc = zone ? 'Запроси К‑17 на пульте острова' : 'Найди вход в №09';
             if (zone && !task) first = ['Запросить К‑17', () => order('request')];
-          } else if (available()) {
-            title = zone ? 'Приёмник №09' : 'Кейс в хранилище';
-            desc = !zone ? 'Найди вход в №09' : requested
-              ? 'К‑17 ждёт на приёмнике' : 'Забери К‑17 до закрытия захвата';
+          } else if (canOrderPickup()) {
+            const returning = storage()==='returning';
+            title = returning ? 'Выдача К‑17' : zone ? 'Приёмник №09' : 'Кейс в хранилище';
+            if (!zone) desc = 'Найди вход в №09';
+            else if (returning) desc = task==='take' ? 'Рэн заберёт кейс после подъёма' : 'Выбери кейс или приёмник';
+            else desc = requested ? 'К‑17 ждёт на приёмнике' : 'Забери К‑17 до закрытия захвата';
             if (zone && !task) first = ['Забрать кейс', () => order('take')];
           } else {
-            title = requested ? 'Выдача К‑17' : 'Кейс на хранение';
-            desc = requested ? 'Подойди к приёмнику' : 'Дождись остановки каретки';
+            title = 'Кейс на хранение';
+            desc = 'Дождись остановки каретки';
           }
           break;
         case 'carry':
@@ -766,8 +772,9 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
 
   function hud() {
     const {dx,dy,zoom} = camera.manual;
+    const waiting = waitingForCase();
     return {
-      destination:selection()?.label,
+      waiting, destination:waiting ? 'Ждёт К‑17' : selection()?.label,
       selecting: selecting() ? walkHoldLabel(!!aim) : '',
       canResume: memory.canResume, canStop: !inTransit(),
       threat:threat(), finished:finished(), panel:jobPanel(), job, message:time < messageUntil ? message : '', low, dark, paused:!run, muted,
@@ -1045,6 +1052,13 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     }
     if (zone && storage()==='stored' && hit(actions.request))
       return choose('request');
+    if (zone && canOrderPickup() && near(m.key,0,.58)) return choose('take');
+    if (zone && storage()==='returning') {
+      // Use the rendered cargo position throughout the descent, travel and lift.
+      // Both taps still route to the receiver, never to the rack or carriage.
+      const [x,y,z] = freightFrame(job,branch,elapsed,regular,requested).target;
+      if (near([x,y],z+.17,.52)) return choose('take');
+    }
     // The projected rack-side turn is only 0.71 units to the right of K-17.
     if (zone && job === 'vault' && hit(actions.take) &&
         (topView || Math.abs(u-loc.project(m.key)[0]) < .61)) return choose('take');

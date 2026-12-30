@@ -71,6 +71,7 @@ function Hud({store, mission, open, close, layout, history}) {
   const status = state.selecting || (job==='caught' ? 'Задержан' : done ? 'Смена завершена' : paused ? 'Пауза' : hidden ? 'В укрытии' :
     state.threat || state.destination || (moving ? 'В пути' : 'Вне обзора'));
   const [label,act] = panel.first ?? [];
+  const canInterrupt = moving || state.waiting;
   return <>
     <main>
       <MissionHeader area={zone ? '09' : '01'}/>
@@ -86,9 +87,9 @@ function Hud({store, mission, open, close, layout, history}) {
               <b id="task">{panel.title}</b>
               <p><span id="zone">{areas[zone]}</span> · <span id="hit" className={visible ? 'danger':'status'}>{status}</span></p>
             </div>
-            {moving && !done && <Button disabled={!state.canStop} onClick={mission.stop}>Стоп</Button>}
-            {act && !moving && <Button variant="primary" id="action" onClick={act}>{label}</Button>}
-            {!act && !moving && <Button onClick={()=>open('restart')}>Заново</Button>}
+            {canInterrupt && !done && <Button disabled={!state.canStop} onClick={mission.stop}>Стоп</Button>}
+            {act && !canInterrupt && <Button variant="primary" id="action" onClick={act}>{label}</Button>}
+            {!act && !canInterrupt && <Button onClick={()=>open('restart')}>Заново</Button>}
           </div>
           <div id="controls" className="slots" style={{visibility:done ? "hidden" : "visible"}}>
             <QuietButton quiet={low} onClick={mission.toggleLow}/>
