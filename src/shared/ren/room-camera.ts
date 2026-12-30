@@ -93,6 +93,8 @@ export function floorCentre(rectangles: readonly (readonly number[])[],
 
 type Area<Cell> = {
   centre: Point;
+  // Optional resting composition in render pixels, shared by drawing and gesture anchoring.
+  compose?(width:number, height:number, scale:number): {scale:number; shiftY:number};
   exits?: readonly (Point & {radius:number})[];
   limits?: Limits;
   contains(cell: Cell): boolean;
@@ -183,7 +185,14 @@ export class AreaCamera<Cell> {
   // Keep the entire hit area of a return passage accessible. Only zoom
   // changes here: exits do not pull the centre towards the adjacent room.
   private fit(index: number, width: number, height: number, scale: number) {
-    const {centre, exits} = this.areas[index];
+    const area = this.areas[index];
+    const {exits, compose} = area;
+    let centre = area.centre;
+    if (compose && width>0 && height>0) {
+      const view = compose(width,height,scale);
+      scale = view.scale;
+      centre = {x:centre.x,y:centre.y-view.shiftY/scale};
+    }
     for (const exit of exits ?? []) {
       scale = Math.min(scale,
         width / (2*(Math.abs(exit.x-centre.x)+exit.radius)),

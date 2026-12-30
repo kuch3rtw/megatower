@@ -291,13 +291,36 @@ test('one frame finishes at most one segment and gait uses actual travel', () =>
   assert.equal(walkStep(to,to,0,3.25).distance,0);
 });
 
-test('each area centres its own projected floor and clears its front on all crossings', () => {
+test('sorting composition follows the usable stage, including compact and side-panel layouts',()=>{
+  const game=fixture();
+  // CSS stage measurements and approved scale/vertical offset for the five reference frames.
+  for(const [w,h,unit,down] of [
+    [320,276,24.88718,11],[360,450,32.20036,54],[390,494,34.88372,61],
+    [430,582,38.46154,76],[1042.40625,803,74.07749,24]
+  ]){
+    const left=34,top=128;
+    game.setViewport({left,top,width:w*2,height:h*2});
+    const {loc}=game.snapshot();
+    const [cx,cy]=loc.project([4.25,4.75]);
+    assert(Math.abs(loc.s/2-unit)<1e-5);
+    assert(Math.abs(loc.x+cx*loc.s-left-w)<1e-7);
+    assert(Math.abs(loc.y+cy*loc.s-top-h-2*down)<1e-7);
+    for(const cell of [m.lift,plan.controls.disconnect,m.vent[0],[1,-1.5],[-2.5,2]]){
+      const [x,y]=loc.project(cell);
+      const u=loc.x+x*loc.s-left,v=loc.y+y*loc.s-top;
+      assert(Math.min(u,2*w-u,v,2*h-v)>.56*loc.s);
+    }
+  }
+});
+
+test('each area restores its own framing and clears its front on all crossings', () => {
   for (const [out,back] of [
     [[[1,-5]], [[1,0]]],
     [[[-3,-1]], [[-2,2]]],
     [m.vent, [...m.vent].reverse()]
   ]) {
-    const {snapshot, moveTo, update, prepareFrame, c, toggleLow} = fixture();
+    const {snapshot, moveTo, update, prepareFrame, c, toggleLow, toggleZoom, setViewport} = fixture();
+    setViewport({left:0,top:0,width:c.width,height:c.height});
 
     if (out === m.vent) for (let i=0;i<330;i++) update(1/60);
     function centred(zone) {
@@ -313,11 +336,15 @@ test('each area centres its own projected floor and clears its front on all cros
         [a-.5,b+.5].flatMap(x => [d-.5,e+.5].map(y => loc.project([x,y]))));
       for (const [axis,offset,size] of [[0,loc.x,c.width],[1,loc.y,c.height]]) {
         const coords = points.map(p => offset+p[axis]*loc.s);
-        assert(Math.abs(Math.max(...coords)+Math.min(...coords)-size)<1e-8);
+        // The 368 × 425 stage places sorting 40 CSS pixels lower. Vault stays centred.
+        const shift=axis===1 && zone===0 ? 80 : 0;
+        assert(Math.abs((Math.max(...coords)+Math.min(...coords))/2-size/2-shift)<1e-8);
       }
     }
     centred(0);
     for (const [route,zone] of [[out,1],[back,0]]) {
+      toggleZoom();
+      assert(snapshot().view.zoom>1);
       const passDesk=route===out && out[0][0]===-3;
       if(passDesk) toggleLow();
       assert(moveTo(route));
@@ -328,6 +355,7 @@ test('each area centres its own projected floor and clears its front on all cros
         update(1/60);
         const {cam,cover,steps} = snapshot();
         assert(Math.abs(cam-before)<=5/60+1e-8);
+        assert(zone ? cam>=before : cam<=before, `camera reversed at ${snapshot().pos} via ${route}`);
         assert(Math.abs(cover-Math.max(0,1-cam*1.25))<1e-8);
         moving ||= cover>0 && cover<1;
         if(!steps.length && cam===zone) break;
