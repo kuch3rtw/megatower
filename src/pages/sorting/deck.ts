@@ -85,7 +85,8 @@ async function cargo(name:Part) {
 export async function loadDeck(layers:Promise<Layers>) {
   const sprites = {} as Record<Part,HTMLImageElement>;
   const masks = new Map<Part,Awaited<ReturnType<typeof cargo>>>();
-  const masked = ['K_17','districtcargo','carrier','transfer','riser','port_1','port1','dispatch','optics','opticsPass','opticsReject'] as const;
+  const masked = ['K_17','districtcargo','carrier','transfer','riser','port_1','port1','dispatch','optics','opticsPass','opticsReject',
+    'indicator','indicatorLocked','turnArm','cctv','cctvLive','tally','tallyLive'] as const;
   const [sorting,vault,scene,shaft] = await Promise.all([
     room('sorting'),room('vault'),layers,liftWell(),
     ...masked.map(async name => masks.set(name,await cargo(name))),

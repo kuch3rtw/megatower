@@ -1,6 +1,7 @@
 """Build the two connected floors and bake their Shift camera passes."""
 import sys
 import random
+from mathutils import Matrix
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from sorting_kit import *
@@ -65,6 +66,17 @@ def bay(id):
     group(id+' / structure')
     return room['fixtures']
 
+def oriented(make,x,y,angle):
+    # Reuse the warehouse kit in local coordinates about its fixture centre.
+    before=set(sc.collection.objects)
+    result=make()
+    pivot=Matrix.Translation((x,-y,0))
+    transform=pivot @ Matrix.Rotation(angle,4,'Z') @ pivot.inverted()
+    bpy.context.view_layer.update()
+    for item in set(sc.collection.objects)-before:
+        item.matrix_world=transform @ item.matrix_world
+    return result
+
 def at(rect):
     a,b,c,d=rect
     return (a+b)/2,(c+d)/2
@@ -110,15 +122,14 @@ box(iron,1,-1.5,1.94,1.09,.135,.19)
 for y in (-1.71,-.18):
     for x in (.57,2.43):box(mint,x,y,.73,.11,.14,.08)
 x,y=at(s['power'])
-box(navy,x,y,.78,.87,.82,1.57,.05)
-box(iron,x,y+.418,.99,.69,.048,.87)
-box(warm,x,y+.446,1.2,.46,.03,.35)
-box(orange,x,y+.5,.89,.17,.13,.36)
-stamp(cream,'PWR',x,y+.46,.43,.154)
-desk(*at(s['desk']),2)
+generator(x,y)
+lamp((x+.41,y-.34,1.96),32,.52,(1,.56,.23),(x,y,.64))
+dispatch_post(s['post'],plan['turnstile'],plan['observation']['lens'])
+breaker(*at(s['breaker']),plan['controls']['disconnect'])
+release_panel(*plan['controls']['panel'])
+sx,sy=at(plan['desk'])
+oriented(lambda:desk(sx,sy,2,compact=True),sx,sy,-math.pi/2)
 stool(*plan['chair'])
-for a in [6.68,7.32]: box(steel,a,4,.019,.051,2.91,.039)
-for j in range(8): box(gold,6.51,2.79+.33*j,.02,.064,.175,.038)
 for j in range(9): box(gold,3.16+.38*j,5.55,.015,.254,.058,.02)
 lx,ly=plan['lift']
 for u in [-.46,.46]:
@@ -128,12 +139,12 @@ for j in (-1,1):
     box(warm,lx+j*.16,ly,.06,.375,.076,.02,rot=j*.6)
 stamp(white,'L0  /  01',4.5,9.69,-.61,.251)
 for j in range(4):
-    box(paper,3.73,7.23,1.093+j*.012,.299,.216,.009,.003,rot=rng.uniform(-.13,.13))
-for x in (3.99,5.01):
-    lamp((x,7.025,1.47),3,.49,(.16,.85,1),(x,7.61,1.05))
+    box(paper,sx-.23,sy+.76,1.093+j*.012,.299,.216,.009,.003,rot=rng.uniform(-.13,.13))
+for row in (8,9):
+    lamp((sx+.02,row,1.47),3,.49,(.16,.85,1),(sx-.6,row,1.05))
 # Fixed lamps spill onto the desk, crosswalk and floor below the conveyor.
-# Keep these out of the isolated parcel and moving shield passes.
-work_pool((4.25,8.52,3.8),(4,7.5,.9),1580,(.58,.9,1),61)
+# Keep these out of the isolated parcel and turnstile passes.
+work_pool((2.6,8.65,3.8),(2.45,8,.9),1580,(.58,.9,1),61)
 work_pool((8.5,8.5,4.6),(8,9,0),2800,(.37,.74,1),55)
 work_pool((3.65,5.25,4.87),(3.3,4,.9),2370,(1,.68,.39),59)
 work_pool((6.82,5.58,4.2),(6.1,4.81,0),1110,(.48,.81,1),47)
@@ -185,6 +196,12 @@ for side in [-1,1]:
     box(steel,last+side*.48,y,.52,.06,.082,1.04)
     box(orange,last+side*.48,y+.036,.78,.062,.025,.291)
 group('sorting / route')
+watch=plan['observation']
+cx,cy,cz=watch['lens']
+camera_lights=oriented(lambda:surveillance_camera(cx,cy,cz),cx,cy,2.12)
+moving('sorting / cctv',cx,cy,cz-1.51)
+monitor_lights=oriented(lambda:monitor_tally(*watch['monitor']),*watch['monitor'][:2],-math.pi/2)
+moving('sorting / tally',*watch['monitor'])
 rollers(dock,(dx+.47,dy),low,teal,.91)
 moving('sorting / dispatch',dx,dy,low)
 lenses=scan_head(line['scanner'],y,z,w)
@@ -212,8 +229,13 @@ for side in [-1,1]:
     moving('sorting / leaf '+str(side),x,y+side*.24,z)
 rollers((x-.4,y),(x+.4,y),z-.312,teal,.764)
 moving('sorting / carrier',x,y,z-.312)
-shield(*at(s['shield']))
-moving('sorting / shield',*at(s['shield']),0)
+bx,by=plan['controls']['disconnect']
+for state in ('indicator','indicatorLocked'):
+    breaker_signal(bx,by,state=='indicatorLocked')
+    moving('sorting / '+state,bx,by,.6)
+gx,gy=plan['turnstile']
+turnstile_arm(gx,gy+.18,.89)
+moving('sorting / turnArm',gx,gy+.18,.89)
 assets.carton(6.6,jy,.17,.81,.706,.61,1)
 moving('sorting / district cargo',6.6,jy,.17)
 briefcase(2.42,4,z)
@@ -252,7 +274,7 @@ for id,lights in {
         lamp(pos,power*(.32 if j==0 else .44),size,rgb,target)
     if id=='sorting':
         work_pool((3.65,5.25,4.87),(3.3,4,.9),850,(1,.66,.32),56)
-        work_pool((4.25,8.52,3.8),(4,7.5,.9),515,(.55,.88,1),57)
+        work_pool((2.6,8.65,3.8),(2.45,8,.9),515,(.55,.88,1),57)
         work_pool((8.5,8.5,4.6),(8,9,0),690,(.36,.71,1),52)
         work_pool((6.9,1.3,4.6),(6,2.4,0),645,(1,.37,.14),52)
         work_pool((1.5,-1.3,4.5),(1.6,-.6,0),635,(.34,.73,1),48)
@@ -316,13 +338,18 @@ animate('optics',[(f,line['scanner']+k*line['scanTravel'],4,z) for f,k in [(1,-1
 for side in (-1,1):
     animate('port '+str(side),[(f,port,ey+side*(.26+channel['leafTravel']*k),low)
         for f,k in [(1,0),(265,0),(279,1),(302,1),(316,0)]])
-animate('shield',[(1,7,3,0),(152,7,3,0),(197,7,5,0),(273,7,5,0),(325,7,3,0)])
 sc.frame_set(64)
+groups['sorting / indicatorLocked'].hide_viewport=True
+groups['sorting / indicatorLocked'].hide_render=True
 def asset_name(label):return label.replace(' ','').replace('-','_')
 poses={asset_name(label):dict(room=o.users_collection[0].name.split(' / ')[0],
       at=[round(q,4) for q in (o.location.x,-o.location.y,o.location.z)]) for label,o in pieces.items()}
 signals={'opticsPass':(.006,1,.115),'opticsReject':(1,.008,.003)}
-for signal in signals: poses[signal]=poses['optics']
+variants={'optics':(lenses,signals),
+          'cctv':(camera_lights,{'cctvLive':(1,.035,.005)}),
+          'tally':(monitor_lights,{'tallyLive':(1,.035,.005)})}
+for base,(_,states) in variants.items():
+    for signal in states: poses[signal]=poses[base]
 (out/'parts.json').write_text(json.dumps(poses,indent=2)+'\n')
 for label,f in [('Intake',1),('Scan',83),('Split',167),('Hold 09',350)]:sc.timeline_markers.new(label,frame=f)
 
@@ -331,6 +358,12 @@ for area in bpy.context.screen.areas:
         area.spaces.active.region_3d.view_perspective='CAMERA'
         area.spaces.active.overlay.show_overlays=False
         area.spaces.active.shading.color_type='MATERIAL'
+# The second wing shares the first wing's meshes and its single game sprite.
+twin=bpy.data.objects.new('Turnstile / opposite wing',None)
+twin.instance_type='COLLECTION'
+twin.instance_collection=groups['sorting / turnArm']
+twin.location.y=.36
+sc.collection.objects.link(twin)
 bpy.ops.file.pack_all()
 bpy.ops.wm.save_as_mainfile(filepath=str(out/'MEGATOWER-Sorting.blend'),compress=True)
 if '--draft' in sys.argv:
@@ -343,6 +376,7 @@ elif '--overview' in sys.argv:
     sc.render.filepath=str(out/'overview.webp')
     bpy.ops.render.render(write_still=True)
 else:
+    twin.hide_render=True
     only=sys.argv[sys.argv.index('--deck')+1] if '--deck' in sys.argv else None
     if only and only not in rooms:raise ValueError(only)
     for id,room in rooms.items():
@@ -373,13 +407,14 @@ else:
         for key,col in groups.items():
             col.hide_render=key not in [root.users_collection[0].name,poses[asset_name(label)]['room']+' / lights']
         name=asset_name(label)
-        if '--channel' in sys.argv and name not in ('port1','port_1','cover','dispatch','optics'): continue
+        if '--channel' in sys.argv and name not in ('port1','port_1','cover','dispatch','optics','cctv','tally','turnArm','indicator','indicatorLocked'): continue
         x,y,z=root.location
         frame(cams['sorting'],(x,-y,z+.6),(384,384))
         sc.cycles.samples=10
         render_room(out,name)
-        if name=='optics':
-            # Keep the same head, depth and camera. Only the lenses change.
+        if name in variants:
+            lenses,signals=variants[name]
+            # Keep the same geometry, depth and camera. Only the lenses change.
             idle=[lens.active_material for lens in lenses]
             for signal,color in signals.items():
                 light=mat(signal,color,emit=4)
@@ -390,6 +425,8 @@ else:
             for lens,material in zip(lenses,idle):lens.active_material=material
     if '--channel' in sys.argv:sys.exit(0)
     for col in groups.values():col.hide_render=False
+    groups['sorting / indicatorLocked'].hide_render=True
+    twin.hide_render=False
     frame(cam,[2,-.5,-.1],(2880,2688))
     sc.cycles.samples=8
     sc.render.filepath=str(out/'overview.webp')

@@ -15,6 +15,7 @@ import { createSilhouette } from '../../shared/ren/tap';
 
 type Frame = {
   pos:number[]; next?:number[]; heading:number; time:number; low:boolean; dark:boolean;
+  switchedAt?:number;
   interception?:{elapsed:number; pickupStart:number};
   carrying:boolean; visible:boolean; scale:number; hole:number[];
   layout: {rail:number[][]; vent:number[][]};
@@ -63,7 +64,9 @@ export async function createRunner({sorting,vault}: Layers) {
     if (concealed) return;
     const scan = state.interception;
     const lifting = scan && scan.elapsed >= scan.pickupStart;
-    const effect = scan && {
+    const effect = state.switchedAt !== undefined ? {
+      kind:'scan' as const, p:cell, q:point(plan.controls.disconnect), t:state.switchedAt
+    } : scan && {
       p:cell, q:{x:cell.x,y:cell.y-1}, t:time-scan.elapsed+(lifting ? scan.pickupStart : 0),
       ...(lifting ? {kind:'use' as const,item:'case' as const} : {kind:'scan' as const})
     };
@@ -109,9 +112,6 @@ export async function createRunner({sorting,vault}: Layers) {
     reset() { crew=new Crew(); motion=new RenMotion(kit); silhouette.clear(); },
     actorOpacity(pos:number[],actor:number[],quiet:boolean) {
       return Math.max(.55,propOpacity(point(pos),point(actor),245,50,quiet));
-    },
-    shieldOpacity(pos:number[],cart:number,quiet:boolean) {
-      return propOpacity(point(pos),{x:7,y:cart},2.7/unit,96,quiet);
     },
   };
 }

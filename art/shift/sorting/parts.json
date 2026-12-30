@@ -1,4 +1,20 @@
 {
+  "cctv": {
+    "room": "sorting",
+    "at": [
+      2.32,
+      6.55,
+      1.05
+    ]
+  },
+  "tally": {
+    "room": "sorting",
+    "at": [
+      3.18,
+      9.0,
+      1.6
+    ]
+  },
   "dispatch": {
     "room": "sorting",
     "at": [
@@ -71,12 +87,28 @@
       0.28
     ]
   },
-  "shield": {
+  "indicator": {
     "room": "sorting",
     "at": [
-      7.0,
-      3.0,
-      0.0
+      8.0,
+      2.56,
+      0.6
+    ]
+  },
+  "indicatorLocked": {
+    "room": "sorting",
+    "at": [
+      8.0,
+      2.56,
+      0.6
+    ]
+  },
+  "turnArm": {
+    "room": "sorting",
+    "at": [
+      3.39,
+      7.18,
+      0.89
     ]
   },
   "districtcargo": {
@@ -117,6 +149,22 @@
       3.22,
       4.0,
       1.17
+    ]
+  },
+  "cctvLive": {
+    "room": "sorting",
+    "at": [
+      2.32,
+      6.55,
+      1.05
+    ]
+  },
+  "tallyLive": {
+    "room": "sorting",
+    "at": [
+      3.18,
+      9.0,
+      1.6
     ]
   }
 }

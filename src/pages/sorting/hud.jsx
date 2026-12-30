@@ -50,8 +50,8 @@ function Overlay({screen, state, mission, layout, history, close}) {
         <p>Коснись пола, чтобы идти. Коснись идущего Рэна, чтобы остановить его. Коснись ещё раз, чтобы сменить позу, продолжить или отменить путь.</p>
         <p>Удерживай палец 250 мс и веди по полу. Пока выбираешь путь, время стоит. На ручной паузе можно добавить к маршруту ещё один участок.</p>
         <p>Свайп или правая кнопка мыши сдвигает камеру. Два пальца или колесо меняют масштаб. Кнопка кадра возвращает вид на текущую область.</p>
-        <p>Кейс без накладной проверяет оператор. Его можно отвлечь шумом привода. Отклонённый кейс отправят в хранилище №09.</p>
-        <p>«Тихо» позволяет присесть. Свет и щит управляются дистанционно. Тихие шаги не слышны. Знак вопроса означает проверку, восклицательный знак — погоню. Если скрыться, патруль проверит последнее место, где тебя видели.</p>
+        <p>Кейс без накладной проверяет оператор. Рубильник освещения закреплён на перилах за дальним штабелем. Отключить его можно один раз за смену. Когда погаснет свет, оператор выйдет к генератору. Нажми на панель сканера, пока он занят. Отклонённый кейс отправят в хранилище №09.</p>
+        <p>«Тихо» позволяет присесть. Оператор следит за выдачей через камеру и видит поверх мониторов. В приседе можно укрыться за экранами. У турникета остаётся просвет. За пределами поста оператор слышит шаги. Тихие шаги не слышны. Знак вопроса означает проверку, восклицательный знак — погоню. Если скрыться, патруль проверит последнее место, где тебя видели.</p>
       </>}
       {screen==='restart' && <p>Текущий маршрут и состояние линии будут сброшены.</p>}
     </div>
@@ -64,12 +64,11 @@ function Overlay({screen, state, mission, layout, history, close}) {
 
 function Hud({store, mission, open, close, layout, history}) {
   const state = store.useSnapshot();
-  const {panel, job, zone, visible, hidden, screen, paused, moving, dark, low, cartDisabled} = state;
+  const {panel, job, zone, visible, hidden, screen, paused, moving, low, canCut} = state;
   const done = state.finished;
   const status = state.selecting || (job==='caught' ? 'Задержан' : done ? 'Смена завершена' : paused ? 'Пауза' : hidden ? 'В укрытии' :
     state.threat || (moving ? 'В пути' : 'Вне обзора'));
   const [label,act] = panel.first ?? [];
-  const [noiseLabel,noise] = panel.second ?? [];
   return <>
     <main>
       <MissionHeader area={zone ? '09' : '01'}/>
@@ -77,7 +76,6 @@ function Hud({store, mission, open, close, layout, history}) {
       <div id="stage"/>
       <footer>
         <div className="feedback">
-          {noise && <Button id="alt" onClick={noise}>{noiseLabel}</Button>}
           <Toast/>
         </div>
         <div id="playing">
@@ -92,10 +90,9 @@ function Hud({store, mission, open, close, layout, history}) {
           </div>
           <div id="controls" className="slots" style={{visibility:done ? "hidden" : "visible"}}>
             <QuietButton quiet={low} onClick={mission.toggleLow}/>
-            <Button id="lamp" pressed={dark} onClick={mission.light}><ShiftIcon name="optic"/>{dark?'Вкл. свет':'Выкл. свет'}</Button>
-            <Button id="cart" disabled={cartDisabled} onClick={mission.shift}>
-              <ShiftIcon name="armor"/>Щит
-            </Button>
+            {state.breakerNearby && <Button id="lamp" data-locked={state.breakerLocked} disabled={!canCut} onClick={()=>mission.order('cut')}>
+              <ShiftIcon name="optic"/>{state.breakerLocked?'Заблокирован':'Отключить свет'}
+            </Button>}
           </div>
         </div>
       </footer>
@@ -128,15 +125,15 @@ export function mountHud(mission, layout) {
     const goal=done ? panel.desc : job==='carry' ? 'Вернись с кейсом в лифт' : 'Забери кейс К-17 и вернись в лифт';
     summary.publish({full:goal,current:goal,intel:'',danger:false});
     const advice = {
-      intro: panel.second ? 'К-17 придёт первым' : 'Оператор отошёл от стола',
-      incoming: panel.second ? 'Сканер проверяет К-17' : 'Оператор у щита',
+      intro: panel.restoring ? 'Оператор идёт к генератору' : 'К-17 придёт первым',
+      incoming: panel.restoring ? 'Оператор идёт к генератору' : 'Сканер проверяет К-17',
       hold: panel.desc,
       transfer: panel.desc,
       vault: state.zone ? 'Коснись кейса на тумбе' : 'Найди вход в №09',
       carry: state.zone ? 'Вернись в сортировку' : 'Иди к жёлтым стрелкам у лифта',
     };
     const warning = !done && {
-      'На виду':'Уйди из сектора', 'Погоня':'Скройся за укрытием', 'Захват':'Разорви контакт', 'Ищет Рэна':'Охрана потеряла след'
+      'Вызов охраны':'Оператор вызвал охрану', 'На виду':'Уйди из сектора', 'Погоня':'Скройся за укрытием', 'Захват':'Разорви контакт', 'Ищет Рэна':'Охрана потеряла след'
     }[state.threat];
     const text=warning || message || (mode==='full' ? advice[job] : '') || '';
     toast.publish({full:text,current:text,hidden:!text || mode==='off'});

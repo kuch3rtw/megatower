@@ -6,6 +6,7 @@ import { test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { depthQueue } from '../src/pages/shift/occlusion.ts';
+import { PostObserver, PostGuard } from '../src/entities/shift/model/post-guard.ts';
 import { createMission } from '../src/pages/sorting/mission.js';
 const m = JSON.parse(readFileSync(new URL('../src/pages/sorting/layout.json', import.meta.url)));
 function fixture(menu,view) {
@@ -26,7 +27,7 @@ function fixture(menu,view) {
   return { ...mission, handlers, c: screen };
 }
 test('routing K-17, operator shifts and extraction via every crossing', () => {
-  const { reset, startLoad, update, sound, snapshot, moveTo, order, light } = fixture();
+  const { reset, startLoad, update, snapshot, moveTo, order, toggleLow } = fixture();
 
   function wait(seconds) {
     for (let i = 0; i < seconds * 30; i++) update(1 / 30);
@@ -44,22 +45,22 @@ test('routing K-17, operator shifts and extraction via every crossing', () => {
     update(1 / 30);
     assert.equal(snapshot().staff, 'sit');
   }
-  for (const option of ['noise', 'during', 'bridge', 'rails', 'shaft']) {
+  for (const option of ['blackout', 'during', 'bridge', 'rails', 'shaft']) {
     reset();
     assert.equal(snapshot().staff, 'sit');
-    if (option === 'noise') {
-      sound();
-      wait(50);
-      assert.equal(snapshot().staff, 'fix');
+    if (option === 'blackout' || option === 'during') {
+      wait(15.6); // Cross after the patrol passes the junction.
+      order('cut');
+      wait(option === 'blackout' ? 3.4 : 1.8);
+      assert.equal(snapshot().staff,option === 'blackout' ? 'rise' : 'sit');
     }
     startLoad();
     wait(5.5);
     assert.equal(snapshot().job, 'hold');
     assert.equal(snapshot().regular, -1);
-    if (option === 'during') sound();
-    if (option === 'noise' || option === 'during') {
-      light();
-      wait(option === 'noise' ? 1 : .4);
+    if (option === 'blackout' || option === 'during') {
+
+      if (option === 'during') wait(1.6);
       order('scan');
       for (let i=0; i<300 && snapshot().job!=='carry'; i++) update(1/30);
       assert.equal(snapshot().job,'carry',option);
@@ -74,8 +75,8 @@ test('routing K-17, operator shifts and extraction via every crossing', () => {
     assert(snapshot().number > 8);
     // Wait for the patrol to pass, then keep moving instead of standing
     // beside the scanner for 18 seconds after every command.
-    light();
-    wait({bridge:0,rails:1,shaft:1}[option]);
+
+    wait({bridge:.5,rails:11,shaft:1}[option]);
     function arrive(delay) {
       for (let i=0; i<900 && snapshot().steps.length; i++) update(1/30);
       wait(delay);
@@ -83,7 +84,12 @@ test('routing K-17, operator shifts and extraction via every crossing', () => {
       assert.notEqual(snapshot().job,'caught',option);
     }
     assert.equal(snapshot().job, 'vault');
+    if (option === 'rails') toggleLow();
     assert(moveTo(option === 'bridge' ? [[1, -5]] : option === 'rails' ? [[-3, -1]] : m.vent));
+    if (option === 'rails') {
+      wait(95/30);
+      toggleLow();
+    }
     arrive(.4);
     assert.equal(snapshot().zone, 1);
     assert.equal(snapshot().cam, 1);
@@ -136,7 +142,7 @@ test('single finger route, pan, pinch and mouse', () => {
     });
   }
   const a = [6, 8],
-    b = [3, 8];
+    b = [4, 8];
   begin();
   send('down', 0, a);
   send('up', 115, a, 8);
@@ -200,7 +206,8 @@ test('sorting keeps the original first turn and walks around both closed bridge 
   assert.deepEqual(snapshot().steps.slice(-9), [
     [2,-1], [1,-1], [1,-2], [2,-2], [2,-3], [2,-4], [1,-4], [1,-5], [2,-5]
   ]);
-  assert.equal(moveTo([[7,3]]), false);
+  assert.equal(moveTo([[7,3]]), true);
+  assert.equal(moveTo([plan.chair]),false);
   assert.equal(moveTo([m.lift]), true);
   assert.deepEqual(snapshot().steps, []);
 });
@@ -257,8 +264,8 @@ test('each area centres its own projected floor and clears its front on all cros
     [[[-3,-1]], [[-2,2]]],
     [m.vent, [...m.vent].reverse()]
   ]) {
-    const {snapshot, moveTo, update, prepareFrame, c, light} = fixture();
-    light();
+    const {snapshot, moveTo, update, prepareFrame, c, toggleLow} = fixture();
+
     if (out === m.vent) for (let i=0;i<330;i++) update(1/60);
     function centred(zone) {
       prepareFrame();
@@ -278,9 +285,12 @@ test('each area centres its own projected floor and clears its front on all cros
     }
     centred(0);
     for (const [route,zone] of [[out,1],[back,0]]) {
+      const passDesk=route===out && out[0][0]===-3;
+      if(passDesk) toggleLow();
       assert(moveTo(route));
       let moving = false;
       for(let i=0;i<600;i++){
+        if(passDesk && i===185) toggleLow();
         const before = snapshot().cam;
         update(1/60);
         const {cam,cover,steps} = snapshot();
@@ -317,15 +327,20 @@ test('fullscreen viewport keeps the same target under a zoom, with HUD to the si
   assert.deepEqual(snapshot().steps.at(-1),[6,8]);
 });
 
-test('sorting HUD keeps the noise diversion separate from shield travel and pause', () => {
-  const {hud,shift,update,toggleRun,reset} = fixture();
-  update(2);
+test('the breaker requires a walk and stops with the game clock', () => {
+  const {hud,order,update,toggleRun,reset,snapshot} = fixture();
+  assert(!hud().breakerNearby);
+  for(let i=0;i<75;i++) update(.1);
+  order('cut');
+  assert.equal(snapshot().steps.length,10);
+  assert.deepEqual(snapshot().steps.at(-1),plan.controls.cut);
+  assert(!hud().dark);
+  toggleRun();update(4);
+  assert.deepEqual(snapshot().pos,m.lift);
+  toggleRun();
+  for(let i=0;i<40;i++) update(.1);
   assert.equal(hud().time,0);
-  assert.equal(hud().panel.second[0],'Шум у щита');
-  shift();
-  assert(hud().cartDisabled);
-  update(2);
-  assert(!hud().cartDisabled);
+  assert(hud().dark && !hud().canCut && hud().breakerLocked && hud().breakerNearby);
   hud().panel.first[1]();
   update(1.5);
   assert.equal(hud().time,1);
@@ -361,7 +376,7 @@ function controls() {
 test('stop holds the exact position, the line keeps running and only another tap opens the menu',()=>{
   const g=controls();
   g.startLoad();
-  g.tap([3,8]);
+  g.tap([4,8]);
   g.update(.1);
   const {pos,steps}=g.snapshot();
   assert.equal(g.self(),undefined);
@@ -393,7 +408,7 @@ test('a moving press stays a stop if Ren reaches the destination before release'
   assert.equal(g.hud().moving,false);
 });
 
-test('an invalid command preserves the current or saved walk and the shield can block resumption',()=>{
+test('an invalid command preserves the current or saved walk',()=>{
   const g=controls();
   g.moveTo([[7,5]]);
   g.update(.1);
@@ -404,19 +419,12 @@ test('an invalid command preserves the current or saved walk and the shield can 
   g.stop();
   g.tap([7,7]);
   assert(g.hud().canResume);
-  g.shift();
-  g.update(2);
-  g.self().resume();
-  assert.equal(g.hud().moving,false);
-  assert.match(g.hud().message,/закрыт/);
-  g.shift();
-  g.update(2);
   g.self().resume();
   assert.deepEqual(g.snapshot().steps,steps);
   g.stop();
-  g.tap([3,8]);
+  g.tap([4,8]);
   assert(!g.hud().canResume);
-  assert.deepEqual(g.snapshot().steps.at(-1),[3,8]);
+  assert.deepEqual(g.snapshot().steps.at(-1),[4,8]);
 });
 
 test('holding pauses only the preview, preserves a manual pause and appends the chosen leg',()=>{
@@ -425,7 +433,7 @@ test('holding pauses only the preview, preserves a manual pause and appends the 
     const g=controls();
     g.startLoad();
     g.moveTo([[6,9]]);
-    g.send('down',[3,8]);
+    g.send('down',[4,8]);
     vi.advanceTimersByTime(249);
     g.update(.1);
     const {pos,steps}=g.snapshot();
@@ -435,15 +443,15 @@ test('holding pauses only the preview, preserves a manual pause and appends the 
     g.update(6);
     assert.deepEqual(g.snapshot().pos,pos);
     assert.equal(g.snapshot().job,'incoming');
-    g.send('cancel',[3,8]);
+    g.send('cancel',[4,8]);
     assert.deepEqual(g.snapshot().steps,steps);
     assert(!g.hud().paused && !g.hud().selecting);
     g.toggleRun();
-    g.send('down',[3,8]);
+    g.send('down',[4,8]);
     vi.advanceTimersByTime(250);
-    g.send('up',[3,8]);
+    g.send('up',[4,8]);
     assert.deepEqual(g.snapshot().steps.slice(0,steps.length),steps);
-    assert.deepEqual(g.snapshot().steps.at(-1),[3,8]);
+    assert.deepEqual(g.snapshot().steps.at(-1),[4,8]);
     g.update(6);
     assert(g.hud().paused);
     assert.deepEqual(g.snapshot().pos,pos);
@@ -454,14 +462,16 @@ test('holding pauses only the preview, preserves a manual pause and appends the 
 });
 
 test('the scanner requires distraction and an interrupted approach never takes the case',()=>{
-  const g=controls();
-  g.light();
+  const g=operatorRun();
+  g.ticks(94);
+  g.moveTo([plan.controls.cut]); g.ticks(41);
   g.startLoad();
   for(let i=0;i<55;i++) g.update(.1);
   g.tap([3.48,4],1.22);
   assert(!g.hud().moving);
   assert.equal(g.hud().panel.first,undefined);
-  g.sound();
+  g.order('cut');
+  for(let i=0;i<13;i++) g.update(.1);
   g.tap([3.48,4],1.22);
   assert.deepEqual(g.snapshot().steps.at(-1),[4,5]);
   g.update(.1);
@@ -475,9 +485,9 @@ test('the scanner requires distraction and an interrupted approach never takes t
 test('one scanner tap plays the gesture, advances K-17 and picks up without a second order',()=>{
   const g=controls();
   const ticks = n => { for(let i=0;i<n;i++) g.update(.1); };
-  g.light(); g.sound(); ticks(2); g.startLoad(); ticks(71);
+  ticks(75); g.order('cut'); ticks(41); g.startLoad(); ticks(46);
   g.tap([3.48,4],1.22);
-  ticks(32);
+  ticks(24);
   assert.equal(g.snapshot().job,'transfer');
   g.toggleRun(); ticks(30); g.toggleRun();
   ticks(18);
@@ -486,11 +496,11 @@ test('one scanner tap plays the gesture, advances K-17 and picks up without a se
   ticks(3);
   assert.equal(g.snapshot().job,'carry');
   assert.deepEqual(g.snapshot().pos,[4,5]);
-  assert.equal(g.snapshot().staff,'back');
+  assert.equal(g.snapshot().staff,'fix');
   assert(g.snapshot().regular>=0);
 });
 
-test('resuming a plan never replays a special crossing or cuts through a shield',()=>{
+test('resuming a plan never replays a special crossing and keeps the original endpoint',()=>{
   const g=controls();
   g.moveTo(m.vent);
   g.update(.1);
@@ -504,35 +514,88 @@ test('resuming a plan never replays a special crossing or cuts through a shield'
   g.update(.2);
   assert.deepEqual(g.snapshot().pos,[6.65,5]);
   g.stop();
-  g.shift();
-  g.update(2);
   g.self().resume();
-  assert.equal(g.hud().moving,false);
-  assert(g.moveTo([[6,5]]));
-  assert.deepEqual(g.snapshot().steps,[[6,5]]);
+  assert.deepEqual(g.snapshot().steps,[[7,5]]);
 });
 
-test('muting does not silence the drive for a guard and a noise is not a sighting',()=>{
-  const game=fixture();
+test('the turnstile is staff-only, and walking to the breaker does not broadcast a noise',()=>{
+  const game=operatorRun();
   game.toggleSound();
-  game.sound();
-  const first=game.snapshot().guards;
-  assert.deepEqual(first[0].sound,{x:6,y:3});
-  assert.equal(first[1].sound,undefined);
-  assert.equal(first[0].last,undefined);
-  game.toggleRun();
-  game.update(1);
-  assert.deepEqual(game.snapshot().guards,first);
-  game.toggleRun();
-  for(let i=0;i<80;i++) game.update(.05);
-  const investigating=game.snapshot().guards[0];
-  assert.deepEqual(investigating.pos,first[0].sound);
-  assert.equal(investigating.last,undefined);
-  for(let i=0;i<90;i++) game.update(.05);
-  const resumed=game.snapshot().guards[0];
-  assert.equal(resumed.sound,undefined);
-  assert.notDeepEqual(resumed.pos,investigating.pos);
-  assert.equal(resumed.last,undefined);
+  assert(!game.moveTo([plan.chair]));
+  game.ticks(75);
+  game.tap(plan.controls.disconnect,1.08);
+  game.ticks(40);
+  assert.deepEqual(game.snapshot().pos,plan.controls.cut);
+  assert(game.hud().dark);
+  for(const guard of game.snapshot().guards) {
+    assert.equal(guard.sound,undefined);
+    assert.equal(guard.last,undefined);
+  }
+  game.until(s=>!s.watch.inside);
+  assert.deepEqual(game.snapshot().operator.map(Math.round),[4,7]);
+});
+
+test('the hatch above the breaker still takes Ren through the shaft',()=>{
+  const game=controls();
+  game.tap(m.vent[0]);
+  assert.deepEqual(game.snapshot().steps.slice(-2),m.vent);
+});
+
+test('the first rush to the breaker crosses the patrol and cannot guarantee a pickup',()=>{
+  const g=operatorRun();
+  g.order('cut');
+  g.until(s=>s.guards[0].last);
+  assert(!g.hud().dark);
+  g.until(s=>s.job==='caught');
+  g.reset();
+  assert(g.hud().canCut && !g.hud().breakerLocked);
+});
+
+test('stopping before the breaker leaves the light on and the operator seated',()=>{
+  const g=operatorRun();
+  g.order('cut');
+  g.ticks(5);
+  g.stop();
+  g.ticks(40);
+  assert(!g.hud().dark && g.hud().canCut);
+  assert(g.snapshot().watch.live);
+  assert(!g.hud().canResume);
+});
+
+test('a seated operator sees over the desk, with a safe lift and a low bypass',()=>{
+  for(const quiet of [true,false]){
+    const g=operatorRun();
+    if(quiet) g.toggleLow();
+    const seen=(x,y)=>g.visibleCells(0).some(({p})=>p.x===x && p.y===y);
+    assert(!seen(...m.lift));
+    assert(seen(4,5));
+    assert.equal(seen(4,8),!quiet);
+    assert(seen(4,7));
+    assert.equal(seen(5,7),!quiet);
+    g.moveTo([[4,8]]);
+    g.until(s=>!s.steps.length);
+    g.ticks(5);
+    assert.deepEqual(g.snapshot().pos,[4,8]);
+    assert(g.snapshot().watch.inside && !g.snapshot().watch.heard);
+    assert.equal(g.snapshot().watch.reporting,!quiet);
+    assert.equal(!!g.snapshot().guards[0].last,!quiet);
+  }
+});
+
+test('the operator turns to a nearby step after crossing the turnstile',()=>{
+  const g=operatorRun();
+  g.ticks(30);
+  g.startLoad();
+  g.ticks(50);
+  g.moveTo([[4,7]]);
+  g.until(s=>s.watch.heard);
+  assert(!g.snapshot().watch.inside && !g.snapshot().watch.live);
+  assert.deepEqual(g.snapshot().watch.heard,{x:4,y:7});
+  assert(!g.snapshot().watch.reporting);
+  const position=g.snapshot().operator;
+  g.ticks(3);
+  assert.deepEqual(g.snapshot().operator,position);
+  g.until(s=>!s.watch.heard);
 });
 
 test('the patrol recognises, reacts, then holds Ren before detention, even without drawing',()=>{
@@ -557,11 +620,12 @@ test('the patrol recognises, reacts, then holds Ren before detention, even witho
 
 test('turning out of view leaves the guard at the last witnessed location and the line keeps running',()=>{
   const game=fixture();
+  for(let i=0;i<20;i++) game.update(.1);
   game.startLoad();
   game.moveTo([[6,5]]);
   for(let i=0;i<60 && game.hud().threat!=='Погоня';i++) game.update(.1);
   assert.equal(game.hud().threat,'Погоня');
-  game.light();
+
   game.moveTo([m.lift]);
   let last;
   for(let i=0;i<220;i++){
@@ -586,15 +650,17 @@ test('floor highlights sample both posts, update for posture and power, and neve
   assert(cells(0).includes('5,1'));
   assert(cells(1).includes('1,-7'));
   assert(!cells(0).includes('4,1')); // low cargo
-  assert(!cells(0).includes('7,3')); // shield
+  assert(!cells(0).includes('9,3')); // breaker
   game.toggleLow();
   assert(!cells(0).includes('5,1'));
   assert(!cells(1).includes('1,-7'));
   game.toggleLow();
   assert(cells(0).includes('6,0'));
-  game.light();
-  assert(!cells(0).includes('6,0'));
   assert.deepEqual(game.snapshot().guards,before);
+  for(let i=0;i<75;i++) game.update(.1);
+  game.order('cut');
+  for(let i=0;i<40;i++) game.update(.1);
+  assert(game.hud().dark && !cells(0).includes('6,0'));
 });
 
 test('sight tiles turn red on pursuit, not on the first glimpse or in the other room',()=>{
@@ -607,7 +673,7 @@ test('sight tiles turn red on pursuit, not on the first glimpse or in the other 
   assert.equal(game.hud().threat,'Погоня');
   assert(game.visibleCells(0).some(({p,high})=>p.x===6 && p.y===5 && high));
   assert(game.visibleCells(1).every(c=>!c.high));
-  game.light();
+
   game.moveTo([m.lift]);
   for(let i=0;i<80 && game.hud().threat!=='Ищет Рэна';i++) game.update(.05);
   assert.equal(game.hud().threat,'Ищет Рэна');
@@ -664,14 +730,14 @@ test('the scanner releases forward on the belt and stops above the crawl space',
 test('arriving before K-17 does not reset delivery or queue an early pickup', () => {
   const game=fixture();
   game.reset();
-  game.light();
+
   game.startLoad();
   const ticks = n => { for(let i=0;i<n;i++) game.update(.1); };
-  ticks(10);
+  ticks(102);
   game.moveTo([[1,-5]]);
-  ticks(100);
+  ticks(84);
   game.moveTo([[-1,-5]]);
-  ticks(91);
+  ticks(9);
   assert.equal(game.snapshot().zone,1);
   assert.equal(game.snapshot().job,'transfer');
   game.order('take');
@@ -754,7 +820,7 @@ test('pickup guard stays locked on ordinary traffic and opens only for scanner a
   assert.equal(freightFrame('carry','scanner',1,1).cover[2],h);
 });
 
-test('taps on the channel keep normal move orders, including the shield crossing',()=>{
+test('taps on the channel keep normal move orders, including the former rails',()=>{
   const game=controls();
   for(const p of [...plan.line.channel.grates,plan.line.channel.window]) {
     if(p[1]<0) continue;
@@ -764,7 +830,7 @@ test('taps on the channel keep normal move orders, including the shield crossing
     assert.deepEqual(game.snapshot().steps.at(-1),p);
     assert.equal(game.snapshot().staff,'sit');
   }
-  game.reset(); game.light();
+  game.reset();
   for(let i=0;i<10;i++)game.update(.1);
   game.moveTo([[1,-5]]);
   for(let i=0;i<100;i++)game.update(.1);
@@ -811,7 +877,7 @@ test('retracted far leaf is behind both loads and the scanner follows actor dept
   const mission=fixture(undefined,{
     context:new Proxy({}, {get:()=>noop}),
     actor:{queue:depthQueue,reset:noop,draw:noop,operator:noop,guard:(_,i)=>order.push('guard'+i),
-      actorOpacity:()=>1,shieldOpacity:()=>1},
+      actorOpacity:()=>1},
     deck:{shaft:noop,vault:noop,sorting:noop,overlays:[],part:(_,name)=>order.push(name)}
   });
   const before=(a,b)=>assert(order.includes(a) && order.indexOf(a)<order.indexOf(b),order.join(','));
@@ -845,4 +911,213 @@ test('retracted far leaf is behind both loads and the scanner follows actor dept
   }
   assert.equal(loads.size,2);
   assert.equal(sides.size,2);
+});
+
+function operatorRun() {
+  const g=controls();
+  function ticks(n) { for(let i=0;i<n;i++) g.update(.1); }
+  function until(predicate,limit=350) {
+    for(let i=0;i<limit && !predicate(g.snapshot());i++) ticks(1);
+    assert(predicate(g.snapshot()),JSON.stringify(g.snapshot()));
+  }
+  return {...g,ticks,until};
+}
+
+test('generator repair is finite, runs once and leads directly to the waiting scanner',()=>{
+  const g=operatorRun();
+  g.ticks(68);
+  g.tap(plan.controls.disconnect,1.08); g.ticks(41); g.startLoad();
+  g.moveTo([m.lift]);
+  g.until(s=>s.staff==='fix');
+  assert.deepEqual(g.snapshot().operator,plan.controls.restore);
+  g.ticks(40);
+  g.order('cut');
+  g.toggleRun(); g.ticks(100);
+  assert.equal(g.snapshot().staff,'fix');
+  g.toggleRun();
+  g.until(s=>s.signal==='spent',38);
+  assert.equal(g.snapshot().staff,'check');
+  assert(g.hud().breakerLocked && !g.hud().dark && !g.hud().canCut);
+  g.tap(plan.controls.disconnect,1.08);
+  assert.match(g.hud().message,/заблокирован/);
+  assert(!g.hud().moving);
+  assert.equal(g.hud().panel.first,undefined);
+  assert.equal(g.hud().panel.second,undefined);
+  g.until(s=>{
+    assert(s.operator[1]<=6);
+    assert.equal(s.job,'hold');
+    return s.staff==='inspect';
+  });
+  assert.deepEqual(g.snapshot().operator,plan.controls.scan);
+  g.until(s=>s.job==='vault');
+  g.ticks(260);
+  assert(g.snapshot().number>=2);
+  assert.equal(g.snapshot().staff,'sit');
+  assert.equal(g.snapshot().job,'vault');
+  g.reset();
+  assert.equal(g.snapshot().signal,'ready');
+  assert.equal(g.snapshot().regular,-1);
+});
+
+test('early blackout expires even without a load, and a new hold redirects the returning worker',()=>{
+  for (const delay of [50,67,103,500]) {
+    const g=operatorRun();
+    g.ticks(68);g.order('cut');g.ticks(41);
+    g.moveTo([m.lift]);g.ticks(delay);
+    if(delay===500) assert.equal(g.snapshot().staff,'sit');
+    g.startLoad();
+    g.until(s=>s.job==='hold');
+    if(delay===67) assert.equal(g.snapshot().staff,'fix');
+    if(delay===103) assert.equal(g.snapshot().staff,'check');
+    if(delay===500) assert.equal(g.snapshot().staff,'rise');
+    g.until(s=>s.job==='vault');
+    assert.equal(g.snapshot().staff,'sit');
+    assert.equal(g.snapshot().signal,'spent');
+  }
+});
+
+test('a blackout preempts inspection but cannot reverse a committed delivery',()=>{
+  for(const interrupt of [true,false]){
+    const g=operatorRun();
+    g.ticks(128);g.moveTo([plan.controls.cut]);g.ticks(41);
+    g.startLoad();
+    g.until(s=>s.staff==='inspect');
+    if(!interrupt) g.until(s=>s.job==='transfer');
+    g.order('cut');
+    g.moveTo([m.lift]);
+    if(interrupt){
+      g.until(s=>s.staff==='fix');
+      assert.equal(g.snapshot().job,'hold');
+      assert.deepEqual(g.snapshot().operator,plan.controls.restore);
+    } else assert.equal(g.snapshot().job,'transfer');
+    g.until(s=>s.job==='vault');
+    g.until(s=>s.staff==='sit');
+  }
+});
+
+test('restoring power cancels an approach but never rolls back a panel press',()=>{
+  for(const delay of [46,95,96,97]){
+    const g=operatorRun();
+    g.ticks(delay===46 ? 75 : delay===97 ? 68 : 62);
+    g.order('cut');g.ticks(41);g.startLoad();g.ticks(delay);
+    g.tap(plan.controls.panel,.92);
+    assert.deepEqual(g.snapshot().steps.at(-1),plan.controls.scan);
+    g.until(s=>s.signal==='spent');
+    if(delay>=97) {
+      assert.equal(g.snapshot().job,'hold');
+      assert(!g.hud().moving && !g.hud().canResume);
+      g.moveTo([[4,4]],true);
+      g.until(s=>s.job==='vault');
+    } else {
+      g.until(s=>s.job==='carry');
+      assert(g.snapshot().regular>=0);
+      if(delay===95) g.ticks(1);
+      g.order('exit');
+      g.until(s=>s.job==='done');
+    }
+  }
+});
+
+test('one live feed protects the six handoff tiles, not the lift or the crawl space',()=>{
+  const g=operatorRun();
+  const tiles=()=>g.visibleCells(0).map(({p})=>[p.x,p.y].join());
+  const apron=['3,5','4,5','5,5','3,6','4,6','5,6'];
+  g.toggleLow();
+  assert(g.snapshot().watch.live);
+  assert(apron.every(k=>tiles().includes(k)));
+  assert(!tiles().includes('8,9') && !tiles().includes('4,4'));
+  assert.equal(tiles().length,new Set(tiles()).size);
+  g.toggleLow();g.ticks(68);
+  g.order('cut');g.ticks(41);
+  g.moveTo([m.lift]);
+  assert(!g.snapshot().watch.live);
+  g.until(s=>s.staff==='fix');
+  assert(!tiles().includes('4,5'));
+  g.until(s=>s.staff==='sit');
+  assert(g.snapshot().watch.live && tiles().includes('4,5'));
+  assert(!g.snapshot().guards[0].last);
+});
+
+test('same approach leaves a radio sighting only at a staffed post, hiding freezes the report',()=>{
+  for (const away of [false,true]) {
+    const g=operatorRun();
+    g.ticks(128);
+    if(away) g.order('cut');
+    else g.moveTo([plan.controls.cut]);
+    g.ticks(97);
+    g.tap([4,5]);
+    g.ticks(32);
+    const {watch,guards,pos}=g.snapshot();
+    assert.deepEqual(pos,[4,5]);
+    assert.equal(watch.live,!away);
+    assert.equal(watch.reporting,!away);
+    assert.equal(g.visibleCells(0).some(({p,high})=>p.x===4&&p.y===5&&high),!away);
+    assert.deepEqual(guards[0].last,away?undefined:{x:4,y:5});
+    assert.equal(guards[1].last,undefined);
+    g.tap([4,4],.38);
+    g.ticks(11);
+    assert(g.hud().hidden);
+    assert(!g.snapshot().watch.visible);
+    assert.deepEqual(g.snapshot().guards[0].last,guards[0].last);
+    g.ticks(130);
+    assert.equal(g.snapshot().guards[0].last,undefined);
+    assert(g.snapshot().watch.live);
+    g.reset();
+    assert.deepEqual(g.snapshot().watch,{inside:true,heard:undefined,live:true,visible:false,suspicion:0,reporting:false});
+  }
+});
+
+test('the line finishes a delayed case after a call and a retreat into the crawl space',()=>{
+  const g=operatorRun();
+  g.ticks(68);g.order('cut');g.ticks(41);g.startLoad();g.ticks(53);
+  g.moveTo([[4,5]]);
+  g.until(s=>s.watch.reporting);
+  assert.equal(g.snapshot().staff,'check');
+  assert.equal(g.snapshot().job,'hold');
+  g.moveTo([[4,4]],true);
+  g.until(s=>s.job==='vault');
+  assert(g.hud().hidden);
+  assert.equal(g.snapshot().staff,'sit');
+  assert.equal(g.snapshot().guards[0].last,undefined);
+  assert(g.snapshot().regular>=0);
+});
+
+test('a witness shares patrol sight, identifies a visible theft immediately and never pursues',()=>{
+  const worker=new PostObserver({x:4,y:8},Math.PI);
+  const guard=new PostGuard(worker.pos,worker.heading);
+  const post={clear:(_a,b,quiet)=>b.x!==3 && !(quiet && b.y===5)};
+  for(const lit of [true,false]){
+    guard.lit=worker.lit=lit;
+    for(const quiet of [true,false]){
+      for(const [x,y] of [[4,4],[4,5],[3,5],[6,5],[4,9]]){
+        const p={x,y};
+        assert.equal(worker.seesPoint(post,p,quiet),guard.seesPoint(post,p,quiet));
+      }
+    }
+  }
+  assert(!worker.seesPoint(post,{x:4,y:4},false));
+  assert(!worker.seesPoint(post,{x:4,y:5},true));
+  assert(worker.seesPoint(post,{x:4,y:5},false));
+  const target={pos:{x:4,y:5},exposed:true,quiet:false};
+  assert(!worker.recognize(post,.01,target,false,false,true));
+  assert(!worker.recognize(post,.01,target,true,false,false));
+  assert(worker.recognize(post,.01,target,true,false,true));
+  assert.equal(worker.pursuit,undefined);
+  assert(!worker.recognize(post,.01,{...target,exposed:false},true,false,true));
+});
+
+test('reports interrupt drive investigation without exposing a hidden player or restarting reaction',()=>{
+  const post={clear:()=>true,open:()=>true,next:(a,b)=>a.x===b.x?undefined:{x:a.x+Math.sign(b.x-a.x),y:a.y}};
+  const guard=new PostGuard({x:1,y:2},0);
+  assert(guard.listen(post,{x:2,y:2},5,0));
+  const target={x:4,y:2};
+  for(let i=0;i<20;i++){
+    guard.report(target);
+    guard.tick(post,.05,{pos:{x:9,y:2},exposed:false,quiet:false});
+    assert.deepEqual(guard.pursuit.last,target);
+  }
+  assert.equal(guard.sound,undefined);
+  assert(guard.pos.x>1);
+  assert(!guard.visible);
+  assert.equal(guard.pursuit.grip,0);
 });

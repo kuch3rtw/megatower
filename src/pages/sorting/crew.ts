@@ -3,7 +3,7 @@ import { ActorRig, MissionCues, Pose, type SeatPose } from '../shift/actor-rig';
 import { RenMotion } from '../shift/ren-motion';
 
 export type Operator = {
-  p:number[]; face:number; clock:number; state:string; way:number[][];
+  listening?:boolean; p:number[]; face:number; clock:number; state:string; way:number[][];
 };
 
 // The mission measures angles from +X. The warehouse rig looks along +Y.
@@ -48,6 +48,6 @@ export class Crew {
 
   updateOperator(time:number, staff:Operator) {
     const [x,y] = staff.p;
-    this.operator.update(time,staff.face*Math.PI/2,{x,y},!!staff.way.length,false,workstation(staff));
+    this.operator.update(time,staff.face*Math.PI/2,{x,y},!!staff.way.length && !staff.listening,false,staff.listening ? undefined : workstation(staff));
   }
 }

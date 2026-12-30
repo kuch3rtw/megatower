@@ -218,6 +218,18 @@ test('sorting decks and movable props have matching Shift colour and Z passes', 
     assert.deepEqual(parts[variant],parts.optics);
     assert.notDeepEqual(read(root+variant+'.webp'),read(root+'optics.webp'));
   }
+  assert.deepEqual(parts.indicator.at.slice(0,2),plan.controls.disconnect);
+  assert.deepEqual(parts.indicatorLocked,parts.indicator);
+  assert.notDeepEqual(read(root+'indicator.webp'),read(root+'indicatorLocked.webp'));
+  assert.deepEqual(parts.turnArm.at,[plan.turnstile[0],plan.turnstile[1]+.18,.89]);
+  assert.deepEqual(plan.controls.scan,[plan.line.crawl[0],plan.line.crawl[1]+1]);
+  assert.deepEqual(parts.cctv.at.slice(0,2),plan.observation.lens.slice(0,2));
+  assert.deepEqual(parts.tally.at,plan.observation.monitor);
+  for (const name of ['cctv','tally']) {
+    assert.deepEqual(parts[name+'Live'],parts[name]);
+    assert.deepEqual(read(root+name+'LiveDepth.png'),read(root+name+'Depth.png'));
+    assert.notDeepEqual(read(root+name+'Live.webp'),read(root+name+'.webp'));
+  }
   assert.equal(parts.cover.at[2],plan.line.height);
   assert.deepEqual(parts.dispatch.at,[...plan.line.district,channel.level]);
   assert(Math.abs(parts.optics.at[0] - (plan.line.scanner-plan.line.scanTravel)) < 1e-4);

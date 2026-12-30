@@ -8,7 +8,7 @@ export function layout(area:Area) {
   const room = plan.rooms[area];
   const high:number[][]=[], low:number[][]=[];
   for(const [id,rect] of Object.entries(room.fixtures)){
-    (['intake','belt','tray','shield'].includes(id)?high:low).push(rect);
+    (['intake','belt','tray'].includes(id)?high:low).push(rect);
   }
   return new RoomLayout({floor:room.floor, stock:room.stock, coverShape:'square',
     high,low,rail:area==='sorting' ? plan.rail : undefined});

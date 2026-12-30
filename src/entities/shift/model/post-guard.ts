@@ -10,25 +10,61 @@ type Post = {
   next(from:Point, to:Point):Point|undefined;
 };
 
-// A permanent post needs no warehouse-specific doors, equipment or radio.
-export class PostGuard extends Guard {
-  moving = true;
-  private postStep?: Point;
-  private searchLeft = 0;
-  private returning = false;
-  private readonly sight = { patrol:{mode:'patrol' as const, busy:false}, props:{power:true} };
+// Shared vision for workers and guards. Only a guard can take a pursuit assignment.
+export class PostObserver extends Guard {
+  protected readonly sight = { patrol:{mode:'patrol' as const, busy:false}, props:{power:true} };
   get range() { return this.rangeFor(this.sight); }
   get spread() { return this.spreadFor(this.sight); }
   set lit(power:boolean) { this.sight.props.power = power; }
+
+  hearAtPost(post:Post, source:Point, radius:number, time:number) {
+    return !!radius && this.hear({ ...this.sight, time, events:{
+      soundBlocked: () => !post.clear(this.pos, source, false)
+    }}, source, radius, this.inside);
+  }
 
   seesPoint(post:Post, pos:Point, quiet:boolean) {
     return this.inSector(this.sight,pos) && post.clear(this.pos,pos,quiet);
   }
 
+  protected observePost(post:Post, dt:number, player:Target, seen:boolean, remote=false) {
+    const {pos,quiet,exposed}=player;
+    return this.detect(dt,pos,exposed && !remote,()=>post.clear(this.pos,pos,true),
+      exposed && seen,false,()=>this.recognitionDelay({...this.sight,player},!remote));
+  }
+
+  recognize(post:Post, dt:number, player:Target, seen:boolean, remote:boolean, theft:boolean) {
+    const result = this.observePost(post,dt,player,seen,remote);
+    if (!result.contact && !(this.visible && (result.identified || theft))) return false;
+    this.identify();
+    return true;
+  }
+}
+
+export class PostGuard extends PostObserver {
+  moving = true;
+  private postStep?: Point;
+  private searchLeft = 0;
+  private returning = false;
+
+  report(pos:Point) {
+    const last = round(pos);
+    if (!this.pursuit) this.beginSearch(last,true);
+    else if (!same(last,this.pursuit.last)) {
+      this.trackSighting(last);
+      // A call supplies a destination, not direct visual contact.
+      this.pursuit.backup = true;
+    }
+  }
+
+  private beginSearch(last:Point, backup=false) {
+    this.startPursuit(last,reactionTime,backup ? false : undefined);
+    this.sound = this.postStep = undefined;
+    this.returning = true;
+  }
+
   listen(post:Post, source:Point, radius:number, time:number) {
-    if (!radius || !this.hear({ ...this.sight, time, events:{
-      soundBlocked: () => !post.clear(this.pos, source, false)
-    }}, source, radius, this.inside)) return false;
+    if (!this.hearAtPost(post,source,radius,time)) return false;
     this.searchLeft = investigationTime;
     this.returning = true;
     this.wait = 0;
@@ -47,15 +83,10 @@ export class PostGuard extends Guard {
     const {pos,quiet,exposed} = player;
     const reach = () => post.clear(this.pos, pos, true);
     const seen = exposed && this.seesPoint(post,pos,quiet);
-    const {contact,identified} = this.detect(dt,pos,exposed,reach,seen,false,
-      () => this.recognitionDelay({...this.sight,player},true));
+    const {contact,identified} = this.observePost(post,dt,player,seen);
     if (this.pursuit || identified) {
       const started = !this.pursuit;
-      if (started) {
-        this.startPursuit(round(pos),reactionTime);
-        this.sound = this.postStep = undefined;
-        this.returning = true;
-      }
+      if (started) this.beginSearch(round(pos));
       let caught = false;
       pursue(this,pos,contact,dt,{
         capture: visible => caught = detained(this,pos,visible && exposed,dt,reach),

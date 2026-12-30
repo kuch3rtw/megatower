@@ -80,7 +80,7 @@ def grate(x,y):
     for k in range(7): box(silver,x-.346+k*.115,y,.073,.067,.79,.048)
     for s in [-1,1]: box(mint,x,y+s*.455,.065,.51,.025,.03)
 
-def desk(x,y,w):
+def desk(x,y,w,compact=False):
     box(navy,x,y,.467,w-.04,.88,.91,.036)
     box(timber,x,y,.96,w,.95,.102,.024)
     for i in range(w):
@@ -88,10 +88,11 @@ def desk(x,y,w):
         for k in range(3):
             box(teal,a,y+.451,.24+k*.25,.86,.033,.23)
             box(silver,a,y+.481,.29+k*.25,.27,.046,.039)
-        box(steel,a,y-.18,1.18,.126,.103,.38)
-        box(ink,a,y-.176,1.47,.819,.16,.553,.028)
-        box(blue,a,y-.082,1.47,.744,.04,.49)
-        for k in range(5): box(mint if k!=2 else warm,a-.07,y-.054,1.6-k*.065,.56-.073*(k%3),.015,.026)
+        z=1.35 if compact else 1.47
+        box(steel,a,y-.18,1.12 if compact else 1.18,.126,.103,.25 if compact else .38)
+        box(ink,a,y-.176,z,.819,.16,.49 if compact else .553,.028)
+        box(blue,a,y-.082,z,.744,.04,.43 if compact else .49)
+        for k in range(5): box(mint if k!=2 else warm,a-.07,y-.054,z+.13-k*.065,.56-.073*(k%3),.015,.026)
         box(ink,a,y+.213,1.043,.531,.239,.062)
         for j in range(3): box(steel,a,y+.14+j*.075,1.078,.49,.041,.013)
     pipe(cream,(x+w/2-.114,y+.24,1.02),(x+w/2-.114,y+.24,1.24),.078)
@@ -157,6 +158,28 @@ def scan_head(x,y,z,w):
         lenses.append(box(mint,x,edge+side*.046,z+1.04,.19,.02,.098))
     return lenses
 
+def surveillance_camera(x,y,z):
+    # Short bracket from the top of the dispatch window.
+    box(steel,x,y-.42,z-.16,.099,.098,.35)
+    box(steel,x+.096,y-.371,z-.287,.285,.082,.084)
+    box(navy,x+.202,y-.371,z-.287,.103,.154,.105)
+    box(gold,x,y-.42,z-.21,.153,.151,.078)
+    box(navy,x,y-.26,z+.064,.41,.52,.313,.034)
+    box(steel,x,y-.265,z+.21,.47,.59,.07)
+    box(cream,x,y-.4,z+.25,.45,.24,.055)
+    box(iron,x,y+.002,z+.06,.36,.065,.258)
+    pipe(ink,(x,y+.01,z+.065),(x,y+.096,z+.015),.124,16)
+    pipe(steel,(x,y+.092,z+.02),(x,y+.119,z+.004),.099,16)
+    pipe(blue,(x,y+.118,z+.005),(x,y+.128,z),.075,16)
+    return [box(ink,x,y-.1,z+.26,.409,.18,.04),
+            box(ink,x,y+.038,z+.185,.35,.035,.068),
+            box(ink,x+.21,y-.223,z+.111,.027,.4,.136)]
+
+def monitor_tally(x,y,z):
+    box(iron,x,y,z+.065,.64,.18,.13)
+    return [box(ink,x,y+.096,z+.072,.53,.027,.086),
+            box(ink,x,y,z+.136,.53,.11,.016)]
+
 def dispatch_shaft(x,y,z,depth):
     # Leave the top open and the incoming edge flush with the conveyor.
     for side in (-1,1):
@@ -174,21 +197,106 @@ def dispatch_shaft(x,y,z,depth):
     for i in range(4):
         box(iron,x,y+.632,z-.83-i*.109,.8,.046,.054)
 
-def shield(x,y):
-    for dx in [-.46,.46]:
-        for dy in [-.31,.31]:
-            pipe(ink,(x+dx,y+dy-.08,.16),(x+dx,y+dy+.08,.16),.15)
-    box(gold,x,y,.34,1.04,.92,.19)
-    box(gold,x,y,1.07,.928,.82,1.27,.048)
-    for sign_ in [-1,1]:
-        box(iron,x+sign_*.35,y,1.074,.08,.882,1.34)
-        box(steel,x+sign_*.465,y,1.05,.072,.16,1.3)
-    box(ink,x,y,1.69,.99,.94,.1)
-    for i in range(6): box(steel,x,y-.32+i*.13,1.755,.755,.08,.04)
-    box(ink,x,y+.426,1.26,.621,.041,.456)
-    stamp(cream,'07',x,y+.457,1.26,.32)
-    for i in range(5): box(navy,x,y+.428,.611+i*.068,.488,.037,.041)
-    box(mint,x,y+.464,1.517,.345,.033,.038)
+def dispatch_post(rect,gate,lens):
+    a,b,c,d=rect
+    x,y=gate
+    # Open waist-height perimeter with a badge reader and two sliding arms.
+    for u in (a-.42,a+.5,b+.42):
+        box(steel,u,c-.43,.39,.066,.059,.78)
+    for h in (.28,.75):
+        box(iron,(a+b)/2,c-.43,h,b-a+.93,.067,.067)
+    for h,m in [(.21,navy),(.46,teal),(.505,silver)]:
+        box(m,(a+b)/2,d+.43,h,2,.116,.42 if h==.21 else .04)
+    stamp(cream,'OPS  /  02',(a+b)/2,d+.503,.221,.143)
+    for sign in (-1,1):
+        v=y+sign*.414
+        box(navy,x,v,.5,.53,.172,1,.028)
+        box(steel,x,v,.995,.57,.204,.095,.023)
+        box(gold,x,v,.748,.546,.187,.116)
+        box(ink,x+.13,v,1.055,.186,.166,.057,.01)
+        box(mint,x+.132,v,1.089,.127,.106,.019)
+        box(mint,x+.273,v,.566,.023,.081,.21)
+    # Keep the camera on its own mast behind the rail.
+    u,v,z=lens
+    pipe(iron,(u-.21,v+.032,.1),(u-.21,v+.032,z-.25),.047)
+    box(steel,u-.21,v+.032,.55,.129,.143,.28)
+    box(gold,u-.21,v+.032,1.76,.11,.11,.1)
+
+def turnstile_arm(x,y,z):
+    box(gold,x,y,z,.063,.355,.129,.018)
+    for j in (-1,1):box(ink,x+.033,y+j*.079,z,.013,.067,.115,.003)
+    box(warm,x,y,z+.065,.059,.31,.013)
+
+def generator(x,y):
+    # Low motor and an end-mounted reset box on the side of the service walk.
+    box(navy,x,y,.164,.968,.89,.316,.044)
+    box(gold,x,y,.326,.943,.862,.051)
+    pipe(iron,(x-.37,y,.69),(x+.29,y,.69),.342,32)
+    for i in range(8):
+        u=x-.32+i*.069
+        pipe(teal,(u,y,.69),(u+.043,y,.69),.368,24)
+    box(steel,x+.34,y,.68,.263,.771,.739,.04)
+    box(ink,x+.483,y,.69,.038,.59,.53)
+    box(orange,x+.522,y,.72,.07,.217,.198)
+    box(warm,x+.376,y,1.074,.146,.431,.039)
+    for u in (-.43,.46):
+        pipe(gold,(x+u,y+.398,.31),(x+u,y+.398,1.13),.033)
+        pipe(gold,(x+u,y+.398,1.13),(x+u,y-.395,1.13),.033)
+        pipe(gold,(x+u,y-.395,1.13),(x+u,y-.395,.31),.033)
+    stamp(cream,'PWR',x,y+.461,.17,.154)
+    cord(ink,[(x-.37,y+.22,.81),(x-.43,y+.452,.42),(x-.29,y+.441,.14)],.031)
+
+def breaker(x,y,disconnect):
+    # Junction box and a separate, reachable isolator on the adjacent rail.
+    u,v=disconnect
+    box(navy,x,y,.294,.927,.813,.586,.032)
+    box(steel,x,y,.617,.952,.845,.074,.02)
+    for i in range(5):box(ink,x-.32+i*.16,y,.667,.064,.66,.032)
+    for h in (.24,.39):box(teal,x,y+.418,h,.754,.033,.062)
+    for dx in (-.29,.29):
+        pipe(steel,(u+dx,v,.04),(u+dx,v,1.32),.041)
+    for j in range(2):
+        cord(ink,[(x-.33,y-.18+j*.1,.5),(x-.58,y-.2+j*.1,.31),(u+.2,v+.08+j*.08,.37),(u+.2,v,.81)],.032)
+    box(iron,u,v,1.145,.863,.309,1.081,.061)
+    box(gold,u,v+.142,1.146,.793,.129,1.015,.035)
+    box(ink,u,v+.219,1.133,.562,.054,.614,.012)
+    box(iron,u,v+.225,1.529,.581,.04,.143)
+    stamp(cream,'LUX',u,v+.25,1.532,.139)
+    for dx in (-.335,.335):
+        for h in (.73,1.56):
+            pipe(steel,(u+dx,v+.203,h),(u+dx,v+.238,h),.028)
+    for k in range(4):box(ink,u-.27+k*.18,v+.212,.72,.085,.014,.101)
+    box(steel,u,v,1.702,.917,.41,.068,.018)
+
+def breaker_signal(x,y,locked):
+    h=.966 if locked else 1.314
+    lamp=mat('Disconnect tripped',(1,.012,.003),emit=4) if locked else warm
+    for u in (-.163,.163):
+        pipe(steel,(x+u,y+.25,1.13),(x+u,y+.388,h),.046)
+    grip=mat('Disconnect / insulated grip',(1,.072,.009),rough=.29,emit=.58)
+    pipe(grip,(x-.316,y+.399,h),(x+.316,y+.399,h),.092,24)
+    for u in (-.244,.244):
+        pipe(ink,(x+u-.026,y+.399,h),(x+u+.026,y+.399,h),.096,24)
+    edge=mat('Disconnect / enamel lip',(1,.48,.012),rough=.32,emit=.42)
+    for u in (-.351,.351):
+        box(edge,x+u,y+.22,1.151,.066,.034,.912,.009)
+    box(lamp,x,y+.229,1.705,.685,.055,.047)
+    # A lightning bolt on the outward side remains visible from the lift.
+    box(ink,x+.442,y+.012,1.225,.046,.362,.693,.012)
+    zigzag=[(-.072,.246),(.077,-.012),(-.071,.009),(.066,-.226)]
+    for (u,z),(v,w) in zip(zigzag,zigzag[1:]):
+        pipe(lamp,(x+.472,y+u,1.225+z),(x+.472,y+v,1.225+w),.026)
+    if locked:
+        for i in (-1,1):
+            pipe(lamp,(x-.102,y+.266,1.307-i*.083),(x+.102,y+.266,1.307+i*.083),.019)
+
+def release_panel(x,y):
+    box(steel,x,y,.97,.45,.21,.53,.028)
+    box(gold,x,y+.11,1.03,.42,.05,.34,.018)
+    box(ink,x,y+.14,1.05,.34,.03,.24,.012)
+    pipe(mint,(x,y+.15,1.05),(x,y+.2,1.05),.09,24)
+    box(mint,x,y,1.25,.25,.084,.029)
+
 
 def briefcase(x,y,z):
     # Warehouse K-17 shell, dimensions and fittings from the Shift cargo export.

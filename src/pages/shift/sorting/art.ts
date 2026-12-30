@@ -21,7 +21,7 @@ export function origin(id:Area) {
   return {u:p.u-width/2,v:p.v-height/2,depth:p.depth-40};
 }
 
-// Moving freight and the shield are drawn separately from the deck.
+// Moving freight and the service door are drawn separately from the deck.
 export async function loadLayers(id:Area) {
   const offset = origin(id);
   const depth = readDepthPass(await image(id+'Depth.png'));

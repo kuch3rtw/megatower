@@ -1,6 +1,7 @@
 body { isolation: isolate; background: #030b15; }
 #stage { pointer-events: none; }
 #controls button { min-height: 48px; flex-direction: row; gap: 5px; }
+#controls #lamp[data-locked="true"] { opacity: 1; background: #291d24; border-color: #78403f; color: #ffaba2; }
 #controls svg { width: 20px; height: 20px; }
 #context button.primary { max-width: 46%; }
 #context .status { color: var(--a); }
@@ -17,7 +18,6 @@ body { isolation: isolate; background: #030b15; }
   #context button { min-height: 40px; padding: 6px; font-size: 12px; }
   #context b { font-size: 14px; }
 }
-#alt { white-space: nowrap; padding: 6px 10px; font-size: 13px; }
 .brand { white-space: nowrap; }
 @media (orientation: landscape) and (max-height: 620px) {
   .tools { gap: 1px; }

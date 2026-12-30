@@ -17,5 +17,5 @@ export type { MessageKind, ObjectResponse, ResponseTarget, MissionEffect, AimFla
 export type { PlayerView, ReaderView, TheftView, VentilationView, ReceivingDoorView, SecurityView, LiftView, PassagesView, CargoView } from './model/ports';
 export { walkStep, walkStillOpen, WalkMemory, walkPrefix, joinWalk } from './model/walk';
 
-export { PostGuard } from './model/post-guard';
+export { PostGuard, PostObserver } from './model/post-guard';
 export { stepNoise, driveNoise } from './model/guard-actions';
