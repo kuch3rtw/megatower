@@ -3,7 +3,8 @@ import type {
   EventsCommands, PassagesCommands, PassagesView, PlayerCommands, PlayerView, ReceivingDoorView,
   TheftView, VaultView, VentilationView, VisionView, WarehousePropsView, ZoneView,
 } from '../ports';
-import { type Point, dist, same, round, passable, advance, angle, ductPosition } from '../world';
+import { type Point, dist, same, round, passable, angle, ductPosition } from '../world';
+import { walkStep } from '../walk';
 import { SessionSystem } from './mission-system';
 
 type Dependencies = {
@@ -30,12 +31,12 @@ export class PlayerSteps extends SessionSystem<Dependencies> {
     if (!target || g.door10.progress !== 1) return;
     if (g.zone.warehouse && this.blocked(target)) return;
 
-    const next = advance(player.pos, target, dt * player.walkSpeed);
+    const {pos: next, heading, arrived} = walkStep(player.pos, target, dt, player.walkSpeed);
     // Follow rendered displacement on either bend of the duct.
     if (next.x !== player.pos.x || next.y !== player.pos.y)
-      player.face(g.ventilation.inside ? angle(ductPosition(player.pos), ductPosition(next)) : angle(player.pos, target));
+      player.face(g.ventilation.inside ? angle(ductPosition(player.pos), ductPosition(next)) : heading);
     player.relocate(next);
-    if (same(next, target)) this.arrive(target);
+    if (arrived) this.arrive(target);
   }
 
   private blocked(target: Point) {

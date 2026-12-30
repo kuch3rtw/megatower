@@ -1,3 +1,4 @@
+import { bindCameraInput } from '../../../shared/ren/camera-input';
 import { bindHoldCancel, createWalkHold, approachWalk, tapSlop } from '../../../shared/ren/walk-hold';
 import type { RenCommand } from '../../../shared/ren/tap';
 import { dist, fixtures, pt, type Point } from '../../../entities/shift';
@@ -53,9 +54,18 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
       !g.ventilation.changingFloor && !g.devices.cutting && g.door10.progress === 1 &&
       (!g.passages.transit || g.passages.waitingInside);
   }
-  function at(e: PointerEvent) {
+  function at(e: PointerEvent | WheelEvent) {
     return pt(e.clientX, e.clientY);
   }
+  const clearCamera = bindCameraInput(canvas, {
+    enabled: () => state.game.door10.progress === 1 && !state.game.ventilation.changingFloor,
+    zoom: () => camera.zoom,
+    pan(dx,dy) { camera.pan(dx,dy); syncZoom(); invalidate(); },
+    scale: zoomTo,
+  }, {
+    point: at, cancel() { cancelPress(); invalidate(); }, held: () => !!hold.point, steer: hold.steer,
+    ownsDrag: () => throwing || drag,
+  }, signal);
   canvas.addEventListener('pointerdown', (e) => {
     const { game: g, paused, aim } = state;
     if (e.button !== 0 || g.door10.progress < 1 || g.ventilation.changingFloor) return;
@@ -90,7 +100,7 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
       !g.outcome &&
       hit(g, p) === 'cart';
     if (moved || command || !canSelect() || !camera.contains(p)) return;
-    hold.start(p, canSelect);
+    hold.start(p, canSelect, e);
   }, { signal });
   canvas.addEventListener('pointermove', (e) => {
     const old = touches.get(e.pointerId),
@@ -107,18 +117,10 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
     }
     invalidate();
     state.choice = undefined;
-    // At 1× the camera cannot pan. Track early drift until the hold
-    // threshold, while still allowing a quick swipe to push the cart.
-    if (camera.zoom !== 1 || throwing) hold.clear();
-    const previous = moved ? old : origin;
+    if (throwing || camera.zoom !== 1) hold.clear();
     moved = true;
     touches.set(e.pointerId, p);
-    if (touches.size === 2) {
-      const other = [...touches.entries()].find(([id]) => id !== e.pointerId)![1];
-      const middle = (a: Point) => pt((a.x + other.x) / 2, (a.y + other.y) / 2);
-      zoomTo((camera.zoom * dist(p, other)) / Math.max(1, dist(old, other)), middle(old), middle(p));
-    } else if (throwing) throwAt = floor(p);
-    else if (!drag) camera.pan(p.x - previous.x, p.y - previous.y);
+    if (throwing) throwAt = floor(p);
   }, { signal });
   canvas.addEventListener('pointerup', (e) => {
     const { game: g, paused } = state;
@@ -163,18 +165,17 @@ export function bindGestures(canvas: HTMLCanvasElement, state: Pick<ShiftSession
   function zoomTo(z: number, from?: Point, to?: Point) {
     invalidate();
     state.choice = undefined;
-    const before = camera.zoom > 1.02;
     camera.scale(z, from, to);
-    const enlarged = camera.zoom > 1.02;
-    if (before !== enlarged || toolbar.read().enlarged !== enlarged) toolbar.publish({ ...toolbar.read(), enlarged });
+    syncZoom();
   }
-  canvas.addEventListener('wheel', (e) => {
-    e.preventDefault();
-    if (hold.point) return;
-    zoomTo(camera.zoom * Math.exp(-e.deltaY * 0.002), pt(e.clientX, e.clientY));
-  }, { signal });
-  const zoom = () => zoomTo(camera.zoom > 1.02 ? 1 : 1.55);
-  function cancel() {
+  function manualView() { return camera.zoom !== 1 || !!camera.shifted; }
+  function syncZoom() {
+    const enlarged = manualView();
+    if (toolbar.read().enlarged !== enlarged) toolbar.publish({ ...toolbar.read(), enlarged });
+  }
+  const zoom = () => zoomTo(manualView() ? 1 : 1.55);
+  function cancel() { clearCamera(); cancelPress(); }
+  function cancelPress() {
     hold.clear();
     state.choice = undefined;
     touches.clear();

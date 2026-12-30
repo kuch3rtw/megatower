@@ -1,3 +1,4 @@
+import { walkStep } from '../../entities/shift';
 import { approachWalk, walkHoldLabel } from '../../shared/ren/walk-hold';
 import { labelWidth, paintLabel } from '../../shared/ren/label';
 import { deckSigns, paintSign, positionSign } from './exit-controls';
@@ -139,11 +140,10 @@ export function journey(canvas:HTMLCanvasElement,nav:HTMLElement,status:HTMLElem
     } else if(mode==='walk') {
       const next=view.path[0];
       if(next) {
-        const dx=next.x-view.pos.x,dy=next.y-view.pos.y;
-        const t=Math.min(1,dt*2.7/Math.hypot(dx,dy));
-        heading=Math.atan2(dx,dy);
-        if(t===1) view.pos=view.path.shift()!;
-        else view.pos={x:view.pos.x+dx*t,y:view.pos.y+dy*t};
+        const step=walkStep(view.pos,next,dt,2.7);
+        heading=step.heading;
+        view.pos=step.pos;
+        if(step.arrived) view.path.shift();
       }
       if(!view.path.length) {
         if(intent==='lift') {mode='enter';heading=Math.PI;controls('Входим в лифт');}

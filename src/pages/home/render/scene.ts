@@ -5,14 +5,14 @@ import { rooms } from '../route';
 import type { Cell } from '../../lab/path';
 import { ductFrame } from '../duct';
 import { drawDuct } from '../duct-view';
-import { camera, diningOpening, duration, ease, offsets, origins, position, serviceOpening, shopOpening, world } from '../transit';
+import { type HubCamera, camera, diningOpening, duration, ease, offsets, origins, position, serviceOpening, shopOpening, world } from '../transit';
 import type { DiningView, HubFrame } from './frame';
 import { createRoomPainter, paintLobby } from './room';
 import { createRunner } from './runner';
 
 const closed = [0, 0, 0, 0] as const;
 
-export function createHubScene(canvas: HTMLCanvasElement, frame: HubFrame, diners: DiningView) {
+export function createHubScene(canvas: HTMLCanvasElement, frame: HubFrame, diners: DiningView, lens: HubCamera) {
   const ctx = canvas.getContext('2d')!;
   const runner = createRunner(frame);
   const room = createRoomPainter(frame, diners, runner);
@@ -29,7 +29,8 @@ export function createHubScene(canvas: HTMLCanvasElement, frame: HubFrame, diner
     const { index, trip, movement } = frame;
     const w = canvas.clientWidth, h = canvas.clientHeight;
     const vent = trip?.duct ? ductFrame(trip, w, h) : undefined;
-    const view = vent?.view ?? camera(index, trip, w, h);
+    const view = lens.apply(vent?.view ?? camera(index, trip, w, h), trip?.elapsed);
+    if (vent) vent.view = view;
     ctx.resetTransform();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.scale(canvas.width/w, canvas.height/h);

@@ -1,3 +1,4 @@
+import { RoomLens, blendRooms } from '../../shared/ren/room-camera';
 import { centerU, centerV } from './projection';
 
 type Point = { x: number; y: number };
@@ -9,7 +10,6 @@ export type Bounds = {
   rim?: number;
 };
 type SceneSpace = { top: number; bottom: number };
-const limit = (value: number, max: number) => Math.max(-max, Math.min(max, value));
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 const gap = 10;
@@ -26,11 +26,12 @@ export function fitScale(width:number,available:number,total:number,span:number,
 export class RoomCamera {
   w = 1;
   h = 1;
-  zoom = 1;
-  s = 1;
+  private readonly lens = new RoomLens();
+  get shifted() { return this.lens.shifted; }
+  get zoom() { return this.lens.zoom; }
+  get s() { return this.lens.scale; }
+  set s(value: number) { this.lens.scale = value; }
   readonly pivotV = centerV;
-  private panX = 0;
-  private panY = 0;
   private travel = { x: 0, y: 0 };
   private from: Bounds;
   private to: Bounds;
@@ -40,8 +41,8 @@ export class RoomCamera {
   private progress = 0;
   private offset?: Point;
   private base = { x: 0, y: 0, scale: 1, width: 1, height: 1 };
-  get x() { return this.cx + this.panX + this.base.x * this.zoom + this.travel.x; }
-  get y() { return this.cy + this.panY + this.base.y * this.zoom + this.travel.y; }
+  get x() { return this.cx + this.lens.x + this.base.x * this.zoom + this.travel.x; }
+  get y() { return this.cy + this.lens.y + this.base.y * this.zoom + this.travel.y; }
   followDoor(dx: number, dy: number) {
     this.travel.x = dx;
     this.travel.y = dy;
@@ -127,33 +128,23 @@ export class RoomCamera {
     const a = this.overview(this.from), b = this.overview(this.to), t = this.progress;
     // Interpolate in the first room's coordinates. The far endpoint uses
     // its final scale so zooming can't bend the path of the shared door.
-    const dx = (this.offset?.x ?? 0) * b.scale, dy = (this.offset?.y ?? 0) * b.scale;
     this.base = {
-      x: mix(a.x, b.x - dx, t), y: mix(a.y, b.y - dy, t), scale: mix(a.scale, b.scale, t),
+      ...blendRooms(a,b,t,this.offset),
       width: mix(a.width, b.width, t), height: mix(a.height, b.height, t),
     };
-    this.scale(this.zoom);
+    this.lens.set(this.frame, this.base, this.zoom);
   }
 
   scale(z: number, from?: Point, to = from) {
-    this.zoom = Math.max(1, Math.min(2.45, z));
-    const s = this.base.scale * this.zoom;
-    const cx = this.frame.x + this.frame.width / 2, cy = this.frame.y + this.frame.height / 2;
-    const ratio = s / this.s;
-    this.panX = this.panX * ratio + (from && to ? to.x - cx - (from.x - cx) * ratio : 0);
-    this.panY = this.panY * ratio + (from && to ? to.y - cy - (from.y - cy) * ratio : 0);
-    this.s = s;
-    this.pan(0, 0);
+    this.lens.set(this.frame, this.base, z, from, to);
+    if (z === 1 && !from) this.lens.center();
+  }
+  easePan(fraction: number) {
+    this.lens.easePan(fraction);
+    // Exponential easing never reaches zero on its own. Finish in CSS pixels.
+    if (Math.hypot(this.lens.x, this.lens.y) < .1) this.lens.center();
   }
   pan(dx: number, dy: number) {
-    if (this.zoom === 1) {
-      this.panX = this.panY = 0;
-      return;
-    }
-    const margin = Math.min(32, (this.zoom - 1) * 100);
-    const maxX = Math.max(0, (this.base.width * this.zoom - this.frame.width) / 2 + margin);
-    const maxY = Math.max(0, (this.base.height * this.zoom - this.frame.height) / 2 + margin);
-    this.panX = limit(this.panX + dx, maxX);
-    this.panY = limit(this.panY + dy, maxY);
+    this.lens.pan(this.frame, this.base, dx, dy);
   }
 }

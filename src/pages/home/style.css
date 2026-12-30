@@ -57,3 +57,9 @@ nav .exit-sign:focus-visible { outline:2px solid #b7faff }
 .objective { color:#ffcf88; font-size:14px; font-weight:650 }
 footer:has(button:not([hidden])) .objective { display:none }
 @media(max-height:520px){.conversation{margin:auto}.objective{font-size:12px}}
+
+main .recenter {
+  position:absolute; right:10px; bottom:4px; z-index:2;
+  min-height:40px; padding:7px 12px; font-size:13px;
+  color:#b5eee7; background:#071e2bed; border:1px solid #34757c; border-radius:12px;
+}

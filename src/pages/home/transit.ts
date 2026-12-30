@@ -1,3 +1,4 @@
+import { RoomLens, blendRooms } from '../../shared/ren/room-camera';
 import { dimensions, project } from '../lab/camera';
 import type { Cell } from '../lab/path';
 import { rooms } from './route';
@@ -69,15 +70,47 @@ export function camera(i: number, trip: Crossing | undefined, w: number, h: numb
   const a = framing(i,w,h);
   if (!trip) return a;
   const b = framing(trip.to,w,h);
+  if (trip.elapsed <= 0) return a;
+  if (trip.elapsed >= duration) return b;
   const t = ease(trip.elapsed/duration);
   // Bend the camera path towards the threshold so Ren stays near the
   // centre even when the adjoining rooms have very different footprints.
   const follow = 4*t*(1-t);
   const p = position(trip);
   const [u,v] = project(rooms[1],p.x+.5,p.y+.5,1);
+  const projected = (f: typeof a) => ({x:f.x*f.scale, y:f.y*f.scale, scale:f.scale});
+  const base = blendRooms(projected(a),projected(b),t);
   return {
-    x: mix(mix(a.x,b.x,t),u,follow*.76),
-    y: mix(mix(a.y,b.y,t),v,follow*.76),
-    scale: mix(a.scale,b.scale,t)*(1+follow*.18)
+    x: mix(base.x/base.scale,u,follow*.76),
+    y: mix(base.y/base.scale,v,follow*.76),
+    scale: base.scale*(1+follow*.18)
   };
+}
+
+// Manual offsets belong to the source room. Fade them out before the far
+// threshold, including when a duct supplies the automatic camera.
+export class HubCamera {
+  private readonly lens = new RoomLens();
+  get zoom() { return this.lens.zoom; }
+  get manual() { return this.lens.manual; }
+  private frame = { x:0, y:0, width:1, height:1 };
+  private fit = { width:1, height:1, scale:1 };
+
+  resize(index:number, w:number, h:number) {
+    if (w <= 0 || h <= 42) return;
+    const {scale} = framing(index,w,h);
+    const size = dimensions(rooms[index]);
+    this.frame = { x:0, y:0, width:w, height:h-42 };
+    this.fit = { width:size.width*scale, height:size.height*scale, scale };
+    this.lens.set(this.frame,this.fit,this.lens.zoom);
+  }
+  scale(z:number, from?:Cell, to?:Cell) {
+    this.lens.set(this.frame,this.fit,z,from,to);
+    if (z === 1 && !from) this.lens.center();
+  }
+  pan(dx:number, dy:number) { this.lens.pan(this.frame,this.fit,dx,dy); }
+  apply(view:ReturnType<typeof framing>, elapsed=0) {
+    const fade = 1-ease(Math.min(1,elapsed/(duration*.75)));
+    return this.lens.apply(view,fade);
+  }
 }

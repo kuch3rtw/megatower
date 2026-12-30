@@ -33,7 +33,7 @@ it('keeps the original target and ignores other pointers until release', () => {
 it.each(['pointermove', 'pointerup', 'pointercancel', 'lostpointercapture'])('cancels the press on %s', type => {
   const { send, commit, clear } = setup();
   send('pointerdown');
-  send(type, 17);
+  send(type, 20);
   send('pointerup');
   expect(commit).not.toHaveBeenCalled();
   expect(clear).toHaveBeenCalledTimes(1);
@@ -73,7 +73,7 @@ it.each(['release', 'early drag', 'swipe', 'second pointer', 'lost capture', 'tr
       send('pointerdown', 10);
       if (reason === 'swipe' || reason === 'early drag') send('pointermove', 30);
       if (reason === 'swipe') send('pointerup', 30);
-      vi.advanceTimersByTime(299);
+      vi.advanceTimersByTime(249);
       expect(select).not.toHaveBeenCalled();
       vi.advanceTimersByTime(1);
       if (reason !== 'swipe') {

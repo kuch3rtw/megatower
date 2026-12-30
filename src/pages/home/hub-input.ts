@@ -1,3 +1,4 @@
+import type { CameraInput } from '../../shared/ren/camera-input';
 import type { SelfMenu } from '../../shared/ren/controls';
 import type { HubWalk } from './hub-walk';
 import type { HubRen } from './hub-ren';
@@ -22,6 +23,7 @@ type View = {
 };
 type Travel = Pick<ReturnType<typeof import('./journey').journey>, 'pick' | 'cancel' | 'selectFloor'>;
 type Input = {
+  camera: CameraInput;
   view(): View;
   speaker(): SpeakerPoint | undefined;
   speech: HTMLButtonElement;
@@ -162,5 +164,5 @@ export function bindHubInput(canvas: HTMLCanvasElement, nav: HTMLElement, input:
     input.walk().clearPreview();
     input.preview();
     input.travel()?.cancel();
-  }, signal);
+  }, signal, input.camera);
 }

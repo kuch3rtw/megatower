@@ -34,7 +34,9 @@ it('slides the preview without moving Ren or panning, then commits the release c
   game.player.walk(pt(2, 5));
   const route = [...game.player.route];
   send('pointerdown');
-  vi.advanceTimersByTime(300);
+  vi.advanceTimersByTime(249);
+  expect(gestures.selection).toBeUndefined();
+  vi.advanceTimersByTime(1);
   expect(gestures.selection?.cell).toEqual(pt(6, 6));
   send('pointermove', 20);
   expect(gestures.selection?.steps?.at(-1)).toEqual(pt(2, 6));
@@ -112,8 +114,8 @@ it.each(['cart', 'guard'] as const)('slides through a %s hit area to the floor b
   game.lift.board();
   view.floor = p => p.x === 30 ? pt(5, 5) : pt(2, 4);
   send('pointerdown', 30);
-  send('pointermove', 40);
-  vi.advanceTimersByTime(310);
+  send('pointermove', 39);
+  vi.advanceTimersByTime(250);
   expect(gestures.selection?.cell).toEqual(pt(2, 4));
   send('pointermove', 30);
   expect(gestures.selection).toMatchObject({ blocked: true, cursor: pt(5, 5) });

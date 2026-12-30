@@ -27,9 +27,11 @@ export function createFrame(state: ShiftSession, view: View,
       const inside = g.door10.inside, below = g.ventilation.inside;
       const progress = g.door10.blend;
       g.advanceFrame(dt * pace);
-      if (camera.zoom > 1 && (inside !== g.door10.inside || progress < 1)) {
+      if ((camera.zoom !== 1 || camera.shifted) && (inside !== g.door10.inside || progress < 1)) {
         const remaining = inside === g.door10.inside ? 1 - progress : 1;
-        gestures.zoomTo(1 + (camera.zoom - 1) * (1 - g.door10.blend) / remaining);
+        const fraction = Math.min(1, (1 - g.door10.blend) / remaining);
+        if (camera.shifted) camera.easePan(1-fraction);
+        if (camera.zoom !== 1 || !fraction) gestures.zoomTo(1 + (camera.zoom - 1) * fraction);
       }
       if (inside !== g.door10.inside || below !== g.ventilation.inside) {
         state.aim = '';
@@ -46,8 +48,14 @@ export function createFrame(state: ShiftSession, view: View,
       } else audio.cue(sound);
     }
     g.events.clearAudio();
-    if ((g.lift.departing || g.ventilation.changingFloor) && camera.zoom > 1 && !frozen)
-      gestures.zoomTo(Math.max(1, camera.zoom - dt * 2.35));
+    if ((g.lift.departing || g.ventilation.changingFloor) && !frozen) {
+      const wasShifted = camera.shifted;
+      if (wasShifted) camera.easePan(Math.min(1,dt*12));
+      if (camera.zoom !== 1) {
+        const delta = camera.zoom - 1;
+        gestures.zoomTo(1 + Math.sign(delta) * Math.max(0, Math.abs(delta) - dt*2.35));
+      } else if (wasShifted && !camera.shifted) gestures.zoomTo(1);
+    }
     const { aim } = state;
     const { throwAt, pressed, press } = gestures;
     const hint = lesson.update(

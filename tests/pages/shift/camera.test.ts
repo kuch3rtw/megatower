@@ -218,7 +218,11 @@ it.each([
   const x = r.x + r.width / 2, y = r.y + r.height / 2;
   for (const bounds of [shaft, warehouse, receiving]) {
     camera.focus(bounds);
-    camera.pan(-500, 800);
+    const fitted = edges(camera,bounds);
+    camera.pan(-500,800);
+    expect(edges(camera,bounds).left).toBeLessThan(fitted.left);
+    expect(edges(camera,bounds).top).toBeGreaterThan(fitted.top);
+    camera.scale(1);
     const box = edges(camera, bounds);
     expect((box.left + box.right) / 2).toBeCloseTo(x);
     expect(box.left).toBeGreaterThanOrEqual(r.x);
@@ -232,7 +236,7 @@ it.each([
   camera.focus(warehouse);
   const initial = edges(camera, warehouse);
   camera.scale(3);
-  expect(camera.zoom).toBe(2.45);
+  expect(camera.zoom).toBe(2.5);
   for (const point of Object.values(fixed)) {
     for (const z of [0, 2.4]) {
       const { u, v } = project({ ...point, z });
@@ -265,6 +269,10 @@ it.each([
   expect(deck.left + hall.rim * camera.s).toBeGreaterThanOrEqual(stage.x);
   expect(deck.right - hall.rim * camera.s).toBeLessThanOrEqual(stage.x + stage.width);
   camera.pan(-100, 100);
+  expect(edges(camera,hall).left).toBeCloseTo(deck.left - 100);
+  camera.fit(width,height,stage,space);
+  expect(edges(camera,hall).left).toBeCloseTo(deck.left - 100);
+  camera.scale(1);
   expect(edges(camera, hall)).toEqual(deck);
   camera.focus(hall, receiving, 1);
   const bay = edges(camera, receiving);
@@ -306,6 +314,8 @@ it('keeps the pinched point between both fingers and recentres on rotation at ov
   camera.fit(844, 390, landscape);
   expect(camera.zoom).toBe(2);
   camera.scale(0.75);
+  expect(camera.zoom).toBe(.85);
+  camera.scale(1);
   expect(camera.zoom).toBe(1);
   const box = edges(camera, receiving);
   expect((box.left + box.right) / 2).toBeCloseTo(landscape.x + landscape.width / 2);
@@ -488,4 +498,15 @@ it.each([.19, .26, .63])('accepts taps along the whole grille without taking the
     expect(hit(44*sign, 22)).toBe(true);
     expect(hit(96*sign, 48)).toBe(false);
   }
+});
+
+it.each([30,60,120])('clears manual pan at 1× during a floor change at %i fps', fps => {
+  const view = new RoomCamera(roomFrames.hall);
+  view.fit(390,844,portrait);
+  const start = [view.x,view.y];
+  view.pan(55,-40);
+  expect(view.shifted).toBe(true);
+  for (let frame=0;frame<fps;frame++) view.easePan(12/fps);
+  expect(view.shifted).toBe(false);
+  expect([view.x,view.y]).toEqual(start);
 });

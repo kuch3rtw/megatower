@@ -1,5 +1,5 @@
 import { approachWalk } from '../../shared/ren/walk-hold';
-import { walkStillOpen } from '../../entities/shift';
+import { walkStep, walkStillOpen } from '../../entities/shift';
 import type { Cell } from '../lab/path';
 import type { Fixture } from './furnishings';
 import { planWalk, walk, type Area, type Exit } from './route';
@@ -89,16 +89,11 @@ export class HubWalk {
     const { steps, goal } = this.active;
     const next = steps[0];
     if (next) {
-      const dx = next.x - this.point.x, dy = next.y - this.point.y;
-      const distance = Math.hypot(dx, dy), step = dt * (quiet ? 1.56 : 2.7);
-      this.heading = Math.atan2(dx, dy);
-      if (step < distance) {
-        this.point.x += dx * step / distance;
-        this.point.y += dy * step / distance;
-        return;
-      }
-      this.point.x = next.x;
-      this.point.y = next.y;
+      const step = walkStep(this.point, next, dt, quiet ? 1.56 : 2.7);
+      this.heading = step.heading;
+      this.point.x = step.pos.x;
+      this.point.y = step.pos.y;
+      if (!step.arrived) return;
       steps.shift();
       this.preview = undefined;
       if (steps.length) return;

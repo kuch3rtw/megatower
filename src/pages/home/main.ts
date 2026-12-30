@@ -25,7 +25,7 @@ import type { Cell } from '../lab/path';
 import { HubWalk } from './hub-walk';
 import { hubEntry, rooms, spawn, type Exit } from './route';
 import { lobby } from './interior';
-import { camera, offsets } from './transit';
+import { camera, offsets, HubCamera } from './transit';
 
 const hubStyle=document.createElement('style');
 hubStyle.id='hub-style';
@@ -76,6 +76,13 @@ let selecting = false;
 let menu = createRenMenu(lifetime.signal);
 let scale = 1, left = 0, top = 0, time = 0, previous = 0, angle = Math.PI / 2;
 
+const lens = new HubCamera();
+const recenter = document.createElement('button');
+recenter.className = 'recenter';
+recenter.textContent = 'Вернуть кадр';
+recenter.hidden = true;
+recenter.onclick = () => { cancelTap?.(); lens.scale(1); layoutControls(); };
+canvas.after(recenter);
 const scene = createHubScene(canvas, {
   furniture: fixtures.state,
   get cook() { return chef.frame; },
@@ -92,7 +99,7 @@ const scene = createHubScene(canvas, {
   get scale() { return scale; },
   get left() { return left; },
   get top() { return top; },
-}, diners);
+}, diners, lens);
 const controls = createExitControls(nav, exit => ren.interact({ to: exit, goal: exit }));
 
 function resize() {
@@ -106,11 +113,13 @@ function resize() {
 
 function layoutControls() {
   const {clientWidth:w,clientHeight:h} = canvas;
-  const view = camera(index,undefined,w,h);
+  lens.resize(index,w,h);
+  const view = lens.apply(camera(index,undefined,w,h));
   scale = view.scale;
   left = w/2 + (offsets[index].x-view.x)*scale;
   top = (h-42)/2 + (offsets[index].y-view.y)*scale;
   controls.layout({ left, top, scale });
+  recenter.hidden = !lens.manual || !!passage || !!travel;
 }
 
 function enter(next: number, start?: Cell, revealed=false) {
@@ -118,6 +127,7 @@ function enter(next: number, start?: Cell, revealed=false) {
   displaced = revealed;
   preview = undefined;
   menu.close();
+  if (index !== next) lens.scale(1);
   index = next;
   area = rooms[index];
   movement = new HubWalk(area, start ?? spawn, displaced);
@@ -169,9 +179,11 @@ function move(dt: number) {
 }
 
 function beginExit(goal: Exit) {
+  recenter.hidden = true;
   passage = RoomPassage.begin(index, goal, movement.pos, displaced);
   if (!passage) {
     angle = Math.PI;
+    lens.scale(1);
     startTravel();
     return;
   }
@@ -254,6 +266,12 @@ function render(now: number) {
 
 function bindInput() {
   cancelTap = bindHubInput(canvas, nav, {
+    camera: {
+      enabled: () => !passage && !travel && !docking && !dialogue.open,
+      zoom: () => lens.zoom,
+      pan(dx,dy) { menu.close(); lens.pan(dx,dy); layoutControls(); },
+      scale(z,from,to) { menu.close(); lens.scale(z,from,to); layoutControls(); },
+    },
     view: () => ({ index, displaced, doorFaded: scene.doorFaded, left, top, scale }),
     blocked: () => !!passage || docking,
     travel: () => travel,

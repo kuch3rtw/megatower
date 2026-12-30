@@ -1,3 +1,4 @@
+import { bindCameraInput, type CameraInput } from '../ren/camera-input';
 import { bindHoldCancel, createWalkHold, tapSlop } from '../ren/walk-hold';
 
 type Point = { x: number; y: number };
@@ -12,6 +13,7 @@ export function bindPointerTap(
   begin: (point: Point) => Commit | Walk | undefined,
   clear: () => void,
   signal: AbortSignal,
+  camera?: CameraInput,
 ) {
   let press: Press | undefined;
   const hold = createWalkHold(point => {
@@ -29,6 +31,10 @@ export function bindPointerTap(
   function discard(e: PointerEvent) {
     if (press?.id === e.pointerId) cancel();
   }
+  const clearCamera = camera && bindCameraInput(surface, camera, {
+    point: e => ({ x: e.offsetX, y: e.offsetY }),
+    cancel, held: () => !!hold.point, ownsDrag: () => false, steer: hold.steer,
+  }, signal);
   surface.addEventListener('pointerdown', e => {
     if (press && press.id !== e.pointerId && typeof press.action !== 'function') cancel();
     if (!e.isPrimary || e.button !== 0 || press) return;
@@ -37,7 +43,7 @@ export function bindPointerTap(
     if (!action) return;
     surface.setPointerCapture(e.pointerId);
     press = { ...point, id: e.pointerId, action, dragged: false };
-    if (typeof action !== 'function') hold.start(point, () => !!press);
+    if (typeof action !== 'function') hold.start(point, () => !!press, e);
   }, { signal });
   surface.addEventListener('pointermove', e => {
     if (press?.id !== e.pointerId) return;
@@ -57,5 +63,5 @@ export function bindPointerTap(
     commit?.();
   }, { signal });
   bindHoldCancel(surface, cancel, signal);
-  return cancel;
+  return () => { clearCamera?.(); cancel(); };
 }
