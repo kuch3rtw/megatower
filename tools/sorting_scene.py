@@ -1,0 +1,305 @@
+"""Build the two connected floors and bake their Shift camera passes."""
+import sys
+import random
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from sorting_kit import *
+from warehouse_assets import floor_tiles, railing
+
+plan=json.loads(Path('src/pages/shift/sorting/layout.json').read_text())
+rooms=plan['rooms']
+line=plan['line']
+out=Path('/tmp/megastack-sorting-overview' if '--overview' in sys.argv else '/tmp/megastack-sorting-restored')
+out.mkdir(exist_ok=True)
+rng=random.Random(17)
+tiles={id:floor_tiles(room) for id,room in rooms.items()}
+all_tiles=set(tiles['sorting']+tiles['vault'])
+groups={}
+def group(name):
+    col=bpy.data.collections.new(name)
+    sc.collection.children.link(col)
+    groups[name]=col
+    for o in list(sc.collection.objects):
+        if o.type=='CAMERA': continue
+        col.objects.link(o)
+        sc.collection.objects.unlink(o)
+    return col
+
+def moving(name,x,y,z):
+    col=group(name)
+    root=bpy.data.objects.new(name,None)
+    root.location=(x,-y,z)
+    root.empty_display_size=.22
+    col.objects.link(root)
+    for o in col.objects:
+        if o!=root:
+            o.parent=root
+            o.location-=root.location
+    return root
+
+def bay(id):
+    room=rooms[id]
+    bridges={(x,y) for x,y in tiles[id] if
+        (1<=x<=2 and -4<=y<0) or (x<0 and y>=0)}
+    deck(tiles[id],all_tiles,bridges,plan['lift'] if id=='sorting' else None,rng)
+    perimeter(tiles[id],all_tiles,bridges)
+    for x,y in plan['supports']:
+        if (x,y) in tiles[id]:trestle(x,y)
+    for wall in room['walls']: panel(*wall)
+    grate(*room['hatch'])
+    assets.stock(room['stock'])
+    group(id+' / structure')
+    return room['fixtures']
+
+def at(rect):
+    a,b,c,d=rect
+    return (a+b)/2,(c+d)/2
+
+def inlet(x,y,z,w):
+    box(ink,x,y,.045,w,w,.09)
+    for side in (-1,1):
+        box(navy,x+side*(w/2-.022),y,z/2,.044,w,z-.035)
+        box(navy,x,y+side*(w/2-.022),z/2,w,.044,z-.035)
+    for s in (-1,1):
+        box(steel,x,y+s*w/2,z/2,w,.08,z)
+        box(gold,x,y+s*w/2,z,w,.094,.048)
+        for i in range(5): box(ink,x-.4+i*.2,y+s*w/2,z+.026,.089,.092,.008)
+    box(ink,x,y+w/2+.055,z/2,.83,.03,.591)
+    stamp(white,'IN',x,y+w/2+.08,z/2,.31)
+    box(mint,x,y+w/2+.08,.89,.49,.026,.034)
+
+def pedestal(x,y,h):
+    box(navy,x,y,h/2,.92,.9,h,.04)
+    box(teal,x,y+.453,h*.5,.809,.048,h*.78)
+    box(iron,x,y,h-.05,1,.95,.084)
+    for s in [-1,1]: box(gold,x,y+s*.45,h,.963,.076,.045)
+    for i in range(4): box(steel,x,y+.49,h*.27+i*.082,.575,.038,.036)
+
+def junction(x,y,z):
+    pipe(navy,(x,y,z-.17),(x,y,z+.004),.553,32)
+    pipe(steel,(x,y,z+.008),(x,y,z+.032),.49,32)
+    for i in range(-2,3): box(iron,x+i*.14,y,z+.04,.063,.713,.02,.004)
+    for i in range(2): box(gold,x-.135+i*.27,y-.06,z+.062,.413,.071,.02,rot=(-1 if i else 1)*.65)
+
+s=bay('sorting')
+railing(plan['rail'],box,iron,gold)
+# The gate has one open lane. The service lane ends at the vent.
+for y in [-1.5,-4.5]:
+    for x in [1.53,2.47]:
+        box(iron,x,y,.43,.075,.09,.86)
+        box(mint,x,y,.89,.091,.101,.054)
+    box(steel,2,y,.74,.95,.07,.07)
+for x in [.56,1.44]:
+    box(iron,x,-1.5,.87,.113,.151,1.74)
+    box(glow,x,-1.42,1.16,.038,.019,.88)
+box(iron,1,-1.5,1.94,1.09,.135,.19)
+for y in (-1.71,-.18):
+    for x in (.57,2.43):box(mint,x,y,.73,.11,.14,.08)
+x,y=at(s['power'])
+box(navy,x,y,.78,.87,.82,1.57,.05)
+box(iron,x,y+.418,.99,.69,.048,.87)
+box(warm,x,y+.446,1.2,.46,.03,.35)
+box(orange,x,y+.5,.89,.17,.13,.36)
+stamp(cream,'PWR',x,y+.46,.43,.154)
+desk(*at(s['desk']),2)
+stool(*plan['chair'])
+for a in [6.68,7.32]: box(steel,a,4,.019,.051,2.91,.039)
+for j in range(8): box(gold,6.51,2.79+.33*j,.02,.064,.175,.038)
+for j in range(9): box(gold,3.16+.38*j,5.55,.015,.254,.058,.02)
+lx,ly=plan['lift']
+for u in [-.46,.46]:
+    box(gold,lx+u,ly,.05,.058,.97,.014)
+for v in [-.46,.46]:box(gold,lx,ly+v,.05,.94,.055,.014)
+for j in (-1,1):
+    box(warm,lx+j*.16,ly,.06,.375,.076,.02,rot=j*.6)
+stamp(white,'L0  /  01',4.5,9.69,-.61,.251)
+for j in range(4):
+    box(paper,3.73,7.23,1.093+j*.012,.299,.216,.009,.003,rot=rng.uniform(-.13,.13))
+for x in (3.99,5.01):
+    lamp((x,7.025,1.47),3,.49,(.16,.85,1),(x,7.61,1.05))
+group('sorting / controls')
+x,y=at(s['intake'])
+z,w=line['height'],line['width']
+inlet(x,y,z,w)
+first,last,_,_=s['belt']
+rollers((first-.49,y),(last-.5,y),z,gold,w)
+for i in range(first,last+1):
+    if i in (line['crawl'][0],last): continue
+    box(teal,i,y,.516,.935,.928,1.01,.026)
+    for j in range(3): box(iron,i,y+.47,.27+j*.166,.74,.03,.086)
+    box(glow,i,y+.49,.897,.51,.018,.046)
+for dx in [-.455,.455]:
+    box(navy,line['crawl'][0]+dx,y,.5,.067,.942,1)
+    box(glow,line['crawl'][0]+dx,y+.479,.55,.033,.021,.78)
+sorter(line['scanner'],y,z,w)
+pedestal(*at(s['tray']),z)
+# Vertical transfer to the low diverter. The patrol crosses at floor level.
+for a in [-.427,.427]:
+    box(iron,last+a,3.43,.6,.078,.09,1.2)
+    box(warm,last+a,3.48,.65,.03,.024,.72)
+jx,jy=line['junction']
+rollers((last,3.52),(jx,jy),.13,gold)
+rollers((jx,jy),line['district'],.13,teal)
+turn,entry,hatch,receiver=line['exception']
+rollers((jx,jy),turn,.13,gold)
+rollers(turn,entry,.13,gold)
+for i in range(2):
+    a,b=[(jx,jy),turn,entry][i:i+2]
+    dx,dy=b[0]-a[0],b[1]-a[1]
+    box(navy,a[0]+dx/2,a[1]+dy/2,-.18,math.hypot(dx,dy),.86,.34,rot=-math.atan2(dy,dx))
+for i in [6,7,8]:box(iron,i,jy,-.185,1,.88,.34)
+junction(jx,jy,.134)
+dx,dy=line['district']
+box(ink,dx+.22,dy,-.38,.95,1.11,1.12)
+box(teal,dx+.24,dy,.21,.97,1.09,.097)
+box(mint,dx+.24,dy+.52,.246,.86,.04,.055)
+stamp(white,'12',dx+.22,dy+.574,-.39,.26)
+for side in [-1,1]:
+    box(steel,last+side*.48,y,.52,.06,.082,1.04)
+    box(orange,last+side*.48,y+.036,.78,.062,.025,.291)
+group('sorting / route')
+rollers((last-.5,y),(last+.48,y),z,gold,w)
+moving('sorting / transfer',last,y,z)
+for side in [-1,1]:
+    box(steel,x,y+side*.24,z+.012,.939,.464,.036)
+    for n in range(5): box(ink,x-.368+n*.182,y+side*.24,z+.036,.031,.344,.019)
+    moving('sorting / leaf '+str(side),x,y+side*.24,z)
+rollers((x-.4,y),(x+.4,y),z-.312,teal,.764)
+moving('sorting / carrier',x,y,z-.312)
+shield(*at(s['shield']))
+moving('sorting / shield',*at(s['shield']),0)
+assets.carton(6.6,jy,.17,.81,.706,.61,1)
+moving('sorting / district cargo',6.6,jy,.17)
+briefcase(2.42,4,z)
+moving('sorting / K-17',2.42,4,z)
+v=bay('vault')
+desk(*at(v['terminal']),1)
+lightbox(plan['sign'][0],-9.31,2.27,3.83,'09','VAULT')
+for i in range(6):
+    box(gold,-1.53,-8.25+i*.42,.009,.057,.225,.018)
+for y in [-8.39,-5.56]:
+    pipe(orange,(-4.3,y,.1),(-4.3,y,3.37),.085)
+    for z in [.28,.85,2.31,3.03]:pipe(iron,(-4.3,y,z-.061),(-4.3,y,z+.061),.106)
+lamp((.15,-8.91,2.13),108,1.8,(1,.092,.012),(.15,-9.49,2.07))
+lamp((-.43,-7.41,2.96),65,1.3,(1,.61,.22),(0,-7,.6))
+group('vault / quarantine')
+# Embedded diagonal line to the original receiving pad.
+rollers(hatch,(.54,-6.46),.055,gold,.52)
+group('vault / spur')
+pedestal(*at(v['receiver']),.7)
+for side in (-1,1):
+    box(warm,.47*side,-7,.714,.051,.99,.025)
+    box(warm,0,-7+.47*side,.714,.99,.051,.025)
+moving('vault / riser',0,-7,.71)
+
+for id,lights in {
+ 'sorting':[((7.7,6.1,8.5),920,6,(.49,.72,1),(3,3,0)),((3.55,3.61,4.8),310,2.72,(1,.66,.33),(3.4,4,.1)),
+ ((.88,6.9,3.2),201,1.21,(1,.49,.159),(.7,5.9,0)),((7.4,1.3,4),270,2,(1,.36,.15),(6,2,0)),
+ ((2.6,7.7,2.75),220,2,(.17,.55,1),(1.1,4.5,0)),((1.7,-1,4),153,2.1,(.35,.81,1),(2,0,0)),
+ ((8,8,4),160,2,(.29,.68,1),(8,9,0))],
+ 'vault':[((3,-3,8.5),800,5,(.49,.72,1),(-1,-6,0)),((-.14,-8.7,3.7),185,2,(1,.32,.11),(0,-7,.14)),
+ ((-3.1,-3,3.8),152,2,(.23,.64,1),(-3,-4,.71)),((3,-6,4),221,2,(1,.6,.31),(1,-7,0)),
+ ((-2,-.41,4.1),161,2,(.43,.7,1),(-2,-3,0))]}.items():
+    for params in lights:lamp(*params)
+    group(id+' / lights')
+
+def frame(camera,center,size):
+    cx,cy,cz=center
+    camera.location=Vector((cx,-cy,cz))+direction*40
+    camera.data.ortho_scale=max(size)/(96*math.sqrt(2))
+    sc.render.resolution_x,sc.render.resolution_y=size
+    sc.camera=camera
+
+cams={}
+for id,room in rooms.items():
+    c=cam.copy()
+    c.data=cam.data.copy()
+    c.name='Shift / '+id
+    sc.collection.objects.link(c)
+    frame(c,room['camera'],plan['raster'])
+    cams[id]=c
+# Store independent transforms in the asset. The game bakes a static deck
+# and individual moving props with the same orthographic camera basis.
+pieces={}
+for label,col in groups.items():
+    for o in col.objects:
+        if o.type=='EMPTY':
+            pieces[label.split(' / ')[1]]=o
+cam.name='Overview / district 12'
+frame(cam,[2,-.5,-.1],(2880,2688))
+sc.name='MEGATOWER / Без накладной'
+sc.cycles.use_auto_tile=False
+sc.cycles.samples=16
+sc.render.filepath='//sorting.webp'
+sc.render.fps=24
+sc.frame_start=1
+sc.frame_end=360
+def animate(name, keys):
+    o=pieces[name]
+    for f,x,y,z in keys:
+        o.location=(x,-y,z)
+        o.keyframe_insert(data_path='location',frame=f)
+    for curve in o.animation_data.action.fcurves:
+        for key in curve.keyframe_points: key.interpolation='LINEAR'
+z=line['height']
+for side in [-1,1]:
+    animate('leaf '+str(side),[(f,1,4+side*d,z) for f,d in [(1,.24),(13,.73),(51,.73),(67,.24)]])
+animate('carrier',[(1,1,4,.28),(13,1,4,.28),(38,1,4,z+.07),(46,1,4,z+.07),(60,1,4,.28)])
+animate('transfer',[(1,5,4,z),(130,5,4,z),(143,5,4,.18),(158,5,4,.18),(181,5,4,z)])
+animate('riser',[(1,0,-7,.71),(291,0,-7,.71),(319,0,-7,.1),(330,0,-7,.1),(350,0,-7,.71)])
+animate('K-17',[(1,1,4,.28),(13,1,4,.28),(38,1,4,z+.07),(64,2.42,4,z),(83,line['scanner'],4,z),
+    (106,line['scanner'],4,z),(130,5,4,z),(143,5,4,.18),(167,jx,jy,.18),(220,*turn,.18),
+    (289,*entry,.18),(299,*hatch,.18),(330,*receiver,.18),(350,*receiver,.77)])
+animate('district cargo',[(1,jx,jy,.18),(64,6.6,jy,.18),(101,dx,dy,.29)])
+animate('shield',[(1,7,3,0),(152,7,3,0),(197,7,5,0),(273,7,5,0),(325,7,3,0)])
+sc.frame_set(64)
+def asset_name(label):return label.replace(' ','').replace('-','_')
+poses={asset_name(label):dict(room=o.users_collection[0].name.split(' / ')[0],
+      at=[round(q,4) for q in (o.location.x,-o.location.y,o.location.z)]) for label,o in pieces.items()}
+(out/'parts.json').write_text(json.dumps(poses,indent=2)+'\n')
+for label,f in [('Intake',1),('Scan',83),('Split',167),('Hold 09',350)]:sc.timeline_markers.new(label,frame=f)
+
+for area in bpy.context.screen.areas:
+    if area.type=='VIEW_3D':
+        area.spaces.active.region_3d.view_perspective='CAMERA'
+        area.spaces.active.overlay.show_overlays=False
+        area.spaces.active.shading.color_type='MATERIAL'
+bpy.ops.file.pack_all()
+bpy.ops.wm.save_as_mainfile(filepath=str(out/'MEGATOWER-Sorting.blend'),compress=True)
+if '--draft' in sys.argv:
+    sc.cycles.samples=3
+    sc.render.resolution_percentage=42
+    sc.render.filepath=str(out/'draft.webp')
+    bpy.ops.render.render(write_still=True)
+elif '--overview' in sys.argv:
+    sc.cycles.samples=8
+    sc.render.filepath=str(out/'overview.webp')
+    bpy.ops.render.render(write_still=True)
+else:
+    for id,room in rooms.items():
+        frame(cams[id],room['camera'],plan['raster'])
+        for key,col in groups.items(): col.hide_render=not key.startswith(id+' /') or key.split(' / ')[1] in pieces
+        sc.cycles.samples=8
+        render_room(out,id)
+        sc.cycles.samples=4
+        powers=[(o.data,o.data.energy) for o in sc.objects if o.type=='LIGHT']
+        for light,energy in powers:light.energy=energy*.126
+        sc.world.color=(.024,.043,.084)
+        sc.render.filepath=str(out/(id+'Dark.webp'))
+        bpy.ops.render.render(write_still=True)
+        for light,energy in powers:light.energy=energy
+        sc.world.color=(.14,.24,.4)
+
+    for label,root in pieces.items():
+        for key,col in groups.items():
+            col.hide_render=key not in [root.users_collection[0].name,poses[asset_name(label)]['room']+' / lights']
+        name=asset_name(label)
+        x,y,z=root.location
+        frame(cams['sorting'],(x,-y,z+.6),(384,384))
+        sc.cycles.samples=10
+        render_room(out,name)
+    for col in groups.values():col.hide_render=False
+    frame(cam,[2,-.5,-.1],(2880,2688))
+    sc.cycles.samples=8
+    sc.render.filepath=str(out/'overview.webp')
+    bpy.ops.render.render(write_still=True)

@@ -54,11 +54,16 @@ export function openPassage(room: DepthPass, sill: Point): DepthPass {
 export function roomReveal(g: Game, depth: Uint8ClampedArray) {
   if (!revealRen(g) || g.ventilation.inside) return 0;
   const anchor = project({ ...g.player.pos, z: 0 });
+  return upperBodyCover(anchor,g.player.quiet,depth,roomWidth);
+}
+
+export function upperBodyCover(anchor: ReturnType<typeof project>, quiet: boolean,
+  depth: Uint8ClampedArray, width: number) {
   let cover = 0;
   for (let j = 0; j < 5; j++) {
-    const rise = (g.player.quiet ? 90 : 116) + j * (g.player.quiet ? 15 : 21);
+    const rise = (quiet ? 90 : 116) + j * (quiet ? 15 : 21);
     const plane = anchor.depth - rise / 235.15;
-    const center = Math.round(anchor.v - rise) * roomWidth + Math.round(anchor.u);
+    const center = Math.round(anchor.v - rise) * width + Math.round(anchor.u);
     for (let dx = -36; dx <= 36; dx += 12) {
       const gap = plane - (32 + depth[center + dx] / 16);
       cover += clamp((gap - 0.12) * 3);

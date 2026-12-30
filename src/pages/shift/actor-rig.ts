@@ -152,7 +152,7 @@ export abstract class ActorRig {
     const d = !init && this.lastPoint ? dist(p, this.lastPoint) : 0;
     this.owner = owner;
     this.last = t;
-    this.lastPoint = p;
+    this.lastPoint = { x: p.x, y: p.y };
     const mode = cues.mode, wait = cues.wait;
     const aim = mode === 'aim',
       report = mode === 'report';

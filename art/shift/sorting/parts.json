@@ -1,0 +1,66 @@
+{
+  "transfer": {
+    "room": "sorting",
+    "at": [
+      5.0,
+      4.0,
+      1.17
+    ]
+  },
+  "leaf_1": {
+    "room": "sorting",
+    "at": [
+      1.0,
+      3.6681,
+      1.17
+    ]
+  },
+  "leaf1": {
+    "room": "sorting",
+    "at": [
+      1.0,
+      4.3319,
+      1.17
+    ]
+  },
+  "carrier": {
+    "room": "sorting",
+    "at": [
+      1.0,
+      4.0,
+      0.28
+    ]
+  },
+  "shield": {
+    "room": "sorting",
+    "at": [
+      7.0,
+      3.0,
+      0.0
+    ]
+  },
+  "districtcargo": {
+    "room": "sorting",
+    "at": [
+      6.6,
+      1.88,
+      0.18
+    ]
+  },
+  "K_17": {
+    "room": "sorting",
+    "at": [
+      2.42,
+      4.0,
+      1.17
+    ]
+  },
+  "riser": {
+    "room": "vault",
+    "at": [
+      0.0,
+      -7.0,
+      0.71
+    ]
+  }
+}

@@ -1,0 +1,248 @@
+{
+  "raster": [2240, 2048],
+  "rooms": {
+    "sorting": {
+      "camera": [4, 3, 0.1],
+      "floor": [
+        [0, 6, 0, 6],
+        [7, 9, 3, 9],
+        [3, 6, 7, 9],
+        [10, 10, 6, 8],
+        [1, 2, -2, -1],
+        [-3, -1, 2, 2],
+        [-3, -3, 1, 1]
+      ],
+      "walls": [],
+      "stock": [
+        {
+          "x": 1,
+          "y": 1,
+          "model": "sealed",
+          "paint": "orange",
+          "count": 1,
+          "serial": 14,
+          "top_height": 0.67
+        },
+        {
+          "x": 3,
+          "y": 1,
+          "model": "sealed",
+          "count": 1,
+          "paint": "aqua",
+          "serial": 17,
+          "top_height": 0.67
+        },
+        {
+          "x": 4,
+          "y": 1,
+          "model": "sealed",
+          "paint": "aqua",
+          "count": 1,
+          "serial": 15,
+          "top_height": 0.67
+        },
+        {
+          "x": 2,
+          "y": 6,
+          "model": "sealed",
+          "count": 1,
+          "paint": "aqua",
+          "serial": 18,
+          "top_height": 0.67
+        },
+        {
+          "x": 7,
+          "y": 7,
+          "model": "sealed",
+          "paint": "aqua",
+          "count": 2,
+          "serial": 16
+        },
+        {
+          "x": 8,
+          "y": 7,
+          "model": "sealed",
+          "paint": "kraft",
+          "count": 2,
+          "serial": 18,
+          "top_height": 0.63
+        },
+        {
+          "x": 8,
+          "y": 4,
+          "model": "sealed",
+          "count": 1,
+          "paint": "aqua",
+          "serial": 12,
+          "top_height": 0.67
+        },
+        {
+          "x": 9,
+          "y": 4,
+          "model": "sealed",
+          "paint": "orange",
+          "count": 1,
+          "serial": 12,
+          "top_height": 0.67
+        }
+      ],
+      "fixtures": {
+        "intake": [1, 1, 4, 4],
+        "belt": [2, 5, 4, 4],
+        "tray": [3, 3, 3, 3],
+        "power": [0, 0, 5, 5],
+        "desk": [4, 5, 7, 7],
+        "shield": [7, 7, 3, 3]
+      },
+      "hatch": [6, 0],
+      "checks": [
+        [8, 9],
+        [3, 2],
+        [4, 3],
+        [4, 5],
+        [5, 8],
+        [1, 5],
+        [6, 3],
+        [6, 0],
+        [1, -2],
+        [-2, 2]
+      ],
+      "patrol": [
+        [1, 2],
+        [6, 2],
+        [6, 5],
+        [3, 5],
+        [6, 5],
+        [6, 2]
+      ]
+    },
+    "vault": {
+      "camera": [-0.5, -5.5, 0.45],
+      "floor": [
+        [-4, 2, -9, -5],
+        [-4, -2, -4, -1],
+        [1, 2, -4, -3],
+        [-3, -3, 0, 0]
+      ],
+      "walls": [
+        [
+          "x",
+          -4.5,
+          -9,
+          -1
+        ],
+        [
+          "y",
+          -9.5,
+          -4,
+          2
+        ]
+      ],
+      "stock": [
+        {
+          "x": -3,
+          "y": -5,
+          "model": "sealed",
+          "paint": "orange",
+          "count": 2,
+          "serial": 9
+        },
+        {
+          "x": -1,
+          "y": -6,
+          "model": "sealed",
+          "count": 1,
+          "paint": "aqua",
+          "serial": 21,
+          "top_height": 0.67
+        },
+        {
+          "x": 2,
+          "y": -6,
+          "model": "sealed",
+          "paint": "aqua",
+          "count": 1,
+          "serial": 11,
+          "top_height": 0.67
+        }
+      ],
+      "fixtures": {
+        "terminal": [-3, -3, -4, -4],
+        "receiver": [0, 0, -7, -7]
+      },
+      "hatch": [2, -5],
+      "checks": [
+        [1, -3],
+        [1, -5],
+        [2, -5],
+        [0, -6],
+        [-2, -4],
+        [-3, 0],
+        [-2, -8],
+        [1, -8]
+      ],
+      "patrol": [
+        [-2, -6],
+        [-2, -8],
+        [1, -8],
+        [1, -7],
+        [1, -8],
+        [-2, -8]
+      ]
+    }
+  },
+  "lift": [8, 9],
+  "rail": {
+    "axis": "x",
+    "line": -2.5,
+    "from": 1.5,
+    "to": 2.5,
+    "jump": 2
+  },
+  "bridge": [
+    [1, -2],
+    [1, -3]
+  ],
+  "bypass": [
+    [-3, 1],
+    [-3, 0]
+  ],
+  "line": {
+    "height": 1.17,
+    "scanner": 3.48,
+    "width": 1.12,
+    "crawl": [4, 4],
+    "junction": [5, 1.88],
+    "district": [7.95, 1.88],
+    "exception": [
+      [5, -1.37],
+      [2.14, -4.39],
+      [2, -5],
+      [0, -7]
+    ]
+  },
+  "chair": [4, 8],
+  "closedEdges": [
+    [
+      [2, -1],
+      [2, -2]
+    ],
+    [
+      [2, -4],
+      [2, -5]
+    ]
+  ],
+  "supports": [
+    [0, 6],
+    [3, 9],
+    [9, 9],
+    [10, 6],
+    [9, 3],
+    [-4, -1],
+    [-4, -9],
+    [2, -9],
+    [2, -5],
+    [1, -3]
+  ],
+  "sign": [-1, -9]
+}

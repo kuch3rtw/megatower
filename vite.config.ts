@@ -9,7 +9,7 @@ export default defineConfig({
     // Ship the opening pose with the title stylesheet even on a cold start.
     assetsInlineLimit: file => file.endsWith('/renMealStart.webp') ? true : undefined,
     rollupOptions: {
-      input: ['index.html', 'home.html', 'shift.html', 'workshop.html']
+      input: ['index.html', 'home.html', 'shift.html', 'workshop.html', 'sorting.html']
     }
   },
   plugins: [VitePWA({
@@ -37,7 +37,7 @@ export default defineConfig({
       globPatterns: ['**/*.{html,js,css,png,webp,bin,svg,woff2}'],
       ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^(from|descent|vent|fps|service)$/],
       navigateFallback: 'index.html',
-      navigateFallbackDenylist: [/\/(home|shift|workshop)\.html(?:\?|$)/],
+      navigateFallbackDenylist: [/\/(home|shift|workshop|sorting)\.html(?:\?|$)/],
       maximumFileSizeToCacheInBytes: 3 * 1024 * 1024
     }
   })]

@@ -1,0 +1,75 @@
+import parts from '../../../art/shift/sorting/parts.json';
+import { image, origin, loadLayers } from '../shift/sorting/art';
+import { project } from '../shift/projection';
+
+import { readDepthPass } from '../../shared/ren/depth';
+
+// One cell projects to (96,48) in Shift and (1/√2,1/√8) in the mission.
+export const unit = Math.SQRT1_2 / 96;
+const zero = project({x:0,y:0,z:0});
+type Part = keyof typeof parts;
+type Context = CanvasRenderingContext2D;
+
+export function placement(anchor:{u:number,v:number}, width:number,height:number) {
+  return [(anchor.u-zero.u)*unit,(anchor.v-zero.v)*unit,width*unit,height*unit] as const;
+}
+
+async function room(id:'sorting'|'vault') {
+  const [lit,dark] = await Promise.all([image(id+'.webp'),image(id+'Dark.webp')]);
+  const rect = placement(origin(id),lit.width,lit.height);
+  return (g:Context,dim:boolean) => g.drawImage(dim ? dark : lit,...rect);
+}
+
+export async function loadScene() {
+  const [sorting,vault] = await Promise.all([loadLayers('sorting'),loadLayers('vault')]);
+  return {sorting,vault};
+}
+export type Layers = Awaited<ReturnType<typeof loadScene>>;
+
+// Clip each parcel against the same scanner posts and crossbar as Ren.
+// Cache the stopped pose during manual inspection.
+async function cargo(name:'K_17'|'districtcargo') {
+  const pass = readDepthPass(await image(name+'Depth.png'));
+  const tile = document.createElement('canvas');
+  tile.width = pass.width;
+  tile.height = pass.height;
+  const ctx = tile.getContext('2d',{willReadFrequently:true})!;
+  let last = '';
+  return (sprite:HTMLImageElement, scene:Layers['sorting'], anchor:{u:number,v:number}, depth:number) => {
+    const left = Math.round(anchor.u-scene.offset.u);
+    const top = Math.round(anchor.v-scene.offset.v);
+    const bias = Math.round((depth-scene.offset.depth-40)*16);
+    const key = [left,top,bias].join();
+    if (key === last) return tile;
+    last = key;
+    ctx.clearRect(0,0,tile.width,tile.height);
+    ctx.drawImage(sprite,0,0);
+    const rgba = ctx.getImageData(0,0,tile.width,tile.height);
+    for (let i=0;i<pass.pixels.length;i++) {
+      if (pass.pixels[i] === 255) continue;
+      const k = left+i%tile.width+(top+Math.floor(i/tile.width))*scene.depth.width;
+      if (pass.pixels[i]+bias > scene.depth.pixels[k]+1) rgba.data[4*i+3]=0;
+    }
+    ctx.putImageData(rgba,0,0);
+    return tile;
+  };
+}
+
+export async function loadDeck(layers:Promise<Layers>) {
+  const sprites = {} as Record<Part,HTMLImageElement>;
+  const [sorting,vault,scene,target,regular] = await Promise.all([
+    room('sorting'),room('vault'),layers,cargo('K_17'),cargo('districtcargo'),
+    ...Object.keys(parts).map(async name => { sprites[name as Part]=await image(name+'.webp'); }),
+  ]);
+  function part(g:Context,name:Part,[x,y,z]=parts[name].at) {
+    const sprite=sprites[name];
+    // Same camera target as the isolated Blender depth pass.
+    const p=project({x,y,z:z+.6});
+    const anchor={u:p.u-sprite.width/2,v:p.v-sprite.height/2};
+    const source = y===4 && x>2 && x<4.8 && (name==='K_17' || name==='districtcargo')
+      ? (name==='K_17' ? target : regular)(sprite,scene.sorting,anchor,p.depth)
+      : sprite;
+    g.drawImage(source,...placement(anchor,sprite.width,sprite.height));
+  }
+  return {sorting,vault,part};
+}

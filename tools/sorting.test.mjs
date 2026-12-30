@@ -1,0 +1,310 @@
+import { walkStep } from '../src/entities/shift/model/walk.ts';
+import { gridRoute, cellKey } from '../src/entities/shift/model/grid-route.ts';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createMission } from '../src/pages/sorting/mission.js';
+const m = JSON.parse(readFileSync(new URL('../src/pages/sorting/layout.json', import.meta.url)));
+function fixture() {
+  const handlers = {};
+  const screen = {
+    width: 736,
+    height: 850,
+    getContext: () => null,
+    getBoundingClientRect: () => ({ width: 368, height: 425, left: 0, top: 0 }),
+    addEventListener(type, fn, opts) {
+      handlers[type] = { fn, opts };
+    },
+    setPointerCapture() {}
+  };
+  const mission = createMission({ querySelector: () => screen }, m, { gridRoute, cellKey, walkStep });
+  return { ...mission, handlers, c: screen };
+}
+test('routing K-17, operator shifts and extraction via every crossing', () => {
+  const { reset, startLoad, update, sound, snapshot, moveTo, order } = fixture();
+
+  function wait(seconds) {
+    for (let i = 0; i < seconds * 30; i++) update(1 / 30);
+  }
+  reset();
+  startLoad();
+  const states = new Set();
+  for (let j = 0; j < 800; j++) {
+    update(1 / 30);
+    states.add(snapshot().staff);
+  }
+  assert.deepEqual([...states], ['sit', 'rise', 'check', 'inspect', 'back', 'sitdown']);
+  assert.equal(snapshot().job, 'vault');
+  for (let j = 0; j < 2200; j++) {
+    update(1 / 30);
+    assert.equal(snapshot().staff, 'sit');
+  }
+  for (const option of ['noise', 'during', 'bridge', 'rails', 'shaft']) {
+    reset();
+    assert.equal(snapshot().staff, 'sit');
+    if (option === 'noise') {
+      sound();
+      wait(50);
+      assert.equal(snapshot().staff, 'fix');
+    }
+    startLoad();
+    wait(5.5);
+    assert.equal(snapshot().job, 'hold');
+    assert.equal(snapshot().regular, -1);
+    if (option === 'during') sound();
+    wait(150);
+    assert.equal(snapshot().staff, 'sit');
+    assert(snapshot().number > 8);
+    if (option === 'noise' || option === 'during') {
+      assert.equal(snapshot().job, 'bay');
+    } else {
+      assert.equal(snapshot().job, 'vault');
+      assert(moveTo(option === 'bridge' ? [[1, -5]] : option === 'rails' ? [[-3, -1]] : m.vent));
+      wait(18);
+      assert.equal(snapshot().zone, 1);
+      assert.equal(snapshot().cam, 1);
+    }
+    order('take');
+    wait(18);
+    assert.equal(snapshot().job, 'carry');
+    if (snapshot().zone) {
+      assert(
+        moveTo(option === 'bridge' ? [[1, 0]] : option === 'rails' ? [[-2, 2]] : [m.vent[1], m.vent[0]])
+      );
+      wait(18);
+      assert.equal(snapshot().zone, 0);
+      assert.equal(snapshot().cam, 0);
+    }
+    order('exit');
+    wait(18);
+    assert.equal(snapshot().job, 'done');
+    assert.deepEqual(snapshot().pos, m.lift);
+  }
+});
+test('single finger route, pan, pinch and mouse', () => {
+  const { reset, prepareFrame, snapshot, handlers, c } = fixture();
+  const proj = ([x, y]) => [(x - y) * Math.SQRT1_2, ((x + y) * Math.SQRT1_2) / 2];
+  for (const type of ['touchstart', 'selectstart', 'dragstart', 'contextmenu']) {
+    let stopped = false;
+    const { fn, opts } = handlers[type];
+    assert.equal(opts.passive, false);
+    fn({
+      cancelable: true,
+      preventDefault() {
+        stopped = true;
+      }
+    });
+    assert(stopped);
+  }
+  function begin() {
+    reset();
+    prepareFrame();
+  }
+  function send(action, time, pt, offset = 0, id = 1, pointerType = 'touch', button = 0) {
+    const [x, y] = proj(pt);
+    const { loc } = snapshot();
+    c['onpointer' + action]({
+      clientX: (loc.x + loc.s * x) / 2 + offset,
+      clientY: (loc.y + loc.s * y) / 2,
+      timeStamp: time,
+      pointerType,
+      button,
+      pointerId: id
+    });
+  }
+  const a = [6, 8],
+    b = [3, 8];
+  begin();
+  send('down', 0, a);
+  send('up', 115, a, 8);
+  assert.deepEqual(snapshot().steps.at(-1), a);
+  const before = snapshot().steps.slice();
+  send('down', 150, a);
+  send('move', 210, a, 10);
+  assert.equal(snapshot().drag.kind, 'pan');
+  assert(snapshot().view.dx < 0);
+  send('up', 950, b);
+  assert.deepEqual(snapshot().steps, before);
+  begin();
+  send('down', 0, a);
+  send('move', 250, b);
+  send('up', 600, b);
+  assert.deepEqual(snapshot().steps.at(-1), b);
+  assert.equal(snapshot().view.dx, 0);
+  begin();
+  send('down', 0, a);
+  send('up', 75, b);
+  assert.equal(snapshot().steps.length, 0);
+  assert(snapshot().view.dx !== 0);
+  begin();
+  send('down', 0, a);
+  send('move', 280, b);
+  send('cancel', 300, b);
+  assert.equal(snapshot().steps.length, 0);
+  assert.equal(snapshot().drag, null);
+  begin();
+  send('down', 0, a);
+  send('move', 270, a);
+  send('down', 300, b, 0, 2);
+  send('move', 350, b, -50, 2);
+  send('up', 500, b, -50, 2);
+  send('up', 550, a);
+  assert.equal(snapshot().steps.length, 0);
+  assert(snapshot().view.zoom > 1);
+  begin();
+  send('down', 0, a);
+  send('move', 300, b);
+  send('up', 400, [3, 4]);
+  assert.equal(snapshot().steps.length, 0);
+  for (let button of [0, 2]) {
+    begin();
+    send('down', 0, a, 0, 1, 'mouse', button);
+    send('up', 80, b, 0, 1, 'mouse', button);
+    if (button === 0) assert.deepEqual(snapshot().steps.at(-1), b);
+    else assert(snapshot().view.dx !== 0 && snapshot().steps.length === 0);
+  }
+});
+
+test('sorting keeps the original first turn and walks around both closed bridge edges', () => {
+  const {reset, moveTo, snapshot} = fixture();
+  reset();
+  assert.equal(moveTo([[2,2]]), true);
+  assert.deepEqual(snapshot().steps, [
+    [7,9], [6,9], [6,8], [6,7], [6,6], [6,5], [6,4],
+    [6,3], [5,3], [4,3], [4,2], [3,2], [2,2]
+  ]);
+  assert.equal(moveTo([[2,-1], [2,-2], [2,-4], [2,-5]]), true);
+  assert.deepEqual(snapshot().steps.slice(-9), [
+    [2,-1], [1,-1], [1,-2], [2,-2], [2,-3], [2,-4], [1,-4], [1,-5], [2,-5]
+  ]);
+  assert.equal(moveTo([[7,3]]), false);
+  assert.equal(moveTo([m.lift]), true);
+  assert.deepEqual(snapshot().steps, []);
+});
+
+test('Ren pauses mid-step, switches pace, turns at a cell and stops on a tap', () => {
+  const {moveTo, update, snapshot, toggleRun, toggleLow, prepareFrame, c} = fixture();
+  prepareFrame();
+  moveTo([[6,8]]);
+  update(.1);
+  assert.deepEqual(snapshot().pos, [7.675,9]);
+  toggleRun();
+  update(.1);
+  assert.deepEqual(snapshot().pos, [7.675,9]);
+  toggleRun();
+  toggleLow();
+  update(.1);
+  assert(Math.abs(snapshot().pos[0] - 7.51) < 1e-10);
+  toggleLow();
+  for (let i=0; i<6; i++) update(.1);
+  assert.deepEqual(snapshot().pos, [6,9]);
+  update(.1);
+  const {pos, loc} = snapshot();
+  assert.deepEqual(pos, [6,8.675]);
+  const [x,y] = loc.project(pos);
+  const tap = {pointerType:'touch', pointerId:1, button:0,
+    clientX:(loc.x+loc.s*x)/2, clientY:(loc.y+loc.s*(y-.69))/2};
+  c.onpointerdown({...tap, timeStamp:100});
+  c.onpointerup({...tap, timeStamp:150});
+  update(.1);
+  assert.deepEqual(snapshot().steps, []);
+  assert.deepEqual(snapshot().pos, [6,9]);
+  moveTo([[7,9]]);
+  update(.1);
+  assert.deepEqual(snapshot().pos, [6.325,9]);
+});
+
+test('one frame finishes at most one segment and gait uses actual travel', () => {
+  const to = {x:4,y:3};
+  const step = walkStep({x:0,y:0}, to, .2, 4.6);
+  assert.equal(step.arrived,false);
+  assert.equal(step.distance,.2*4.6);
+  assert.equal(step.heading,Math.atan2(4,3));
+  assert.equal(Math.hypot(step.pos.x,step.pos.y),step.distance);
+  const end = walkStep({x:4,y:2.875},to,.1,3.25);
+  assert.deepEqual(end,{pos:to,distance:.125,heading:0,arrived:true});
+  assert.equal(walkStep(to,to,0,3.25).distance,0);
+});
+
+test('each area centres its own projected floor and clears its front on all crossings', () => {
+  for (const [out,back] of [
+    [[[1,-5]], [[1,0]]],
+    [[[-3,-1]], [[-2,2]]],
+    [m.vent, [...m.vent].reverse()]
+  ]) {
+    const {snapshot, moveTo, update, prepareFrame, c} = fixture();
+    function centred(zone) {
+      prepareFrame();
+      const {loc, cam, cover, view} = snapshot();
+      assert.equal(cam,zone);
+      assert.equal(cover,1-zone);
+      assert.equal(view.zoom,1);
+      const [u,v] = loc.project([-2.5,2]);
+      const x = loc.x+u*loc.s, y = loc.y+(v-.54)*loc.s;
+      assert(Math.min(x,c.width-x,y,c.height-y) >= .56*loc.s-1e-8);
+      const points = (zone ? m.store : m.room).flatMap(([a,b,d,e]) =>
+        [a-.5,b+.5].flatMap(x => [d-.5,e+.5].map(y => loc.project([x,y]))));
+      for (const [axis,offset,size] of [[0,loc.x,c.width],[1,loc.y,c.height]]) {
+        const coords = points.map(p => offset+p[axis]*loc.s);
+        assert(Math.abs(Math.max(...coords)+Math.min(...coords)-size)<1e-8);
+      }
+    }
+    centred(0);
+    for (const [route,zone] of [[out,1],[back,0]]) {
+      assert(moveTo(route));
+      let moving = false;
+      for(let i=0;i<600;i++){
+        const before = snapshot().cam;
+        update(1/60);
+        const {cam,cover,steps} = snapshot();
+        assert(Math.abs(cam-before)<=5/60+1e-8);
+        assert(Math.abs(cover-Math.max(0,1-cam*1.25))<1e-8);
+        moving ||= cover>0 && cover<1;
+        if(!steps.length && cam===zone) break;
+      }
+      assert(moving);
+      centred(zone);
+    }
+  }
+});
+
+test('fullscreen viewport keeps the same target under a zoom, with HUD to the side', () => {
+  const {setViewport, toggleZoom, home, prepareFrame, snapshot, c} = fixture();
+  const box = {left:20,top:24,width:480,height:600};
+  setViewport(box);
+  const x = box.left + box.width/2, y = box.top + box.height/2;
+  const before = snapshot().loc;
+  toggleZoom();
+  const after = snapshot().loc;
+  assert(after.s > before.s);
+  assert(Math.abs((x-before.x)/before.s-(x-after.x)/after.s)<1e-8);
+  assert(Math.abs((y-before.y)/before.s-(y-after.y)/after.s)<1e-8);
+  home();
+  prepareFrame();
+  assert.equal(snapshot().loc.s,before.s);
+  const [u,v] = before.project([6,8]);
+  const event = {clientX:(before.x+u*before.s)/2,clientY:(before.y+v*before.s)/2,
+    pointerId:1, button:0, pointerType:'touch'};
+  c.onpointerdown({...event,timeStamp:50});
+  c.onpointerup({...event,timeStamp:90});
+  assert.deepEqual(snapshot().steps.at(-1),[6,8]);
+});
+
+test('sorting HUD keeps the noise diversion separate from shield travel and pause', () => {
+  const {hud,shift,update,toggleRun,reset} = fixture();
+  update(2);
+  assert.equal(hud().time,0);
+  assert.equal(hud().panel.second[0],'Шум у щита');
+  shift();
+  assert(hud().cartDisabled);
+  update(2);
+  assert(!hud().cartDisabled);
+  hud().panel.first[1]();
+  update(1.5);
+  assert.equal(hud().time,1);
+  toggleRun();
+  update(4);
+  assert.equal(hud().time,1);
+  reset();
+  assert.equal(hud().job,'intro');
+});

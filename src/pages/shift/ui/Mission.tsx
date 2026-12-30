@@ -4,7 +4,7 @@ import { cloakDuration, message, objective, seconds, shows, type Game, type Hint
 import { createSnapshot } from '../../../shared/lib/snapshot';
 
 const goal = 'Забери кейс К-17 и вернись в лифт';
-const summary = createSnapshot({ full: goal, current: goal, intel: '', danger: false });
+export const summary = createSnapshot({ full: goal, current: goal, intel: '', danger: false });
 export const toast = createSnapshot({ full: 'Прибытие на склад…', current: 'Прибытие на склад…', hidden: false });
 const inactive = { phase: '', remaining: '', pace: '', locked: false, cloaked: false };
 const warning = createSnapshot(inactive);
@@ -81,12 +81,12 @@ function Warning() {
   </div>;
 }
 
-export function Mission() {
+export function Mission({title = "Тихий груз"}: {title?:string}) {
   const { full, current, intel, danger } = summary.useSnapshot();
   return <div className="summary">
     <div id="intel" hidden={!intel} className={danger ? 'danger' : undefined}>{intel}</div>
     <Warning />
-    <h1>Тихий груз</h1>
+    <h1>{title}</h1>
     <p id="objective" {...paired(full, current)}><span id="goal">{current || full}</span></p>
   </div>;
 }

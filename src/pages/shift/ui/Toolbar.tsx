@@ -9,6 +9,7 @@ type ToolbarState = {
   sound: boolean;
   paused: boolean;
   mode: HintMode;
+  zoomLabel?: string;
   actions?: {
     hints: (mode: HintMode) => void;
     map: () => void;
@@ -25,7 +26,7 @@ export const initialToolbar: ToolbarState = {
 export const toolbar = createSnapshot<ToolbarState>(initialToolbar);
 
 export function Toolbar() {
-  const { ready, playing, enlarged, sound, paused, mode, actions } = toolbar.useSnapshot();
+  const { ready, playing, enlarged, sound, paused, mode, zoomLabel, actions } = toolbar.useSnapshot();
   return (
     <div className="tools">
       <label className="hint-picker">
@@ -39,7 +40,7 @@ export function Toolbar() {
         </select>
       </label>
       <Button id="map" aria-label="Карта помещений" disabled={!ready} onClick={actions?.map}>Карта</Button>
-      <Button id="zoom" aria-label={enlarged ? 'Весь склад' : 'Приблизить склад'} pressed={enlarged} onClick={actions?.zoom}>
+      <Button id="zoom" aria-label={zoomLabel ?? (enlarged ? 'Весь склад' : 'Приблизить склад')} pressed={enlarged} onClick={actions?.zoom}>
         <ShiftIcon name={enlarged ? 'minus' : 'zoom'} />
       </Button>
       <Button id="sound" aria-label="Звук" pressed={sound} onClick={actions?.sound}>
@@ -52,4 +53,16 @@ export function Toolbar() {
       </Button>
     </div>
   );
+}
+
+export function MissionHeader({area}: {area:string}) {
+  return <header>
+    <a className="brand" href="./" aria-label="Вернуться в меню">
+      <svg viewBox="0 0 32 32">
+        <path fill="currentColor" d="M2 25V9l6-3v16zm10 3V5l6-3v23zm10-5V10l6 3v13z" />
+      </svg>
+      ← Меню <span>/ {area}</span>
+    </a>
+    <Toolbar />
+  </header>;
 }

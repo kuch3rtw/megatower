@@ -31,9 +31,7 @@ export function Controls() {
   );
   return (
     <div className="slots" id="controls">
-      <Button id="quiet" pressed={state.quiet} disabled={state.departing} onClick={() => dispatch('quiet')}>
-        <ShiftIcon name="quiet" /><span>Тихо</span>
-      </Button>
+      <QuietButton quiet={state.quiet} disabled={state.departing} onClick={() => dispatch('quiet')} />
       {controls.map(id => {
         if (!state.loadout.includes(id)) return null;
         const left = id === 'optic' ? 0 : state[id];
@@ -47,4 +45,10 @@ export function Controls() {
       })}
     </div>
   );
+}
+
+export function QuietButton({quiet, disabled, onClick}: {quiet:boolean; disabled:boolean; onClick:()=>void}) {
+  return <Button id="quiet" pressed={quiet} disabled={disabled} onClick={onClick}>
+    <ShiftIcon name="quiet" /><span>Тихо</span>
+  </Button>;
 }

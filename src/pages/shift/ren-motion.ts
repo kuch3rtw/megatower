@@ -12,7 +12,7 @@ export class RenMotion extends ActorRig {
   constructor(private readonly kit: Readonly<Kit>) { super(); }
 
   update(time: number, facing: number, pos: Point = platform, moving = false, quiet = false,
-    action?: SeatPose | DuctPose, carrying = false) {
+    action?: SeatPose | DuctPose, carrying = false, railProgress?: number) {
     const { pose, kit } = this;
     pose.pos = pos;
     pose.facing = facing;
@@ -22,6 +22,8 @@ export class RenMotion extends ActorRig {
     pose.armor = kit.armored;
     pose.chance = kit.loadout.includes('chance');
     this.cues.carrying = carrying;
+    this.cues.crossing = this.cues.vault = railProgress !== undefined;
+    this.cues.progress = railProgress ?? 0;
     this.animate(this, time, pose, this.cues, action);
   }
 }

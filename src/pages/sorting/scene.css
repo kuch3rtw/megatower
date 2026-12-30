@@ -1,0 +1,28 @@
+canvas.city { z-index: -1; pointer-events: none; }
+body { isolation: isolate; }
+#stage { pointer-events: none; }
+#controls button { min-height: 48px; flex-direction: row; gap: 5px; }
+#controls svg { width: 20px; height: 20px; }
+#context button.primary { max-width: 46%; }
+#context .status { color: var(--a); }
+#context .danger { color: #ff927b; }
+#context b { line-height: 1.15; }
+#context p { text-wrap: balance; }
+#toast { text-align: center; }
+#body .plan { width: 100%; max-height: 43dvh; }
+#body .plan text { fill: #eafaff; font-size: .73px; text-anchor: middle; font-weight: 650; }
+#actions button { width: 100%; }
+#actions #reset { color: var(--muted); }
+@media (max-width: 370px), (max-height: 620px) {
+  #controls button { min-height: 40px; }
+  #context button { min-height: 40px; padding: 6px; font-size: 12px; }
+  #context b { font-size: 14px; }
+}
+#alt { white-space: nowrap; padding: 6px 10px; font-size: 13px; }
+.brand { white-space: nowrap; }
+@media (orientation: landscape) and (max-height: 620px) {
+  .tools { gap: 1px; }
+  .tools button, #zoom { width: 32px; }
+  #map { width: 42px; }
+  .brand { letter-spacing: 0; }
+}

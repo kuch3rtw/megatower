@@ -1,7 +1,7 @@
 import { ActionArc } from '../../shared/ui/ActionArc';
 import { Mission, Toast } from './ui/Mission';
 import { FrameStats } from './ui/FrameStats';
-import { Toolbar } from './ui/Toolbar';
+import { MissionHeader } from './ui/Toolbar';
 import { ShiftIcon } from '../../entities/shift';
 import { Dialogs } from './ui/Dialogs';
 import { useLayoutEffect, useRef } from 'react';
@@ -25,15 +25,7 @@ function ShiftPage({arrival}:{arrival?:Arrival}) {
       aria-label="Склад. Коснись пола, чтобы идти. Коснись предмета и выбери, подойти или воспользоваться им."
     />
     <main>
-      <header>
-        <a className="brand" href="./" aria-label="Вернуться в меню">
-          <svg viewBox="0 0 32 32">
-            <path fill="currentColor" d="M2 25V9l6-3v16zm10 3V5l6-3v23zm10-5V10l6 3v13z" />
-          </svg>
-          ← Меню <span>/ 09</span>
-        </a>
-        <Toolbar />
-      </header>
+      <MissionHeader area="09" />
       <section className="mission">
         <Mission />
         <Clock />

@@ -204,3 +204,24 @@ test('the departing guest carries the runner case instead of chopsticks',()=>{
   assert.deepEqual([...joints].sort((a,b)=>a-b),[...Array(15).keys(),19]);
   assert.equal((mesh.length-end)%6,0);
 });
+
+test('sorting decks and movable props have matching Shift colour and Z passes', () => {
+  const root = 'shift/sorting/';
+  const plan = JSON.parse(readFileSync(new URL('../src/pages/shift/sorting/layout.json', import.meta.url)));
+  const parts = JSON.parse(read(root+'parts.json'));
+  for (const id of Object.keys(plan.rooms)) {
+    for (const ext of ['.webp', 'Dark.webp', 'Depth.png'])
+      assert.deepEqual(size(root+id+ext), plan.raster);
+    const {left, top, right, bottom} = JSON.parse(read(root+id+'.bounds.json'));
+    assert.ok(left>0 && top>0 && right<plan.raster[0] && bottom<plan.raster[1]);
+  }
+  for (const [name, part] of Object.entries(parts)) {
+    assert.ok(plan.rooms[part.room] && part.at.length===3);
+    for (const ext of ['.webp','Depth.png']) assert.deepEqual(size(root+name+ext),[384,384]);
+  }
+});
+
+test('vault foreground layers share the same projection', () => {
+  for (const layer of ['gate','wing'])
+    assert.deepEqual(size('shift/sorting/' + layer + '.webp'), [1760,1760], layer);
+});

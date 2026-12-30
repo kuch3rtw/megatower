@@ -1,3 +1,4 @@
+import { cellKey as key, gridRoute } from './grid-route';
 import { rooms } from './architecture.json';
 import type { Point } from './world';
 
@@ -45,21 +46,8 @@ function cells(rectangles: number[][]) {
 }
 
 export function findPath(from: Point, to: Point, canStep: Step) {
-  const queue = [{ p: from, steps: [] as Point[] }];
-  const seen = new Set([key(from)]);
-  for (const { p, steps } of queue) {
-    if (p.x === to.x && p.y === to.y) return steps;
-    for (const d of dirs) {
-      const t = { x: p.x + d.x, y: p.y + d.y };
-      const k = key(t);
-      if (seen.has(k) || !canStep(p, t)) continue;
-      seen.add(k);
-      queue.push({ p: t, steps: [...steps, t] });
-    }
-  }
+  return gridRoute(from, dirs, p => p.x === to.x && p.y === to.y, canStep);
 }
-
-const key = (p: Point) => p.x + ',' + p.y;
 
 // A floor is the union of inclusive cell rectangles. Only exposed edges
 // contribute to vision, so authoring an alcove requires no second outline.

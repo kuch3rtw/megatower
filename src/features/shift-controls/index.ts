@@ -1,1 +1,1 @@
-export { Controls, panel, controlState, type Command, type Aim } from './Controls';
+export { Controls, QuietButton, panel, controlState, type Command, type Aim } from './Controls';
