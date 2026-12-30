@@ -1,9 +1,10 @@
+import { walkPrefix } from '../walk';
 import type {
   PassagesView, PlayerView, ReceivingDoorView, VaultView, VentilationView, WarehousePropsView,
   ZoneView,
 } from '../ports';
 import { bay as receivingLayout, findPath } from '../rooms';
-import { Point, dist, round, clear, vault, same, fixed, ventilation, receivingFloor, path } from '../world';
+import { Point, dist, clear, vault, same, fixed, ventilation, receivingFloor, path } from '../world';
 import { SessionSystem } from './mission-system';
 
 type Dependencies = {
@@ -32,13 +33,7 @@ export class PlayerRoutes extends SessionSystem<Dependencies> {
   prefix(append: boolean): readonly Point[];
   prefix(append: boolean) {
     const g = this.context;
-    // A tap can suspend a walk between cells. Start new plans from the
-    // closest endpoint on this edge so grid search never sees fractions.
-    if (!g.player.route.length && !g.passages.transit &&
-        (!Number.isInteger(g.player.pos.x) || !Number.isInteger(g.player.pos.y))) return [round(g.player.pos)];
-    if (append) return g.player.route;
-    if (g.passages.transit) return g.player.route.slice(0, 1);
-    return Number.isInteger(g.player.pos.x) && Number.isInteger(g.player.pos.y) ? [] : g.player.route.slice(0, 1);
+    return walkPrefix(g.player.pos, g.player.route, append, !!g.passages.transit);
   }
   walkRoute(from: Point, to: Point, occupied?: Point) {
     const g = this.context;

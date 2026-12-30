@@ -88,7 +88,7 @@ export async function createRunner({sorting,vault}: Layers) {
     if (model===0) silhouette.paint(sprite,left,top,384*unit);
   }
   return {
-    draw, queue:depthQueue, hit:silhouette.hit,
+    draw, queue:depthQueue, hit:silhouette.hit, anchor:silhouette.anchor,
     guard(g:CanvasRenderingContext2D, index:number, pt:number[], time:number, scale:number, dark:boolean) {
       const actor = crew.guards[index];
       actor.update(time,pt,dark);

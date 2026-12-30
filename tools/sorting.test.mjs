@@ -1,11 +1,11 @@
-import { walkStep } from '../src/entities/shift/model/walk.ts';
+import { walkStep, WalkMemory, walkPrefix, joinWalk } from '../src/entities/shift/model/walk.ts';
 import { gridRoute, cellKey } from '../src/entities/shift/model/grid-route.ts';
-import test from 'node:test';
+import { test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createMission } from '../src/pages/sorting/mission.js';
 const m = JSON.parse(readFileSync(new URL('../src/pages/sorting/layout.json', import.meta.url)));
-function fixture() {
+function fixture(menu) {
   const handlers = {};
   const screen = {
     width: 736,
@@ -17,7 +17,9 @@ function fixture() {
     },
     setPointerCapture() {}
   };
-  const mission = createMission({ querySelector: () => screen }, m, { gridRoute, cellKey, walkStep });
+  const actor = {hit:()=>false,anchor:()=>({x:0,y:0,scale:1}),reset(){}};
+  const mission = createMission({ querySelector: () => screen }, m,
+    { gridRoute, cellKey, walkStep, WalkMemory, walkPrefix, joinWalk }, {}, actor, undefined, menu);
   return { ...mission, handlers, c: screen };
 }
 test('routing K-17, operator shifts and extraction via every crossing', () => {
@@ -208,8 +210,10 @@ test('Ren pauses mid-step, switches pace, turns at a cell and stops on a tap', (
   c.onpointerup({...tap, timeStamp:150});
   update(.1);
   assert.deepEqual(snapshot().steps, []);
-  assert.deepEqual(snapshot().pos, [6,9]);
+  assert.deepEqual(snapshot().pos, pos);
   moveTo([[7,9]]);
+  update(.1);
+  assert.deepEqual(snapshot().pos, [6,9]);
   update(.1);
   assert.deepEqual(snapshot().pos, [6.325,9]);
 });
@@ -307,4 +311,157 @@ test('sorting HUD keeps the noise diversion separate from shield travel and paus
   assert.equal(hud().time,1);
   reset();
   assert.equal(hud().job,'intro');
+});
+
+function controls() {
+  let options;
+  const game = fixture({open(_anchor, value) { options=value; },close() { options=undefined; }});
+  game.setViewport({left:0,top:0,width:game.c.width,height:game.c.height});
+  function send(type, cell, height=0, id=1) {
+    const {loc} = game.snapshot();
+    const [x,y] = loc.project(cell);
+    game.c['onpointer'+type]({pointerId:id, button:0, pointerType:'touch', timeStamp:performance.now(),
+      clientX:(loc.x+loc.s*x)/2,clientY:(loc.y+loc.s*(y-height))/2});
+  }
+  function tap(cell,height) {
+    send('down',cell,height);
+    send('up',cell,height);
+  }
+  function self() {
+    options=undefined;
+    tap(game.snapshot().pos,.69);
+    return options;
+  }
+  return {...game,send,tap,self};
+}
+
+test('stop holds the exact position, the line keeps running and only another tap opens the menu',()=>{
+  const g=controls();
+  g.startLoad();
+  g.tap([3,8]);
+  g.update(.1);
+  const {pos,steps}=g.snapshot();
+  assert.equal(g.self(),undefined);
+  assert(g.hud().canResume);
+  g.update(5);
+  assert.equal(g.snapshot().job,'hold');
+  assert.deepEqual(g.snapshot().pos,pos);
+  g.self().toggle();
+  assert.equal(g.hud().low,true);
+  assert.equal(g.hud().moving,false);
+  g.self().resume();
+  assert.deepEqual(g.snapshot().steps,steps);
+  g.update(.1);
+  assert(Math.abs(g.snapshot().pos[0]-7.51)<1e-8);
+  g.stop();
+  g.self().cancel();
+  assert.equal(g.self().resume,undefined);
+  assert.equal(g.hud().moving,false);
+});
+
+test('a moving press stays a stop if Ren reaches the destination before release',()=>{
+  const g=controls();
+  g.tap([7,9]);
+  g.send('down',m.lift,.69);
+  g.update(1);
+  g.send('up',m.lift,.69);
+  assert.deepEqual(g.snapshot().pos,[7,9]);
+  assert.equal(g.hud().canResume,false);
+  assert.equal(g.hud().moving,false);
+});
+
+test('an invalid command preserves the current or saved walk and the shield can block resumption',()=>{
+  const g=controls();
+  g.moveTo([[7,5]]);
+  g.update(.1);
+  const {pos,steps}=g.snapshot();
+  assert.equal(g.moveTo([[7,7]]),false);
+  assert.deepEqual(g.snapshot().steps,steps);
+  assert.deepEqual(g.snapshot().pos,pos);
+  g.stop();
+  g.tap([7,7]);
+  assert(g.hud().canResume);
+  g.shift();
+  g.update(2);
+  g.self().resume();
+  assert.equal(g.hud().moving,false);
+  assert.match(g.hud().message,/закрыт/);
+  g.shift();
+  g.update(2);
+  g.self().resume();
+  assert.deepEqual(g.snapshot().steps,steps);
+  g.stop();
+  g.tap([3,8]);
+  assert(!g.hud().canResume);
+  assert.deepEqual(g.snapshot().steps.at(-1),[3,8]);
+});
+
+test('holding pauses only the preview, preserves a manual pause and appends the chosen leg',()=>{
+  vi.useFakeTimers();
+  try {
+    const g=controls();
+    g.startLoad();
+    g.moveTo([[6,9]]);
+    g.send('down',[3,8]);
+    vi.advanceTimersByTime(249);
+    g.update(.1);
+    const {pos,steps}=g.snapshot();
+    assert.equal(pos[0],7.675);
+    vi.advanceTimersByTime(1);
+    assert(g.hud().selecting);
+    g.update(6);
+    assert.deepEqual(g.snapshot().pos,pos);
+    assert.equal(g.snapshot().job,'incoming');
+    g.send('cancel',[3,8]);
+    assert.deepEqual(g.snapshot().steps,steps);
+    assert(!g.hud().paused && !g.hud().selecting);
+    g.toggleRun();
+    g.send('down',[3,8]);
+    vi.advanceTimersByTime(250);
+    g.send('up',[3,8]);
+    assert.deepEqual(g.snapshot().steps.slice(0,steps.length),steps);
+    assert.deepEqual(g.snapshot().steps.at(-1),[3,8]);
+    g.update(6);
+    assert(g.hud().paused);
+    assert.deepEqual(g.snapshot().pos,pos);
+    g.toggleRun();
+    g.update(.1);
+    assert(g.snapshot().pos[0]<pos[0]);
+  } finally { vi.useRealTimers(); }
+});
+
+test('interrupting a pickup does not save or replay the action',()=>{
+  const g=controls();
+  g.sound();
+  g.startLoad();
+  for(let i=0;i<190;i++) g.update(.1);
+  assert.equal(g.snapshot().job,'bay');
+  g.order('take');
+  g.update(.1);
+  g.stop();
+  assert.equal(g.self().resume,undefined);
+  g.update(3);
+  assert.equal(g.snapshot().job,'bay');
+});
+
+test('resuming a plan never replays a special crossing or cuts through a shield',()=>{
+  const g=controls();
+  g.moveTo(m.vent);
+  g.update(.1);
+  g.stop();
+  assert.equal(g.self().resume,undefined);
+  g.reset();
+  assert(g.moveTo([[6,5]]));
+  for(let i=0;i<80;i++) g.update(.1);
+  assert.deepEqual(g.snapshot().pos,[6,5]);
+  assert(g.moveTo([[7,5]]));
+  g.update(.2);
+  assert.deepEqual(g.snapshot().pos,[6.65,5]);
+  g.stop();
+  g.shift();
+  g.update(2);
+  g.self().resume();
+  assert.equal(g.hud().moving,false);
+  assert(g.moveTo([[6,5]]));
+  assert.deepEqual(g.snapshot().steps,[[6,5]]);
 });

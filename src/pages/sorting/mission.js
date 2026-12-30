@@ -1,8 +1,10 @@
 const directions = [{x:-1,y:0}, {x:0,y:-1}, {x:1,y:0}, {x:0,y:1}];
 import { railTarget, sortingCamera } from './areas.js';
-import { roomGesture, wheelFactor, walkHoldMs } from '../../shared/ren/room-gesture.ts';
+import { createRenControls } from '../../shared/ren/controls';
+import { approachWalk, createWalkHold, walkHoldLabel } from '../../shared/ren/walk-hold';
+import { roomGesture, wheelFactor } from '../../shared/ren/room-gesture.ts';
 // One simulation per page or test, no campaign persistence.
-export function createMission(document, m, { gridRoute, cellKey, walkStep }, icons, runner, deck) {
+export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkMemory, walkPrefix, joinWalk }, icons, runner, deck, menu) {
   const c = document.querySelector('canvas'), g = c.getContext('2d');
   const kinds = ['door', 'vent', 'rail'],
     proj = ([x, y]) => [(x - y) * Math.SQRT1_2, ((x + y) * Math.SQRT1_2) / 2],
@@ -171,8 +173,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep }, ico
     heading,
     visible,
     loc,
-    zone,
-    active;
+    zone;
   let message = '', messageUntil, panel, muted = false, viewport, startTime;
   const note = text => { message = text; messageUntil = time + 3.5; };
   const hidden = () => same(pos, hole);
@@ -188,14 +189,18 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep }, ico
     heading = Math.PI;
     runner?.reset();
     limit = 4.8;
-    active = -1;
+    memory.clear();
+    message = '';
+    cancelInput();
     zone = 0;
   }
-  function path(a, b, allow) {
-    const blocked = [...m.boxes, ...m.stock, m.pc, m.switch, m.key, [7, end], [7, Math.round(cart)]].map(
-      (v) => v.slice(0, 2).join()
-    );
-    if (cart !== end) blocked.push('7,3', '7,4', '7,5');
+  function shieldCells() {
+    return cart === end ? ['7,'+end] : ['7,3','7,4','7,5'];
+  }
+  function path(a, b, allow, avoid) {
+    const blocked = [...m.boxes, ...m.stock, m.pc, m.switch, m.key].map(v=>v.slice(0,2).join());
+    blocked.push(...shieldCells());
+    if (avoid) blocked.push(avoid.join());
     if (allow || same(b, hole)) blocked.splice(blocked.indexOf('4,4'), 1);
     return walk(floor, a, b, blocked, [
       [
@@ -208,23 +213,91 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep }, ico
       ]
     ]);
   }
-  function navigate(points, allow = false) {
-    let a = pos,
-      route = [];
+  const point = ([x,y]) => ({x,y});
+  const memory = new WalkMemory(point);
+  const pair = ({x,y}) => [x,y];
+  const inShaft = () => steps.length && steps[0][0] !== pos[0] && steps[0][1] !== pos[1];
+  const inTransit = () => inShaft() || (pos[1] === m.rail[0][1] &&
+    pos[0] > Math.min(...m.rail.map(p=>p[0])) && pos[0] < Math.max(...m.rail.map(p=>p[0])));
+
+  // Validate a replacement before discarding the active or interrupted walk.
+  // Route search starts on the grid, but Ren stays at his exact position.
+  function prefix() {
+    const keep = walkPrefix(point(pos), steps.map(point), !run && memory.owns(steps)).map(pair);
+    if (steps.length || !keep.length) return keep;
+    const [nearest] = keep;
+    // If the shield moved onto this endpoint after the stop, back out
+    // along the same edge instead of stepping through the shield.
+    if (!shieldCells().includes(nearest.join())) return [nearest];
+    const other = pos.map((v,i)=>nearest[i]+Math.sign(v-nearest[i]));
+    return [other];
+  }
+  function plan(points, allow=false, avoid) {
+    if (inTransit()) return;
+    const keep = prefix();
+    let a = keep.at(-1) ?? pos;
+    const leg = [];
     try {
-      for (let b of points) {
-        if (m.vent.some((v) => same(v, a)) && m.vent.some((v) => same(v, b)) && !same(a, b)) route.push(b);
-        else route.push(...path(a, b, allow).slice(1));
+      for (const b of points) {
+        if (m.vent.some(v=>same(v,a)) && m.vent.some(v=>same(v,b)) && !same(a,b)) leg.push(b);
+        else leg.push(...path(a,b,allow,avoid).slice(1));
         a = b;
       }
-    } catch {
+    } catch { return; }
+    return joinWalk(point(pos), keep.map(point), leg.map(point), !run).map(pair);
+  }
+  function follow(route, ordinary) {
+    steps = route;
+    if (ordinary) memory.start(route);
+    else memory.clear();
+    task = '';
+    painted = '';
+    note('');
+  }
+  function moveTo(points, allow=false) {
+    const route = plan(points,allow);
+    if (!route) {
       note('Проход занят. Выбери свободную клетку рядом.');
       return false;
     }
-    steps = route;
-    run = true;
+    follow(route,points.length===1 && !allow);
     return true;
   }
+  function resume() {
+    const route = memory.resume(point(pos), (a,b) => {
+      try { return path(pair(a),pair(b),false).slice(1).map(point); }
+      catch { return undefined; }
+    });
+    if (route) { steps = route; note(''); }
+    else note('Проход закрыт. Выбери другой путь.');
+  }
+  const ren = createRenControls({
+    get moving() { return steps.length > 0; },
+    get canResume() { return memory.canResume; },
+    get quiet() { return low; },
+    allows(command) {
+      if (job === 'done' || inTransit()) return false;
+      if (command === 'resume') return run && !hidden();
+      if (command === 'toggle' || command === 'self') return !hidden();
+      return true;
+    },
+    move(to,route) {
+      if (route) follow(route.map(pair),true);
+      else moveTo([pair(to)]);
+    },
+    stop() {
+      const saved = memory.interrupt(steps, !!task, () => {
+        steps = [];
+        task = '';
+        painted = '';
+      });
+      note(saved ? 'Путь сохранён' : 'Рэн остановился.');
+    },
+    resume,
+    cancel() { memory.clear(); note('Путь отменён'); },
+    toggle() { low = !low; },
+    interact: order,
+  });
   let job, elapsed, task, branch, seenOnce, painted;
   const bay = [3, 3];
   function stage(next) {
@@ -250,7 +323,6 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep }, ico
   function sound() {
     if (noise || !['intro', 'incoming', 'hold'].includes(job) || zone) return;
     noise = true;
-    run = true;
     if (staff.state === 'sit') staffState('rise');
     else if (staff.state === 'inspect' || staff.state === 'check') sendWorker('noise');
     if (muted) return;
@@ -346,7 +418,6 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep }, ico
   function startLoad() {
     startTime = time;
     stage('incoming');
-    run = true;
   }
   function order(what) {
     const obj = what === 'exit' ? m.lift : job === 'bay' ? bay : m.key;
@@ -371,21 +442,18 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep }, ico
     const options = [];
     for (let q of targets) {
       if (!(zone ? B : A).has(q.join())) continue;
-      try {
-        options.push(path(pos.map(Math.round), q, false));
-      } catch {}
+      const route = plan([q]);
+      if (route) options.push(route);
     }
     options.sort((a, b) => a.length - b.length);
     if (!options.length) {
       note('Подойди с другой стороны.');
       return;
     }
-    if (moveTo([options[0].at(-1)])) {
-      task = what;
-      painted = '';
-      note('Тап по Рэну остановит движение.');
-      resolveTask();
-    }
+    follow(options[0],false);
+    task = what;
+    note('Тап по Рэну остановит движение.');
+    if (run) resolveTask();
   }
   function resolveTask() {
     if (steps.length) return;
@@ -524,6 +592,8 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep }, ico
   function hud() {
     const {dx,dy,zoom} = camera.manual;
     return {
+      selecting: selecting() ? walkHoldLabel(!!aim) : '',
+      canResume: memory.canResume, canStop: !inTransit(),
       panel:jobPanel(), job, message:time < messageUntil ? message : '', low, dark:limit<4, paused:!run, muted,
       time:startTime === undefined ? 0 : Math.floor(time-startTime), zone:camera.weight(1)>.5 ? 1 : 0,
       hidden:hidden(), visible, moving:steps.length>0, manual:zoom!==1 || dx!==0 || dy!==0,
@@ -695,7 +765,6 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep }, ico
       return;
     }
     end = end === 3 ? 5 : 3;
-    run = true;
     note('Щит закрывает обзор и освобождает проход на другом конце рельсов.');
   }
   function light() {
@@ -703,7 +772,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep }, ico
     note(limit < 4 ? 'В полумраке патруль видит ближе.' : 'Освещение восстановлено.');
   }
   function update(dt) {
-    if (!run || job === 'done') return;
+    if (!run || selecting() || job === 'done') return;
     advance(dt);
     time += dt;
     cart += Math.sign(end - cart) * Math.min(Math.abs(end - cart), dt * 1.35);
@@ -736,7 +805,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep }, ico
     loc = frame(W, H);
     const { s, project } = loc;
     const guards = [patrol(0, time), patrol(1, time)];
-    const shaft = steps.length && steps[0][0] !== pos[0] && steps[0][1] !== pos[1];
+    const shaft = inShaft();
     const hits = guards.map((h, i) => !hidden() && !shaft && sees(m, i, h, ...pos, low));
     visible = hits.some(Boolean);
     if (visible && job !== 'done') seenOnce = true;
@@ -849,17 +918,23 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep }, ico
     if (job === 'carry' && !zone) beacon(m.lift, 0.05, '#84ffe1');
     paintAim();
   }
-  function snap() {
-    task = '';
-    const a = pos.map(Math.round);
-    if (!floor.has(a.join())) pos = pos[1] < -2.5 ? m.vent[1] : m.vent[0];
-    else pos = a;
-    steps = [];
-    active = -1;
+  function selfAt(p) {
+    const [x,y] = loc.project(pos);
+    const [u,v] = pixels(p);
+    const at = {x:(u-loc.x)/loc.s, y:(v-loc.y)/loc.s};
+    return (runner?.hit(at) || Math.hypot(at.x-x,at.y-y+.69)<.49) ? ren.pressSelf() : undefined;
   }
-  function moveTo(...args) {
-    snap();
-    return navigate(...args);
+  function openMenu(options) {
+    if (!menu) return;
+    const r = c.getBoundingClientRect();
+    const k = r.width/c.width;
+    const anchor = runner.anchor(options.quiet);
+    const {left,top,width,height} = viewport;
+    menu.open({
+      x:r.left+(loc.x+loc.s*anchor.x)*k,
+      y:r.top+(loc.y+loc.s*anchor.y)*k,
+      scale:anchor.scale*loc.s*k,
+    }, {...options,frame:{x:r.left+left*k,y:r.top+top*k,width:width*k,height:height*k}});
   }
   function tap(e) {
     if (!loc) return;
@@ -872,14 +947,9 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep }, ico
     };
     if (job === 'done') return;
 
-    if (!zone && job === 'bay' && near(bay, 1.81, 0.69)) return order('take');
-    if (zone && job === 'vault' && near(m.key, 0.87, 0.75)) return order('take');
-    if (!zone && job === 'carry' && near(m.lift, 0.05, 0.67)) return order('exit');
-    if (!hidden() && (near(pos, 0.69, 0.49) || (steps.length && runner?.hit({x:u,y:v})))) {
-      snap();
-      note('Рэн остановился. Выбери новую точку.');
-      return;
-    }
+    if (!zone && job === 'bay' && near(bay, 1.81, 0.69)) return ren.interact('take');
+    if (zone && job === 'vault' && near(m.key, 0.87, 0.75)) return ren.interact('take');
+    if (!zone && job === 'carry' && near(m.lift, 0.05, 0.67)) return ren.interact('exit');
     if (!zone && near([7, cart], 0.86, 0.59))
       return !noise && ['intro', 'incoming', 'hold'].includes(job) ? sound() : shift();
     if (!zone && near(m.switch, 1.04, 0.55)) return light();
@@ -898,14 +968,13 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep }, ico
       return;
     }
     if ((zone ? A : B).has(q.join())) return;
-    if (moveTo([q])) note('Тап по Рэну остановит его. Можно изменить маршрут в движении.');
+    ren.move(point(q));
   }
 
-  let crates = false,
+  let selfCommand,
     aim = null,
     trail = [],
     lastBlank = -Infinity;
-  const clamp = (v, l, h) => Math.max(l, Math.min(v, h));
   function home() {
     camera.home();
   }
@@ -935,15 +1004,19 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep }, ico
   }
   function hold(p) {
     const q = cell(p);
+    const previous = aim ? trail : undefined;
     aim = null;
     trail = [];
     if (!(zone ? B : A).has(q.join()) && !G.has(q.join())) return;
-    const a = pos.map(Math.round);
-    if (!floor.has(a.join())) return;
-    try {
-      trail = path(a, q, false);
-      aim = q;
-    } catch {}
+    const route = plan([q]);
+    if (!route) return;
+    aim = q;
+    trail = approachWalk(previous,point(q),route.map(point),
+      (via,target) => plan([pair(via)],false,pair(target))?.map(point),
+      (via,target) => {
+        try { return path(pair(via),pair(target),false).length === 2; }
+        catch { return false; }
+      },prefix().length);
   }
   // Suppress the browser's selection handles only where the game owns touch.
   function preventNative(e) {
@@ -954,36 +1027,58 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep }, ico
   }
   c.onwheel = (e) => {
     e.preventDefault();
-    if (!loc) return;
+    if (!loc || input.drag) return;
     const p = pixels(clientPoint(e));
     pan(p, p, wheelFactor(e));
   };
   c.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
+  const held = createWalkHold(p => input.aim(p));
+  const selecting = () => input.drag?.kind === 'aim' && !selfCommand && !inTransit() && job !== 'done';
   function clearAim() {
-    aim=null;
-    trail=[];
+    held.clear();
+    aim = null;
+    trail = [];
+    selfCommand = undefined;
+  }
+  function cancelInput() {
+    input.clear();
+    clearAim();
+    lastBlank = -Infinity;
+    menu?.close();
   }
   const input=roomGesture({
     cancel() { clearAim(); lastBlank=-Infinity; },
-    steer(p) { lastBlank=-Infinity; hold(pixels(p)); },
+    steer(p) {
+      if (selfCommand || inTransit()) return;
+      held.steer(p);
+      lastBlank=-Infinity;
+      hold(pixels(p));
+    },
     pan(from,to,ratio) { pan(pixels(from),pixels(to),ratio); }
   });
   c.onpointerdown = (e) => {
     if (!loc || e.button === 1) return;
     preventNative(e);
     c.setPointerCapture(e.pointerId);
-    input.down(e,clientPoint(e));
+    const p = clientPoint(e);
+    if (input.down(e,p)) return;
+    selfCommand = selfAt(p);
+    if (!selfCommand && !inTransit() && job !== 'done')
+      held.start(p, () => input.drag?.kind === 'pending' && !inTransit() && job !== 'done', e);
   };
   c.onpointermove = (e) => input.move(e,clientPoint(e));
   c.onpointercancel = c.onlostpointercapture = (e) => {
     if(input.release(e.pointerId)) clearAim();
   };
   c.onpointerup = (e) => {
+    if (!input.has(e.pointerId)) return;
     input.move(e,clientPoint(e));
     const drag=input.release(e.pointerId);
     if (!drag) return;
-    if (drag.kind === 'aim') {
-      if (aim) moveTo([aim], same(aim, hole));
+    if (selfCommand && !drag.slid && drag.kind !== 'pan') {
+      ren.self(selfCommand,openMenu);
+    } else if (drag.kind === 'aim') {
+      if (aim) ren.move(point(aim),trail);
     } else if (drag.kind === 'pending') {
       const blank = !floor.has(cell(pixels(drag.start)).join());
       const now=e.timeStamp ?? performance.now();
@@ -999,16 +1094,11 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep }, ico
   };
   function paintAim() {
     const drag=input.drag;
-    if (!drag || drag.kind === 'pan') return;
-    const progress = cap((performance.now() - drag.since) / walkHoldMs);
-    if (drag.kind === 'pending' && progress >= 1) input.aim(drag.start);
-    const picking = drag.kind === 'aim';
+    if (!selecting()) return;
     const p = pixels(drag.target);
-    if (picking) hold(p);
-    if (!picking && progress < 0.18) return;
     const q = aim || cell(p);
-    const col = !picking ? '#88ffe3' : aim ? '#ffed94' : '#ff9679';
-    if (aim) stroke(trail.map(proj), col, 0.076, [0.17, 0.125]);
+    const col = aim ? '#ffed94' : '#ff9679';
+    if (aim) stroke([pos,...trail.map(pair)].map(proj), col, 0.076, [0.17, 0.125]);
     const [x, y] = q;
     if ((zone ? B : A).has(q.join()) || G.has(q.join())) {
       const ring = [
@@ -1023,54 +1113,6 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep }, ico
       g.fillStyle = col + '40';
       g.fill();
     }
-    // Keep the hold indicator clear of the fingertip, including near the top edge.
-    g.save();
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    const d = c.width / c.getBoundingClientRect().width;
-    const cx = clamp(p[0], 14 * d, c.width - 14 * d),
-      cy = p[1] + (p[1] < 58 * d ? 42 : -42) * d;
-    g.beginPath();
-    g.arc(cx, cy, 10 * d, 0, 2 * Math.PI);
-    g.fillStyle = '#061723ed';
-    g.fill();
-    g.beginPath();
-    g.arc(cx, cy, 10 * d, -Math.PI / 2, Math.PI * (2 * (picking ? 1 : progress) - 0.5));
-    g.lineWidth = 2 * d;
-    g.strokeStyle = col;
-    g.stroke();
-    if (picking) {
-      g.translate(cx, cy);
-      g.scale(d, d);
-      if (aim)
-        stroke(
-          [
-            [-4, 0],
-            [-1, 3],
-            [4, -3]
-          ],
-          col,
-          1.9
-        );
-      else {
-        stroke(
-          [
-            [-3, -3],
-            [3, 3]
-          ],
-          col,
-          1.9
-        );
-        stroke(
-          [
-            [3, -3],
-            [-3, 3]
-          ],
-          col,
-          1.9
-        );
-      }
-    }
-    g.restore();
   }
 
   reset();
@@ -1085,7 +1127,8 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep }, ico
     light,
     home,
     hud,
-    stop() { snap(); note('Рэн остановился. Выбери новую точку.'); },
+    stop: ren.stop,
+    cancelInput,
     setViewport(rect) {
       viewport = rect;
       loc = frame(c.width,c.height);
@@ -1097,11 +1140,10 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep }, ico
     },
     toggleSound() { muted = !muted; },
     toggleRun() {
+      cancelInput();
       run = !run;
     },
-    toggleLow() {
-      low = !low;
-    },
+    toggleLow: ren.toggle,
     render() {
       draw();
     },

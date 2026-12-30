@@ -1,10 +1,12 @@
+import { createRenMenu } from '../../shared/ren/menu';
+import { bindHoldCancel } from '../../shared/ren/walk-hold';
 import { image } from '../shift/sorting/art';
 import { loadDeck, loadScene } from './deck';
 import '../shift/style.css';
 import './scene.css';
 import { mountHud } from './hud.jsx';
 import { paintSkyline } from '../../shared/lib/skyline';
-import { gridRoute, cellKey, walkStep } from '../../entities/shift';
+import { gridRoute, cellKey, walkStep, WalkMemory, walkPrefix, joinWalk } from '../../entities/shift';
 import layout from './layout.json';
 import { createRunner } from './runner';
 import { createMission } from './mission.js';
@@ -14,8 +16,12 @@ async function start() {
   const [runner, deck, gate, wing] = await Promise.all([
     scene.then(createRunner), loadDeck(scene), image('gate.webp'), image('wing.webp')
   ]);
-  const mission = createMission(document, layout, { gridRoute, cellKey, walkStep }, {gate, wing}, runner, deck);
+  const lifetime = new AbortController();
+  const menu = createRenMenu(lifetime.signal);
+  const mission = createMission(document, layout, { gridRoute, cellKey, walkStep, WalkMemory, walkPrefix, joinWalk }, {gate, wing}, runner, deck, menu);
   const c = $('canvas');
+  bindHoldCancel(c,mission.cancelInput,lifetime.signal);
+  window.addEventListener('pagehide', mission.cancelInput);
   const hud = mountHud(mission, layout);
   const city = document.createElement('canvas');
   city.setAttribute('aria-hidden','true');

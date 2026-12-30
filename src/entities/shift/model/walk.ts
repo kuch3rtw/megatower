@@ -27,3 +27,46 @@ export function walkStillOpen(pos: Cell, steps: readonly Cell[],
   }
   return steps.length > 0;
 }
+
+// Resume only the very same walk requested by the player. A replacement
+// route or a queued interaction must never replay a compound order.
+export class WalkMemory<T> {
+  private active?: T[];
+  private saved?: T[];
+  constructor(private readonly cell: (step:T) => Cell) {}
+
+  get canResume() { return !!this.saved; }
+  owns(route: readonly T[]) { return this.active === route; }
+  clear() { this.active = this.saved = undefined; }
+  start(route:T[]) { this.clear(); this.active = route; }
+
+  interrupt(route:T[], pending:boolean, stop:()=>void) {
+    const saved = this.owns(route) && route.length && !pending ? route : undefined;
+    stop();
+    this.active = undefined;
+    this.saved = saved;
+    return this.canResume;
+  }
+
+  resume(pos:Cell, route:Parameters<typeof walkStillOpen>[2]) {
+    const saved = this.saved;
+    if (!saved || !walkStillOpen(pos, saved.map(this.cell), route)) return;
+    this.start(saved);
+    return saved;
+  }
+}
+
+// Grid search starts at an endpoint even when Ren stopped mid-step.
+export function walkPrefix(pos:Cell, route:readonly Cell[], append:boolean, transit = false) {
+  const partial = !Number.isInteger(pos.x) || !Number.isInteger(pos.y);
+  if (!route.length && partial && !transit) return [{x:Math.round(pos.x), y:Math.round(pos.y)}];
+  if (append) return route.slice();
+  return partial || transit ? route.slice(0,1) : [];
+}
+
+// Turning back along the current edge does not require finishing the step.
+export function joinWalk(pos:Cell, keep:readonly Cell[], leg:Cell[], append:boolean, transit = false) {
+  if (!append && !transit && keep.length && leg.length &&
+      Math.hypot(pos.x-leg[0].x, pos.y-leg[0].y) < 1) return leg;
+  return [...keep, ...leg];
+}

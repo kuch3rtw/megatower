@@ -1,4 +1,4 @@
-import { walkStillOpen } from '../walk';
+import { walkStillOpen, WalkMemory, joinWalk } from '../walk';
 import type {
   CargoView, DevicesView, EventsCommands, ItemOrder, LockerCommands, OrdersCommands,
   PassagesCommands, PassagesView, RoutesView, SecurityCommands, VentilationView,
@@ -35,47 +35,42 @@ export class PlayerMovement extends SessionSystem<MovementContext> {
     const g = this.context;
     return g.ventilation.inside || this.quiet ? this.quietSpeed : 3.35 * (g.cargo.carried ? .82 : 1);
   }
-  private saved?: Point[];
-  private walking?: Point[];
-  get canResume() { return !!this.saved; }
+  private readonly memory = new WalkMemory<Point>(p => p);
+  get canResume() { return this.memory.canResume; }
 
   // Only a walk ordered by the player may be resumed. Compound actions also
   // call go(), but their timing, target and queued effect must not be replayed.
   walk(to: Point, paused = false, steps?: Point[]) {
     if (!this.go(to, paused, undefined, steps)) return false;
-    this.walking = this.route;
+    this.memory.start(this.route);
     return true;
   }
 
   interrupt() {
     const g = this.context;
     if (!this.route.length || g.locked || g.passages.transit || g.ventilation.changingFloor || g.devices.cutting) return;
-    const saved = this.walking === this.route && !this.queued ? this.route : undefined;
-    this.stop();
-    this.route = [];
-    this.saved = saved;
+    const saved = this.memory.interrupt(this.route, !!this.queued, () => {
+      this.stop();
+      this.route = [];
+    });
     if (saved) g.events.note('Путь сохранён', 'feedback');
   }
 
   resume() {
     const g = this.context;
-    if (!this.saved || g.locked || this.hidden || g.passages.transit || g.devices.cutting) return false;
-    if (!walkStillOpen(this.pos,this.saved,(a,b) => g.routes.walkRoute(a,b))) {
+    if (!this.canResume || g.locked || this.hidden || g.passages.transit || g.devices.cutting) return false;
+    const route = this.memory.resume(this.pos, (a,b) => g.routes.walkRoute(a,b));
+    if (!route) {
       g.events.note('Проход закрыт. Выбери другой путь','feedback');
       return false;
     }
-    this.walking = this.route = this.saved;
-    this.saved = undefined;
+    this.route = route;
     g.events.clearMessage();
     return true;
   }
 
-  private clearWalk() {
-    this.saved = this.walking = undefined;
-  }
-
   stop() {
-    this.clearWalk();
+    this.memory.clear();
     const g = this.context;
     g.orders.cancelRoom();
     if (g.ventilation.changingFloor || g.devices.cutting) return;
@@ -98,9 +93,7 @@ export class PlayerMovement extends SessionSystem<MovementContext> {
     const from = keep.at(-1) ?? this.pos;
     const steps = g.routes.walkRoute(from, to, occupied);
     if (!steps) return;
-    // A turn back along the same edge can begin immediately, even mid-step.
-    const reverse = !g.passages.transit && !paused && keep.length && steps.length && dist(this.pos, steps[0]) < 1;
-    return reverse ? steps : [...keep, ...steps];
+    return joinWalk(this.pos, keep, steps, paused, !!g.passages.transit);
   }
   go(to: Point, paused = false, occupied?: Point, steps?: Point[]) {
     const g = this.context;
@@ -127,7 +120,7 @@ export class PlayerMovement extends SessionSystem<MovementContext> {
           (leg.length && !walkStillOpen(start, leg, (a, b) => g.routes.walkRoute(a, b)))) return false;
     }
     g.orders.cancelRoom();
-    this.clearWalk();
+    this.memory.clear();
     this.route = steps ?? route;
     g.orders.cancelTasks();
     g.orders.clearEntryHint();
@@ -146,12 +139,12 @@ export class PlayerMovement extends SessionSystem<MovementContext> {
   }
 
   relocate(to: Point, record = false) {
-    if (this.saved) this.clearWalk();
+    if (this.canResume) this.memory.clear();
     this.pos = to;
     if (record) this.trail.push(to);
   }
 
-  headTo(to?: Point) { this.clearWalk(); this.route = to ? [to] : []; }
+  headTo(to?: Point) { this.memory.clear(); this.route = to ? [to] : []; }
   finishStep(target: Point, record: boolean) {
     this.route.shift();
     if (record) this.trail.push(target);
@@ -159,7 +152,7 @@ export class PlayerMovement extends SessionSystem<MovementContext> {
 
   select(item?: Item) { this.focus = item; }
   approachItem(item: Item, route: Point[]) {
-    this.clearWalk();
+    this.memory.clear();
     this.route = route;
     this.focus = item;
     this.queued = undefined;
@@ -177,7 +170,7 @@ export class PlayerMovement extends SessionSystem<MovementContext> {
     if (!item || this.queued?.id === item) this.queued = undefined;
   }
 
-  startAt(pos: Point) { this.clearWalk(); this.pos = pos; this.trail = [pos]; }
+  startAt(pos: Point) { this.memory.clear(); this.pos = pos; this.trail = [pos]; }
 
   restoreForForecast(source: this) {
     this.pos = source.pos;

@@ -47,7 +47,8 @@ function Overlay({screen, state, mission, layout, history, close}) {
       </>}
       {screen==='help' && <>
         <p><b>{state.panel.title}</b> · {state.panel.desc}</p>
-        <p>Коснись пола, чтобы идти. Нажми на Рэна, чтобы остановиться. Удерживай палец 250 мс, веди по полу и отпусти для выбора пути.</p>
+        <p>Коснись пола, чтобы идти. Коснись идущего Рэна, чтобы остановить его. Коснись ещё раз, чтобы сменить позу, продолжить или отменить путь.</p>
+        <p>Удерживай палец 250 мс и веди по полу. Пока выбираешь путь, время стоит. На ручной паузе можно добавить к маршруту ещё один участок.</p>
         <p>Свайп или правая кнопка мыши сдвигает камеру. Два пальца или колесо меняют масштаб. Кнопка кадра возвращает вид на текущую область.</p>
         <p>Кейс без накладной проверяет оператор. Его можно отвлечь шумом привода. Отклонённый кейс отправят в хранилище №09.</p>
         <p>«Тихо» позволяет присесть. Свет и щит управляются дистанционно. Красный сектор означает, что тебя заметили. В этой миссии погони нет.</p>
@@ -65,8 +66,8 @@ function Hud({store, mission, open, close, layout, history}) {
   const state = store.useSnapshot();
   const {panel, job, zone, visible, hidden, screen, paused, moving, dark, low, cartDisabled} = state;
   const done = job==='done';
-  const status = done ? 'Смена завершена' : paused ? 'Пауза' : hidden ? 'В укрытии' :
-    visible ? 'Виден охране' : moving ? 'В пути' : 'Вне обзора';
+  const status = state.selecting || (done ? 'Смена завершена' : paused ? 'Пауза' : hidden ? 'В укрытии' :
+    visible ? 'Виден охране' : moving ? 'В пути' : 'Вне обзора');
   const [label,act] = panel.first ?? [];
   const [noiseLabel,noise] = panel.second ?? [];
   return <>
@@ -85,7 +86,7 @@ function Hud({store, mission, open, close, layout, history}) {
               <b id="task">{panel.title}</b>
               <p><span id="zone">{areas[zone]}</span> · <span id="hit" className={visible ? 'danger':'status'}>{status}</span></p>
             </div>
-            {moving && !done && <Button onClick={mission.stop}>Стоп</Button>}
+            {moving && !done && <Button disabled={!state.canStop} onClick={mission.stop}>Стоп</Button>}
             {act && !moving && <Button variant="primary" id="action" onClick={act}>{label}</Button>}
             {!act && !moving && <Button onClick={()=>open('restart')}>Заново</Button>}
           </div>
@@ -107,7 +108,7 @@ export function mountHud(mission, layout) {
   const store = createSnapshot({});
   let screen, mode='full', finished=false;
   const history=[];
-  function open(name) { screen=name; refresh(); }
+  function open(name) { mission.cancelInput(); screen=name; refresh(); }
   function close() { screen=undefined; refresh(); }
   const actions = {
     hints(value) { mode=value; refresh(); },
