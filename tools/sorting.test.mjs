@@ -431,7 +431,12 @@ function controls() {
     tap(game.snapshot().pos,.69);
     return options;
   }
-  return {...game,send,tap,self};
+  function use(cell,height) {
+    tap(cell,height);
+    assert(game.actionArc(), 'expected an action arc at '+cell);
+    game.confirmChoice('use');
+  }
+  return {...game,send,tap,use,self};
 }
 
 test('stop holds the exact position, the line keeps running and only another tap opens the menu',()=>{
@@ -522,6 +527,102 @@ test('holding pauses only the preview, preserves a manual pause and appends the 
   } finally { vi.useRealTimers(); }
 });
 
+test('the arc previews without pausing, dismisses and separates walking from switching off',()=>{
+  const g=operatorRun();
+  g.ticks(94);
+  const tap=()=>g.tap(plan.controls.disconnect,1.08);
+  const start=g.hud().time;
+  tap();
+  assert.equal(g.actionArc().key,'cut');
+  assert.deepEqual(g.actionArc().route.at(-1),plan.controls.cut);
+  g.ticks(10);
+  assert(g.hud().time>start);
+  assert(!g.hud().moving);
+  g.tap([6,8]);
+  assert(!g.actionArc() && !g.hud().moving);
+  tap();
+  g.confirmChoice('dismiss');
+  assert(!g.actionArc() && !g.hud().moving);
+  tap();
+  g.confirmChoice('walk');
+  g.ticks(41);
+  assert.deepEqual(g.snapshot().pos,plan.controls.cut);
+  assert(!g.hud().dark);
+  tap();
+  assert.equal(g.actionArc().walk,false);
+  g.confirmChoice('use');
+  assert(!g.actionArc());
+  assert(g.hud().dark);
+});
+
+test('an open pickup arc cannot reserve the case past the receiver lock',()=>{
+  const g=waitWestOfIsland();
+  g.prepareFrame();
+  g.tap(m.key,.87);
+  assert.equal(g.actionArc().key,'take');
+  g.ticks(32);
+  g.confirmChoice('use');
+  assert(!g.actionArc() && !g.hud().moving);
+  assert.equal(g.snapshot().storage,'stowing');
+});
+
+test('the selected action follows the accepted command and repeated taps keep the exact route',()=>{
+  const g=controls();
+  const cut=()=>g.use(plan.controls.disconnect,1.08);
+  g.tap([6,8]);
+  assert.equal(g.hud().destination,undefined);
+  cut();
+  assert.equal(g.hud().destination,'К электрощиту');
+  assert.deepEqual(g.snapshot().steps.at(-1),plan.controls.cut);
+  g.update(.1);
+  const route=g.snapshot().steps;
+  g.tap(plan.controls.disconnect,1.08);
+  assert.equal(g.snapshot().steps,route);
+  g.toggleRun();g.tap(plan.controls.disconnect,1.08);
+  assert.equal(g.snapshot().steps,route);
+  g.toggleRun();
+  g.tap([6,8]);
+  assert.equal(g.hud().destination,undefined);
+  g.stop();
+  assert(g.hud().canResume);
+  cut();
+  g.stop();
+  assert(!g.hud().canResume);
+  assert.equal(g.hud().destination,undefined);
+  g.reset();
+  for (const [cell,height,text] of [
+    [m.vent[0],.1,'К вентиляции'],[[-2.5,2],.54,'К перилам'],
+    [[1,-1.5],.5,'К мосту'],[[4,4],.38,'К лазу']
+  ]) {
+    g.use(cell,height);
+    assert.equal(g.hud().destination,text);
+    const steps=g.snapshot().steps;
+    g.tap(cell,height);
+    assert.equal(g.snapshot().steps,steps);
+  }
+  g.stop();
+  assert.equal(g.hud().destination,undefined);
+  assert(!g.hud().canResume);
+});
+
+test('the first carton leaving does not clear a breaker command or a ventilation route',()=>{
+  for(const vent of [false,true]){
+    const g=operatorRun();
+    g.ticks(94);
+    if(vent)g.use(m.vent[0],.1);
+    else g.order('cut');
+    g.ticks(32);
+    assert.equal(g.snapshot().job,'incoming');
+    assert.equal(g.hud().destination,vent?'К вентиляции':'К электрощиту');
+    if(!vent){
+      g.until(s=>s.signal==='pending');
+      assert.equal(g.hud().destination,undefined);
+    }
+    g.reset();
+    assert.equal(g.hud().destination,undefined);
+  }
+});
+
 test('the scanner requires distraction and an interrupted approach never takes the case',()=>{
   const g=operatorRun();
   g.ticks(94);
@@ -533,7 +634,7 @@ test('the scanner requires distraction and an interrupted approach never takes t
   assert.equal(g.hud().panel.first,undefined);
   g.order('cut');
   for(let i=0;i<13;i++) g.update(.1);
-  g.tap([3.48,4],1.22);
+  g.use([3.48,4],1.22);
   assert.deepEqual(g.snapshot().steps.at(-1),[4,5]);
   g.update(.1);
   g.stop();
@@ -543,13 +644,15 @@ test('the scanner requires distraction and an interrupted approach never takes t
   assert.equal(g.snapshot().regular,-1);
 });
 
-test('one scanner tap plays the gesture, advances K-17 and picks up without a second order',()=>{
+test('confirming the scanner plays the gesture, advances K-17 and picks up without a second order',()=>{
   const g=controls();
   const ticks = n => { for(let i=0;i<n;i++) g.update(.1); };
   ticks(127); g.order('cut'); ticks(87);
-  g.tap([3.48,4],1.22);
+  g.use([3.48,4],1.22);
+  assert.equal(g.hud().destination,'К сканеру');
   ticks(24);
   assert.equal(g.snapshot().job,'transfer');
+  assert.equal(g.hud().destination,undefined);
   g.toggleRun(); ticks(30); g.toggleRun();
   ticks(18);
   assert.equal(g.snapshot().job,'transfer');
@@ -584,7 +687,7 @@ test('the turnstile is staff-only, and walking to the breaker does not broadcast
   game.toggleSound();
   assert(!game.moveTo([plan.chair]));
   game.ticks(75);
-  game.tap(plan.controls.disconnect,1.08);
+  game.use(plan.controls.disconnect,1.08);
   game.ticks(40);
   assert.deepEqual(game.snapshot().pos,plan.controls.cut);
   assert(game.hud().dark);
@@ -598,7 +701,7 @@ test('the turnstile is staff-only, and walking to the breaker does not broadcast
 
 test('the hatch above the breaker still takes Ren through the shaft',()=>{
   const game=controls();
-  game.tap(m.vent[0]);
+  game.use(m.vent[0]);
   assert.deepEqual(game.snapshot().steps.slice(-2),m.vent);
 });
 
@@ -1023,7 +1126,7 @@ function operatorRun() {
 test('generator repair is finite, runs once and leads directly to the waiting scanner',()=>{
   const g=operatorRun();
   g.ticks(68);
-  g.tap(plan.controls.disconnect,1.08); g.ticks(41);
+  g.use(plan.controls.disconnect,1.08); g.ticks(41);
   g.moveTo([m.lift]);
   g.until(s=>s.staff==='fix');
   assert.deepEqual(g.snapshot().operator,plan.controls.restore);
@@ -1093,7 +1196,7 @@ test('restoring power cancels an approach but never rolls back a panel press',()
     const g=operatorRun();
     g.ticks(delay===46 ? 127 : delay===97 ? 68 : 62);
     g.order('cut');g.ticks(41);g.ticks(delay);
-    g.tap(plan.controls.panel,.92);
+    g.use(plan.controls.panel,.92);
     assert.deepEqual(g.snapshot().steps.at(-1),plan.controls.scan);
     g.until(s=>s.signal==='spent');
     if(delay>=97) {
@@ -1147,7 +1250,7 @@ test('same approach leaves a radio sighting only at a staffed post, hiding freez
     assert.equal(g.visibleCells(0).some(({p,high})=>p.x===4&&p.y===5&&high),!away);
     assert.deepEqual(guards[0].last,away?undefined:{x:4,y:5});
     assert.equal(guards[1].last,undefined);
-    g.tap([4,4],.38);
+    g.use([4,4],.38);
     g.ticks(11);
     assert(g.hud().hidden);
     assert(!g.snapshot().watch.visible);
@@ -1248,14 +1351,14 @@ test('K-17 tap completes the chosen seven- or five-step aisle, even mid-step',()
 
       ticks(355);
       g.toggleLow();
-      g.tap([-2.5,2],.54);
+      g.use([-2.5,2],.54);
       ticks(35);
       g.toggleLow();
       ticks(68);
       g.prepareFrame();
       g.toggleLow();
       assert.equal(g.snapshot().storage,'stored');
-      g.tap(plan.rooms.vault.terminal.panel,2.24);
+      g.use(plan.rooms.vault.terminal.panel,2.24);
       ticks(49);
       assert.equal(g.snapshot().storage,'returning');
       assert.deepEqual(g.snapshot().pos,plan.rooms.vault.terminal.approach);
@@ -1273,7 +1376,7 @@ test('K-17 tap completes the chosen seven- or five-step aisle, even mid-step',()
         g.send('up',turn);
       }else g.tap(turn);
       ticks(1);
-      g.tap(m.key,.87);
+      g.use(m.key,.87);
       const route=rack
         ? [[-4,-8],[-4,-9],[-3,-9],[-2,-9],[-1,-9],[-1,-8],[-1,-7]]
         : [[-4,-6],[-3,-6],[-2,-6],[-1,-6],[-1,-7]];
@@ -1334,17 +1437,19 @@ test('only reaching the panel starts one request, including after stop, pause an
   assert.equal(g.snapshot().storage,'stored');
   g.order('take');
   assert(!g.hud().moving);
-  const request=()=>g.tap(plan.rooms.vault.terminal.panel,2.24);
+  const request=()=>g.use(plan.rooms.vault.terminal.panel,2.24);
   g.toggleLow();request();g.ticks(7);
   assert.equal(g.snapshot().task,'request');
+  assert.equal(g.hud().destination,'К пульту');
   const step=g.snapshot().steps[0];
-  request();
+  g.tap(plan.rooms.vault.terminal.panel,2.24);
   assert.deepEqual(g.snapshot().steps[0],step);
   g.stop();g.ticks(1);
   assert.equal(g.snapshot().task,'');
   assert.equal(g.snapshot().storage,'stored');
   request();
   g.until(s=>s.storage==='returning');
+  assert.equal(g.hud().destination,undefined);
   assert.deepEqual(g.snapshot().pos,plan.rooms.vault.terminal.approach);
   g.ticks(30);
   g.toggleRun(); const frozen=g.snapshot();
@@ -1373,9 +1478,14 @@ test('the last open tick permits pickup but arrival exactly at lock cannot take 
   for(const [delay,expected] of [[11,'carry'],[12,'vault']]){
     const g=waitWestOfIsland();
     g.ticks(delay);g.order('take');
-    assert.equal(g.snapshot().steps.length,5);
+    assert.equal(g.hud().destination,'За кейсом');
+    const pickup=g.snapshot().steps;
+    g.order('take');
+    assert.equal(g.snapshot().steps,pickup);
+    assert.equal(pickup.length,5);
     g.ticks(20);
     assert.equal(g.snapshot().job,expected);
+    assert.equal(g.hud().destination,undefined);
     if(expected==='vault'){
       assert.equal(g.snapshot().storage,'stowing');
       assert(!g.hud().moving);

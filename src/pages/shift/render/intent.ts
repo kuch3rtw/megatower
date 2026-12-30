@@ -1,4 +1,4 @@
-import { previewTrace, previewTarget } from '../../../shared/ren/walk';
+import { interactionRing, previewTrace, previewTarget } from '../../../shared/ren/walk';
 import { guardFor } from '../runtime/guard';
 import { ventScreen } from '../ventilation';
 import { hall, vault, pt, type Game, type Point } from '../../../entities/shift';
@@ -106,16 +106,7 @@ export function createIntentPainter(surface: SurfaceLayer, geometry: GeometryLay
       else if (target === 'card') anchor = badgePoint(g.patrolGuard.pos, g.patrolGuard.heading, g.reader.cardCheck);
       else if (target === 'cart') anchor = picking.visibleGrip ?? screen(g.props.cart);
       else anchor = screen(g.targets.at(target), markerHeight(g, target));
-      c.beginPath();
-      c.arc(anchor.x, anchor.y, 13, 0, Math.PI * 2);
-      c.lineWidth = 5;
-      c.strokeStyle = ink;
-      c.stroke();
-      c.lineWidth = 2;
-      c.strokeStyle = color;
-      c.setLineDash([14, 6.42]);
-      c.stroke();
-      c.setLineDash([]);
+      interactionRing(c,anchor,color);
       if (!arcOpen && target === 'cart' && !blocked) {
         const tip = pt(anchor.x + 36, anchor.y + 18);
         for (const [tint, width] of [[ink, 6], [mint, 2.5]] as const) {

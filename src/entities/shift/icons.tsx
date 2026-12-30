@@ -1,4 +1,10 @@
 const icons = {
+  power: 'M14 2 4 14h7l-1 8 10-13h-7z',
+  terminal: 'M3 4h18v13H3zM12 17v4m-5 0h10M7 9l2 2-2 2m5 0h4',
+  parcel: 'M3 8h18v13H3zM8 8V4h8v4M3 13h18m-9-1v3',
+  climb: 'M3 17V9q0-5 5-5h7q5 0 5 5v4m-4-4 4 4 3-4M7 13h6m-3 0v8',
+  vent: 'M3 4h12v16H3zM6 8h5m-5 4h15m-4-4 4 4-4 4M6 16h5',
+  lift: 'M4 21V4h16v17M12 4v17M2 21h20',
   blink: 'M3 5l7 7-7 7m9-14 7 7-7 7',
   magnet: 'M4 13V4h5v9a3 3 0 0 0 6 0V4h5v9a8 8 0 0 1-16 0M4 8h5m6 0h5',
   optic: 'M2 12Q12 -3 22 12Q12 27 2 12ZM8.5 12a3.5 3.5 0 1 1 7 0a3.5 3.5 0 1 1 -7 0',
@@ -18,6 +24,7 @@ const icons = {
   arrow: 'M4 12h16m-7-7 7 7-7 7',
 };
 type Icon = keyof typeof icons;
+export const iconPath = (id: Icon) => icons[id];
 export const svg = (id: Icon) =>
   `<svg viewBox="0 0 24 24" fill="${
     id === 'heart' ? 'currentColor' : 'none'

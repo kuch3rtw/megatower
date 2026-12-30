@@ -2,6 +2,8 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import React, { useLayoutEffect, useRef } from 'react';
 import { createSnapshot } from '../../shared/lib/snapshot';
+import { ActionArc } from '../../shared/ui/ActionArc';
+import { arcLayout, paintArc } from '../shift/runtime/arc-display';
 import { Button } from '../../shared/ui/Button';
 import { QuietButton } from '../../features/shift-controls';
 import { ShiftIcon } from '../../entities/shift';
@@ -67,7 +69,7 @@ function Hud({store, mission, open, close, layout, history}) {
   const {panel, job, zone, visible, hidden, screen, paused, moving, low, canCut} = state;
   const done = state.finished;
   const status = state.selecting || (job==='caught' ? 'Задержан' : done ? 'Смена завершена' : paused ? 'Пауза' : hidden ? 'В укрытии' :
-    state.threat || (moving ? 'В пути' : 'Вне обзора'));
+    state.threat || state.destination || (moving ? 'В пути' : 'Вне обзора'));
   const [label,act] = panel.first ?? [];
   return <>
     <main>
@@ -97,6 +99,7 @@ function Hud({store, mission, open, close, layout, history}) {
         </div>
       </footer>
     </main>
+    <ActionArc/>
     {screen && <Overlay {...{screen,state,mission,layout,history,close}}/>}
   </>;
 }
@@ -112,7 +115,28 @@ export function mountHud(mission, layout) {
     zoom:mission.toggleZoom, pause:mission.toggleRun, sound:mission.toggleSound,
     history:()=>open('history'), map:()=>open('map'), help:()=>open('help'),
   };
+  function updateArc() {
+    const arc = document.getElementById('action-arc');
+    if (!arc) return;
+    const pick = mission.actionArc();
+    if (!pick) {
+      if (!arc.hidden) arc.hidden = true;
+      return;
+    }
+    const {target,frame,title,hint,walk,action} = pick;
+    // Short portrait screens can borrow the hint row, keeping the target and controls clear.
+    const bottom = frame.y+frame.height;
+    const contextTop = document.getElementById('context').getBoundingClientRect().top;
+    const bounds = frame.height<360 && contextTop>bottom
+      ? {...frame,height:contextTop-frame.y} : frame;
+    const layout = arcLayout(target,bounds,walk);
+    paintArc(layout,target,title,hint,walk,true,false,1);
+    const label = document.getElementById('arc-label');
+    if (label.textContent!==action) label.textContent = action;
+    return layout.y+160>bottom;
+  }
   function refresh() {
+    const coversHint = updateArc();
     const state=mission.hud();
     const {panel,job,paused,manual,muted,message,time}=state;
     const done=state.finished;
@@ -136,11 +160,28 @@ export function mountHud(mission, layout) {
       'Вызов охраны':'Оператор вызвал охрану', 'На виду':'Уйди из сектора', 'Погоня':'Скройся за укрытием', 'Захват':'Разорви контакт', 'Ищет Рэна':'Охрана потеряла след'
     }[state.threat];
     const text=warning || message || (mode==='full' ? advice[job] : '') || '';
-    toast.publish({full:text,current:text,hidden:!text || mode==='off'});
+    toast.publish({full:text,current:text,hidden:!text || mode==='off' || !!coversHint});
   }
   refresh();
   const root=document.getElementById('root');
   root.removeAttribute('role');
   flushSync(()=>createRoot(root).render(<Hud {...{store,mission,open,close,layout,history}}/>));
+  const arc = document.getElementById('action-arc');
+  for (const command of ['walk','use','dismiss']) {
+    document.getElementById('arc-'+command).onclick = () => {
+      mission.confirmChoice(command);
+      refresh();
+    };
+  }
+  function dismiss() {
+    if (!arc.hidden) {
+      mission.dismissChoice();
+      arc.hidden = true;
+    }
+  }
+  document.addEventListener('keydown', e => { if (e.key==='Escape') dismiss(); });
+  document.addEventListener('pointerdown', e => {
+    if (!e.target.closest('#action-arc,canvas')) dismiss();
+  },true);
   return {refresh, blocked:()=>!!screen};
 }

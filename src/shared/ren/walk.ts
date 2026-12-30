@@ -3,6 +3,20 @@ type Canvas = CanvasRenderingContext2D;
 export const walkColor = '#7ff5dc';
 export const destinationRadius = 52;
 
+// A selected object has its own anchor, independent of the last walkable tile.
+export function interactionRing(c:Canvas, anchor:Point, color:string, radius=13) {
+  c.beginPath();
+  c.arc(anchor.x, anchor.y, radius, 0, Math.PI * 2);
+  c.lineWidth = 5;
+  c.strokeStyle = '#061521';
+  c.stroke();
+  c.lineWidth = 2;
+  c.strokeStyle = color;
+  c.setLineDash([radius*14/13, radius*6.42/13]);
+  c.stroke();
+  c.setLineDash([]);
+}
+
 export function floorRing(c:Canvas, p:Point, radius:number, color:string, width=1.6) {
   c.beginPath();
   c.ellipse(p.x,p.y,radius,radius/2,0,0,2*Math.PI);
