@@ -9,6 +9,7 @@ export const vaultEntry = entry;
 export const channel = plan.line.channel;
 const { level:low, shutterOffset } = channel;
 const raised = .7;
+const intakeOpen = .73, intakeClosed = .24;
 const toReceiver = [[end, row], turn, receiver];
 const local = [[end, row], junction, district];
 export const reader = [scanner,row];
@@ -61,10 +62,13 @@ export function freightFrame(job, branch, elapsed, regular) {
   const scan = feed < 3.65 ? slide(feed,3.13,3.65,-1,1) : slide(feed,3.65,4.1,1,-1);
   const dock = regular < 11 ? slide(regular,9.47,deliveryTime.district,low,low-dropDepth)
     : slide(regular,11,11.86,low-dropDepth,low);
+  const opening = feed < 3.08 ? slide(feed,0,.35,intakeClosed,intakeOpen)
+    : slide(feed,3.08,3.45,intakeOpen,intakeClosed);
   const frame = {
     portOpen: 0,
     cover: [pickup[0],row+.55,height+access*.77],
-    opening: feed < 3.08 ? slide(feed,0,.35,.24,.73) : slide(feed,3.08,3.45,.73,.24),
+    farLeaf: [start,row-opening,height], nearLeaf: [start,row+opening,height],
+    retracted: opening === intakeOpen, showCarrier: opening > intakeClosed,
     carrier: [start,row,carrier], transfer: [end,row,transfer], riser: [...receiver,lift+.01],
     target: job === 'vault' ? [...receiver,raised] : null, carton: null,
     head: scannerHead(job,elapsed,regular),

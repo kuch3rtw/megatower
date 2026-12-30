@@ -644,16 +644,13 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     stroke([corner(-.37,.22),corner(.14,-.29)],'#c4faff64',.016);
   }
   function conveyor(frame) {
-    const { carrier, opening, transfer, target, carton, dispatch, optics } = frame;
-    const [x,y,z] = carrier;
+    const { carrier, retracted, transfer, target, carton, dispatch } = frame;
     deck.part(g,'dispatch',dispatch);
     deck.part(g, 'transfer', transfer);
-    if (opening > .24) deck.part(g, 'carrier', carrier);
-    const leaves = () => {
-      deck.part(g, 'leaf_1', [x,y-opening,1.17]);
-      deck.part(g, 'leaf1', [x,y+opening,1.17]);
-    };
-    if (z >= 1.17) leaves();
+    // Once retracted, the far leaf sits behind the rising platform and its load.
+    const farLeaf = () => deck.part(g,'leaf_1',frame.farLeaf);
+    if (retracted) farLeaf();
+    if (frame.showCarrier) deck.part(g, 'carrier', carrier);
     const [ex,ey] = vaultEntry;
     const portal = ex+channel.shutterOffset;
     const shutters = () => {
@@ -666,10 +663,9 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     if (target) deck.part(g, 'K_17', target);
     if (carton) deck.part(g, 'districtcargo', carton);
     if (behindDoor) shutters();
-    deck.part(g,frame.head,optics);
-    deck.part(g,'cover',frame.cover);
+    if (!retracted) farLeaf();
+    deck.part(g,'leaf1',frame.nearLeaf);
     inspectionPane();
-    if (z < 1.17) leaves();
   }
   function shift() {
     if (cart !== end || ['noise', 'fix'].includes(staff.state)) return;
@@ -859,6 +855,10 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
         g.restore();
       }
     const queue = runner.queue();
+    // The moving scanner and pickup guard share the actors' world depth order.
+    for (const [part,at] of [[freight.head,freight.optics],['cover',freight.cover]]) {
+      queue.add({x:at[0],y:at[1]}, () => deck.part(g,part,at));
+    }
     queue.add({x:7,y:cart}, () => {
       g.save();
       g.globalAlpha = runner.shieldOpacity(pos,cart,low);

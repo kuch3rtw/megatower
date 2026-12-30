@@ -5,14 +5,15 @@ import { gridRoute, cellKey } from '../src/entities/shift/model/grid-route.ts';
 import { test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { depthQueue } from '../src/pages/shift/occlusion.ts';
 import { createMission } from '../src/pages/sorting/mission.js';
 const m = JSON.parse(readFileSync(new URL('../src/pages/sorting/layout.json', import.meta.url)));
-function fixture(menu) {
+function fixture(menu,view) {
   const handlers = {};
   const screen = {
     width: 736,
     height: 850,
-    getContext: () => null,
+    getContext: () => view?.context,
     getBoundingClientRect: () => ({ width: 368, height: 425, left: 0, top: 0 }),
     addEventListener(type, fn, opts) {
       handlers[type] = { fn, opts };
@@ -21,7 +22,7 @@ function fixture(menu) {
   };
   const actor = {hit:()=>false,anchor:()=>({x:0,y:0,scale:1}),reset(){}};
   const mission = createMission({ querySelector: () => screen }, m,
-    { gridRoute, cellKey, walkStep, WalkMemory, walkPrefix, joinWalk }, {}, actor, undefined, menu);
+    { gridRoute, cellKey, walkStep, WalkMemory, walkPrefix, joinWalk }, {}, view?.actor ?? actor, view?.deck, menu);
   return { ...mission, handlers, c: screen };
 }
 test('routing K-17, operator shifts and extraction via every crossing', () => {
@@ -802,4 +803,46 @@ test('scanner signals only after the sweep and resets between parcels',()=>{
     const regular = t => freightFrame('carry',branch,0,t).head;
     assert.deepEqual([0,3.8,4.1,5,6].map(regular),['optics','optics','opticsPass','opticsPass','optics']);
   }
+});
+
+test('retracted far leaf is behind both loads and the scanner follows actor depth',()=>{
+  const order=[];
+  const noop=()=>{};
+  const mission=fixture(undefined,{
+    context:new Proxy({}, {get:()=>noop}),
+    actor:{queue:depthQueue,reset:noop,draw:noop,operator:noop,guard:(_,i)=>order.push('guard'+i),
+      actorOpacity:()=>1,shieldOpacity:()=>1},
+    deck:{shaft:noop,vault:noop,sorting:noop,overlays:[],part:(_,name)=>order.push(name)}
+  });
+  const before=(a,b)=>assert(order.includes(a) && order.indexOf(a)<order.indexOf(b),order.join(','));
+  mission.startLoad();
+  const sides=new Set(), loads=new Set();
+  const {scanner,scanTravel,crawl:[,row]}=plan.line;
+  for(let i=1;i<=26*30;i++){
+    mission.update(1/30);
+    const {regular,guards}=mission.snapshot();
+    const feed=regular>=0?regular:i/30;
+    if(feed<.4 || feed>5.5) continue;
+    order.length=0;
+    mission.render();
+    const load=regular>=0?'districtcargo':'K_17';
+    if(feed<1.6){
+      loads.add(load);
+      before('leaf_1','carrier');
+      before('carrier',load);
+      before(load,'leaf1');
+    }
+    const head=order.find(name=>name.startsWith('optics'));
+    before(load,head);
+    const guard=guards[0].pos;
+    if(guard.x+guard.y<scanner+row-scanTravel){
+      before('guard0',head);
+      sides.add('behind');
+    }else if(guard.x+guard.y>scanner+row+scanTravel){
+      before(head,'guard0');
+      sides.add('front');
+    }
+  }
+  assert.equal(loads.size,2);
+  assert.equal(sides.size,2);
 });
