@@ -457,6 +457,60 @@ h2 {
   background: linear-gradient(145deg, #154045, #0c2b30);
   color: var(--a);
 }
+#quiet {
+  color: #f0f8ff;
+  background: linear-gradient(155deg, #24445a, #163043);
+  border-color: #638ba1;
+}
+.quiet-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.quiet-switch {
+  width: 26px;
+  height: 15px;
+  border: 1px solid #91b4ca;
+  border-radius: 12px;
+  background: #0a1e2b;
+  padding: 2px;
+}
+.quiet-switch::before {
+  content: '';
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: currentColor;
+}
+#quiet[aria-pressed='true'] {
+  background: var(--a);
+  color: var(--ink);
+  border-color: var(--a);
+}
+#quiet[aria-pressed='true'] .quiet-switch {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--a);
+}
+#quiet[aria-pressed='true'] .quiet-switch::before {
+  transform: translateX(11px);
+}
+#quiet:disabled {
+  background: #10202b;
+  color: #899faa;
+  border-color: var(--line);
+  opacity: 1;
+  transform: none;
+}
+#quiet:disabled .quiet-switch {
+  color: inherit;
+  background: transparent;
+  border-color: currentColor;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .quiet-switch::before { transition: transform .15s; }
+}
 #duct-controls button,
 #controls button:only-child {
   min-height: 44px;

@@ -9,7 +9,7 @@ export function controlState(g: Game, aim: Aim, paused: boolean) {
   const available = (g.zone.warehouse || g.zone.receiving) && !g.lift.ascending && !g.lift.departing;
   const cooldown = (id: 'magnet' | 'blink') => Math.max(0, Math.ceil(seconds(g.equipment.ready[id] - g.time)));
   return {
-    relay: g.ventilation.inside, aim, quiet: g.player.quiet, departing: g.lift.departing,
+    relay: g.ventilation.inside, aim, quiet: g.player.quiet, canToggleQuiet: g.canToggleQuiet,
     optic: g.equipment.optic, available, canAim: available && !paused && !g.player.hidden,
     magnet: cooldown('magnet'), blink: cooldown('blink'),
     loadout: g.loadout,
@@ -31,7 +31,7 @@ export function Controls() {
   );
   return (
     <div className="slots" id="controls">
-      <QuietButton quiet={state.quiet} disabled={state.departing} onClick={() => dispatch('quiet')} />
+      <QuietButton quiet={state.quiet} disabled={!state.canToggleQuiet} onClick={() => dispatch('quiet')} />
       {controls.map(id => {
         if (!state.loadout.includes(id)) return null;
         const left = id === 'optic' ? 0 : state[id];
@@ -49,6 +49,7 @@ export function Controls() {
 
 export function QuietButton({quiet, disabled, onClick}: {quiet:boolean; disabled:boolean; onClick:()=>void}) {
   return <Button id="quiet" pressed={quiet} disabled={disabled} onClick={onClick}>
-    <ShiftIcon name="quiet" /><span>Тихо</span>
+    <ShiftIcon name={disabled ? 'lock' : 'quiet'} />
+    <span className="quiet-label">Тихо<span className="quiet-switch" aria-hidden="true" /></span>
   </Button>;
 }

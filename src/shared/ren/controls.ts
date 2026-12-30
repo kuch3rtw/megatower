@@ -33,8 +33,9 @@ export function createRenControls<T>(room: Room<T>) {
   function resume() {
     if (!room.moving && room.canResume && room.allows('resume')) room.resume();
   }
+  const canToggle = () => room.allows('toggle');
   function toggle() {
-    if (room.allows('toggle')) room.toggle();
+    if (canToggle()) room.toggle();
   }
   function cancel() {
     if (room.allows('cancel')) room.cancel();
@@ -62,5 +63,5 @@ export function createRenControls<T>(room: Room<T>) {
   function interact(target: T) {
     if (room.allows('interact')) room.interact(target);
   }
-  return { move, stop, resume, toggle, cancel, pressSelf, self, interact };
+  return { move, stop, resume, canToggle, toggle, cancel, pressSelf, self, interact };
 }

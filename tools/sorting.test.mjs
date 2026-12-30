@@ -1263,6 +1263,26 @@ test('same approach leaves a radio sighting only at a staffed post, hiding freez
   }
 });
 
+test('quiet mode locks in the crawl space and unlocks on leaving without losing the route',()=>{
+  const g=operatorRun();
+  assert(g.hud().canToggleQuiet);
+  g.use([4,4],.38);
+  g.until(()=>g.hud().hidden);
+  assert(!g.hud().canToggleQuiet);
+  const low=g.hud().low;
+  g.toggleLow();
+  assert.equal(g.hud().low,low);
+  g.ticks(80);
+  g.tap([4,5]);
+  g.ticks(2);
+  assert(g.hud().canToggleQuiet);
+  const steps=g.snapshot().steps;
+  assert(steps.length);
+  g.toggleLow();
+  assert.equal(g.hud().low,!low);
+  assert.equal(g.snapshot().steps,steps);
+});
+
 test('the line finishes a delayed case after a call and a retreat into the crawl space',()=>{
   const g=operatorRun();
   g.ticks(68);g.order('cut');g.ticks(41);g.ticks(53);

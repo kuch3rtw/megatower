@@ -92,7 +92,7 @@ function Hud({store, mission, open, close, layout, history}) {
             {!act && !canInterrupt && <Button onClick={()=>open('restart')}>Заново</Button>}
           </div>
           <div id="controls" className="slots" style={{visibility:done ? "hidden" : "visible"}}>
-            <QuietButton quiet={low} onClick={mission.toggleLow}/>
+            <QuietButton quiet={low} disabled={!state.canToggleQuiet} onClick={mission.toggleLow}/>
             {state.breakerNearby && <Button id="lamp" data-locked={state.breakerLocked} disabled={!canCut} onClick={()=>mission.order('cut')}>
               <ShiftIcon name="optic"/>{state.breakerLocked?'Заблокирован':'Отключить свет'}
             </Button>}

@@ -776,7 +776,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     return {
       waiting, destination:waiting ? 'Ждёт К‑17' : selection()?.label,
       selecting: selecting() ? walkHoldLabel(!!aim) : '',
-      canResume: memory.canResume, canStop: !inTransit(),
+      canToggleQuiet:ren.canToggle(), canResume: memory.canResume, canStop: !inTransit(),
       threat:threat(), finished:finished(), panel:jobPanel(), job, message:time < messageUntil ? message : '', low, dark, paused:!run, muted,
       time:Math.floor(time), zone:camera.weight(1)>.5 ? 1 : 0,
       hidden:hidden(), visible, moving:steps.length>0, manual:zoom!==1 || dx!==0 || dy!==0,

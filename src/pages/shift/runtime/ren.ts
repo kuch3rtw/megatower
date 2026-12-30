@@ -22,9 +22,9 @@ export function createShiftRen(state: Pick<ShiftSession, 'game' | 'paused' | 'ai
       const { game: g, paused, aim } = state;
       if (command === 'cancel') return true;
       if (command === 'stop') return !g.passages.transit;
+      if (command === 'toggle') return g.canToggleQuiet;
       if (g.locked || g.ventilation.changingFloor || g.devices.cutting) return false;
       if (command === 'move' || command === 'interact') return !aim;
-      if (command === 'toggle') return !g.player.hidden;
       return !paused && !aim && g.started && !g.lift.ascending && !g.passages.transit &&
         g.door10.progress >= 1 && !g.player.hidden;
     },

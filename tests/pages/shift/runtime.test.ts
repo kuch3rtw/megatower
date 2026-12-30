@@ -72,6 +72,29 @@ it('does not notify React for identical UI values over 120 simulation frames', (
   expect(listener).toHaveBeenCalledTimes(1);
 });
 
+it('keeps quiet mode pressed independently of whether it can be toggled', () => {
+  const g = new Game();
+  g.start();
+  function quietButton() {
+    panel.publish({ ...controlState(g, '', false), dispatch: vi.fn() });
+    return renderToStaticMarkup(createElement(Controls)).match(/<button[^>]*id="quiet"[^>]*>/)?.[0];
+  }
+  try {
+    g.player.quiet = false;
+    expect(quietButton()).toContain('aria-pressed="false"');
+    expect(quietButton()).not.toContain('disabled');
+    g.player.toggleQuiet();
+    g.player.hidden = true;
+    expect(quietButton()).toContain('aria-pressed="true"');
+    expect(quietButton()).toContain('disabled');
+    g.player.hidden = false;
+    expect(quietButton()).not.toContain('disabled');
+    expect(quietButton()).toContain('aria-pressed="true"');
+  } finally {
+    panel.publish({});
+  }
+});
+
 it('renders equipped commands, cooldowns and duct controls through the same buttons', () => {
   const g = new Game(['blink']);
   g.started = true;

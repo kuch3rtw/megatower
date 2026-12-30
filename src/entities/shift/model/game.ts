@@ -115,6 +115,10 @@ export class Game extends SessionLifecycle {
     initializeMission(this);
   }
 
+  get canToggleQuiet() {
+    return !this.locked && !this.ventilation.changingFloor && !this.devices.cutting && !this.player.hidden;
+  }
+
   startBayPractice() { startPractice(this, 'bay'); }
   startDescentPractice() { startPractice(this, 'descent'); }
   startVentPractice() { startPractice(this, 'vent'); }
