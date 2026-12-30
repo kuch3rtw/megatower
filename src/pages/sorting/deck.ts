@@ -1,4 +1,5 @@
 import { createSightOverlay, type SightCell } from '../../shared/ren/sight-cells';
+import plan from '../shift/sorting/layout.json';
 import parts from '../../../art/shift/sorting/parts.json';
 import { image, origin, loadLayers } from '../shift/sorting/art';
 import { project } from '../shift/projection';
@@ -19,6 +20,30 @@ async function room(id:'sorting'|'vault') {
   const [lit,dark] = await Promise.all([image(id+'.webp'),image(id+'Dark.webp')]);
   const rect = placement(origin(id),lit.width,lit.height);
   return (g:Context,dim:boolean) => g.drawImage(dim ? dark : lit,...rect);
+}
+
+// The well is baked at half resolution. Its posts must meet the trestles
+// even during a camera handoff, so draw it in the same world coordinates.
+async function liftWell() {
+  const sprite = await image('shaft.webp');
+  const {camera:[x,y,z], size, scale} = plan.shaft;
+  const centre = project({x,y,z});
+  const span = size / scale;
+  const rect = placement({u:centre.u-span/2, v:centre.v-span/2},span,span);
+  const cx = rect[0]+rect[2]/2, cy = rect[1]+rect[3]/2;
+  const radius = rect[2]/2;
+  let haze:CanvasGradient | undefined;
+  return (g:Context) => {
+    if (!haze) {
+      haze = g.createRadialGradient(cx,cy,0,cx,cy,radius);
+      haze.addColorStop(0,'#06182b40');
+      haze.addColorStop(.55,'#05132475');
+      haze.addColorStop(.98,'#030b15');
+    }
+    g.drawImage(sprite,...rect);
+    g.fillStyle = haze;
+    g.fillRect(...rect);
+  };
 }
 
 export async function loadScene() {
@@ -58,8 +83,8 @@ async function cargo(name:'K_17'|'districtcargo') {
 
 export async function loadDeck(layers:Promise<Layers>) {
   const sprites = {} as Record<Part,HTMLImageElement>;
-  const [sorting,vault,scene,target,regular] = await Promise.all([
-    room('sorting'),room('vault'),layers,cargo('K_17'),cargo('districtcargo'),
+  const [sorting,vault,scene,target,regular,shaft] = await Promise.all([
+    room('sorting'),room('vault'),layers,cargo('K_17'),cargo('districtcargo'),liftWell(),
     ...Object.keys(parts).map(async name => { sprites[name as Part]=await image(name+'.webp'); }),
   ]);
   function part(g:Context,name:Part,[x,y,z]=parts[name].at) {
@@ -83,5 +108,5 @@ export async function loadDeck(layers:Promise<Layers>) {
       if (canvas) g.drawImage(canvas,...rect);
     };
   });
-  return {sorting,vault,part,overlays};
+  return {sorting,vault,shaft,part,overlays};
 }

@@ -1,5 +1,4 @@
-canvas.city { z-index: -1; pointer-events: none; }
-body { isolation: isolate; }
+body { isolation: isolate; background: #030b15; }
 #stage { pointer-events: none; }
 #controls button { min-height: 48px; flex-direction: row; gap: 5px; }
 #controls svg { width: 20px; height: 20px; }

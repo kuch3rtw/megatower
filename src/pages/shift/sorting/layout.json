@@ -1,4 +1,5 @@
 {
+  "shaft": {"camera": [2, 0, 0], "size": 2304, "scale": 0.5},
   "raster": [2240, 2048],
   "rooms": {
     "sorting": {

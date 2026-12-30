@@ -845,6 +845,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     g.setTransform(s, 0, 0, s, loc.x, loc.y);
     g.lineJoin = 'round';
     g.lineCap = 'round';
+    deck.shaft(g);
     deck.vault(g, dark);
     deck.part(g, 'riser');
     deck.sorting(g, dark);

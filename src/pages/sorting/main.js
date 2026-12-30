@@ -5,7 +5,6 @@ import { loadDeck, loadScene } from './deck';
 import '../shift/style.css';
 import './scene.css';
 import { mountHud } from './hud.jsx';
-import { paintSkyline } from '../../shared/lib/skyline';
 import { gridRoute, cellKey, walkStep, WalkMemory, walkPrefix, joinWalk } from '../../entities/shift';
 import layout from './layout.json';
 import { createRunner } from './runner';
@@ -23,19 +22,12 @@ async function start() {
   bindHoldCancel(c,mission.cancelInput,lifetime.signal);
   window.addEventListener('pagehide', mission.cancelInput);
   const hud = mountHud(mission, layout);
-  const city = document.createElement('canvas');
-  city.setAttribute('aria-hidden','true');
-  city.className = 'city';
-  c.after(city);
   const stage = $('#stage');
-  let painted = false;
   function size() {
     const w = c.clientWidth, h = c.clientHeight;
-    if (c.width !== w*2 || c.height !== h*2 || !painted) {
+    if (c.width !== w*2 || c.height !== h*2) {
       c.width = w*2;
       c.height = h*2;
-      paintSkyline(city,w,h,Math.min(devicePixelRatio,2));
-      painted = true;
     }
     const r = stage.getBoundingClientRect();
     mission.setViewport({left:r.left*2,top:r.top*2,width:r.width*2,height:r.height*2});

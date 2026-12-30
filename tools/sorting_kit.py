@@ -198,3 +198,101 @@ def perimeter(tiles,all_tiles,bridges):
                 bar(m,0,.61,z,1,.103,.096)
                 bar(iron,.36,.61,z,.073,.135,.134)
             if (x+y)%3==0:bar(warm,0,.67,-1.28,.41,.026,.057)
+
+def deck_finish(material, variant):
+    """Clean pressed steel. The inset follows each plate in object space."""
+    nodes=material.node_tree.nodes
+    link=material.node_tree.links.new
+    shader=nodes.get('Principled BSDF').inputs
+    def calc(op,a,b=0):
+        node=nodes.new('ShaderNodeMath')
+        node.operation=op
+        for i,v in enumerate((a,b)):
+            if isinstance(v,(float,int)):node.inputs[i].default_value=v
+            else:link(v,node.inputs[i])
+        return node.outputs[0]
+    uv=nodes.new('ShaderNodeTexCoord').outputs['Object']
+    axes=nodes.new('ShaderNodeSeparateXYZ')
+    link(uv,axes.inputs[0])
+    x,y=[calc('ABSOLUTE',v) for v in axes.outputs[:2]]
+    # Clip the four corners around the existing fasteners.
+    edge=calc('MAXIMUM',calc('MAXIMUM',x,y),calc('SUBTRACT',calc('ADD',x,y),.347))
+    base=pigment(['657682','606e79','697985'][variant])
+    tint=nodes.new('ShaderNodeValToRGB')
+    ramp=tint.color_ramp
+    ramp.interpolation='CONSTANT'
+    ramp.elements.remove(ramp.elements[1])
+    for t,k in [(0,1),(.411,1.42),(.425,.38),(.444,.76),(.479,.32)]:
+        el=ramp.elements.new(t) if t else ramp.elements[0]
+        el.color=tuple(v*k for v in base)+(1,)
+    link(edge,tint.inputs[0])
+    color=tint.outputs[0]
+    if variant==1:
+        # A pair of narrow recessed lifting slots on service panels.
+        slot=calc('MULTIPLY',calc('LESS_THAN',x,.135),
+                  calc('LESS_THAN',calc('ABSOLUTE',calc('SUBTRACT',y,.324)),.019))
+        mix=nodes.new('ShaderNodeMixRGB')
+        link(slot,mix.inputs[0])
+        link(color,mix.inputs[1])
+        mix.inputs[2].default_value=(.022,.038,.06,1)
+        color=mix.outputs[0]
+    link(color,shader['Base Color'])
+    shader['Metallic'].default_value=.31
+    # A fine, directional reflection instead of mottled pigment.
+    stretch=nodes.new('ShaderNodeVectorMath')
+    stretch.operation='MULTIPLY'
+    stretch.inputs[1].default_value=(2,54,1)
+    link(uv,stretch.inputs[0])
+    brush=nodes.new('ShaderNodeTexNoise')
+    brush.inputs['Scale'].default_value=1
+    brush.inputs['Detail'].default_value=2
+    link(stretch.outputs[0],brush.inputs[0])
+    link(calc('ADD',.34,calc('MULTIPLY',brush.outputs[0],.17)),shader['Roughness'])
+    for wire in list(shader['Normal'].links):material.node_tree.links.remove(wire)
+
+def mill_finish(material):
+    """World-space rolling marks and broken patches of worn coating."""
+    tree=material.node_tree
+    nodes,link=tree.nodes,tree.links.new
+    shader=nodes.get('Principled BSDF').inputs
+    coords=nodes.new('ShaderNodeNewGeometry')
+    def grain(freq,aspect):
+        axis=nodes.new('ShaderNodeVectorMath')
+        axis.operation='MULTIPLY'
+        axis.inputs[1].default_value=aspect
+        link(coords.outputs['Position'],axis.inputs[0])
+        noise=nodes.new('ShaderNodeTexNoise')
+        noise.inputs['Scale'].default_value=freq
+        noise.inputs['Detail'].default_value=5
+        noise.inputs['Roughness'].default_value=.69
+        link(axis.outputs[0],noise.inputs[0])
+        return noise.outputs[0]
+    patches=grain(3.4,(1,.68,1.3))
+    brush=grain(29,(.12,1,.41))
+    ramp=nodes.new('ShaderNodeValToRGB')
+    base=shader['Base Color'].default_value[:3]
+    for e,t,scale in zip(ramp.color_ramp.elements,(.37,.64),(.51,1.19)):
+        e.position=t
+        e.color=tuple(v*scale for v in base)+(1,)
+    link(patches,ramp.inputs[0])
+    link(ramp.outputs[0],shader['Base Color'])
+    gloss=nodes.new('ShaderNodeMapRange')
+    for i,value in enumerate([.33,.68,.22,.59]):gloss.inputs[i+1].default_value=value
+    link(patches,gloss.inputs[0])
+    link(gloss.outputs[0],shader['Roughness'])
+    bump=nodes.new('ShaderNodeBump')
+    bump.inputs['Strength'].default_value=.28
+    bump.inputs['Distance'].default_value=.006
+    link(brush,bump.inputs['Height'])
+    link(bump.outputs[0],shader['Normal'])
+
+def work_pool(pos,target,power,color,angle):
+    data=bpy.data.lights.new('Task beam','SPOT')
+    light=bpy.data.objects.new('Task beam',data)
+    sc.collection.objects.link(light)
+    light.location=(pos[0],-pos[1],pos[2])
+    light.rotation_euler=(Vector((target[0],-target[1],target[2]))-light.location).to_track_quat('-Z','Y').to_euler()
+    data.energy,data.color=power,color
+    data.spot_size=math.radians(angle)
+    data.spot_blend=.77
+    data.shadow_soft_size=.28

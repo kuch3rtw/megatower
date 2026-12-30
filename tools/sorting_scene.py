@@ -10,8 +10,13 @@ plan=json.loads(Path('src/pages/shift/sorting/layout.json').read_text())
 rooms=plan['rooms']
 line=plan['line']
 out=Path('/tmp/megastack-sorting-overview' if '--overview' in sys.argv else '/tmp/megastack-sorting-restored')
-out.mkdir(exist_ok=True)
+if '--out' in sys.argv: out=Path(sys.argv[sys.argv.index('--out')+1])
+out.mkdir(exist_ok=True,parents=True)
 rng=random.Random(17)
+ambient=(.063,.118,.218)
+sc.world.color=ambient
+for i,material in enumerate(floors):deck_finish(material,i)
+for material in [navy,steel,iron,blue,teal,gold,orange]:mill_finish(material)
 tiles={id:floor_tiles(room) for id,room in rooms.items()}
 all_tiles=set(tiles['sorting']+tiles['vault'])
 groups={}
@@ -117,6 +122,12 @@ for j in range(4):
     box(paper,3.73,7.23,1.093+j*.012,.299,.216,.009,.003,rot=rng.uniform(-.13,.13))
 for x in (3.99,5.01):
     lamp((x,7.025,1.47),3,.49,(.16,.85,1),(x,7.61,1.05))
+# Fixed lamps spill onto the desk, crosswalk and floor below the conveyor.
+# Keep these out of the isolated parcel and moving shield passes.
+work_pool((4.25,8.52,3.8),(4,7.5,.9),1580,(.58,.9,1),61)
+work_pool((8.5,8.5,4.6),(8,9,0),2800,(.37,.74,1),55)
+work_pool((3.65,5.25,4.87),(3.3,4,.9),2370,(1,.68,.39),59)
+work_pool((6.82,5.58,4.2),(6.1,4.81,0),1110,(.48,.81,1),47)
 group('sorting / controls')
 x,y=at(s['intake'])
 z,w=line['height'],line['width']
@@ -200,7 +211,20 @@ for id,lights in {
  'vault':[((3,-3,8.5),800,5,(.49,.72,1),(-1,-6,0)),((-.14,-8.7,3.7),185,2,(1,.32,.11),(0,-7,.14)),
  ((-3.1,-3,3.8),152,2,(.23,.64,1),(-3,-4,.71)),((3,-6,4),221,2,(1,.6,.31),(1,-7,0)),
  ((-2,-.41,4.1),161,2,(.43,.7,1),(-2,-3,0))]}.items():
-    for params in lights:lamp(*params)
+    # Narrow working pools above the scanner, desk, lift and receiver.
+    # Retain soft blue bounce for legibility outside the work areas.
+    for j,(pos,power,size,rgb,target) in enumerate(lights):
+        lamp(pos,power*(.32 if j==0 else .44),size,rgb,target)
+    if id=='sorting':
+        work_pool((3.65,5.25,4.87),(3.3,4,.9),850,(1,.66,.32),56)
+        work_pool((4.25,8.52,3.8),(4,7.5,.9),515,(.55,.88,1),57)
+        work_pool((8.5,8.5,4.6),(8,9,0),690,(.36,.71,1),52)
+        work_pool((6.9,1.3,4.6),(6,2.4,0),645,(1,.37,.14),52)
+        work_pool((1.5,-1.3,4.5),(1.6,-.6,0),635,(.34,.73,1),48)
+    else:
+        work_pool((.6,-6.8,4.2),(0,-7,.6),545,(1,.52,.18),49)
+        work_pool((-2.5,-3.3,3.9),(-3,-4,.71),540,(.3,.77,1),54)
+        work_pool((1,-4,4),(1,-5,0),420,(.37,.64,1),47)
     group(id+' / lights')
 
 def frame(camera,center,size):
@@ -276,20 +300,32 @@ elif '--overview' in sys.argv:
     sc.render.filepath=str(out/'overview.webp')
     bpy.ops.render.render(write_still=True)
 else:
+    only=sys.argv[sys.argv.index('--deck')+1] if '--deck' in sys.argv else None
+    if only and only not in rooms:raise ValueError(only)
     for id,room in rooms.items():
+        if only and id!=only:continue
         frame(cams[id],room['camera'],plan['raster'])
         for key,col in groups.items(): col.hide_render=not key.startswith(id+' /') or key.split(' / ')[1] in pieces
         sc.cycles.samples=8
         render_room(out,id)
         sc.cycles.samples=4
         powers=[(o.data,o.data.energy) for o in sc.objects if o.type=='LIGHT']
-        for light,energy in powers:light.energy=energy*.126
-        sc.world.color=(.024,.043,.084)
+        # Emergency circuit keeps a cool, broad floor wash. Only the
+        # task lights go down to pilot intensity.
+        for light,energy in powers:
+            light.energy=energy*(.17 if light.type=='SPOT' else .42)
+        sc.world.color=(.073,.143,.26)
+        centre=(4,4) if id=='sorting' else (-1,-5.7)
+        lamp((centre[0]+1,centre[1]+1,7),850 if id=='sorting' else 660,7.5,
+             (.3,.59,1),(*centre,0))
+        emergency=sc.collection.objects[-1]
         sc.render.filepath=str(out/(id+'Dark.webp'))
         bpy.ops.render.render(write_still=True)
+        bpy.data.objects.remove(emergency,do_unlink=True)
         for light,energy in powers:light.energy=energy
-        sc.world.color=(.14,.24,.4)
+        sc.world.color=ambient
 
+    if only or '--floors' in sys.argv:sys.exit(0)
     for label,root in pieces.items():
         for key,col in groups.items():
             col.hide_render=key not in [root.users_collection[0].name,poses[asset_name(label)]['room']+' / lights']
