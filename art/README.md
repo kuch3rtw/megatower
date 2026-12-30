@@ -128,3 +128,26 @@ cp /tmp/komachi-stage/renMeal{,Start}.webp art/home/
 ### Посетитель с К-17
 
 Команда `node tools/komachi-contact.mjs` собирает `art/home/contact.bin` из экспортов Blender. Тело берётся из `../megastack-materials/night-crew/art/shift/mechanic.bin`, кейс на суставе 19 из `art/shift/runner.bin`. В зале позу и освещение рассчитывает тот же рендерер, что у Рэна. Место за столом и клетка разговора заданы в `komachi.json`.
+
+## Сортировка и хранилище №09
+
+Миссия «Без накладной» открывается из главного меню и по `./sorting.html`. План обеих площадок, предметы, сетка, точки стыковки и камеры находятся в `src/pages/shift/sorting/layout.json`. Из корня репозитория в Blender 4.5 LTS выполни
+
+```sh
+blender -b --factory-startup --disable-autoexec -t 7 --python-exit-code 1 -P tools/sorting_scene.py
+```
+
+Сборка использует `sorting_kit.py`, материалы и проекцию `shift_scene.py`, складской набор `warehouse_assets.py`. В `/tmp/megastack-sorting-restored/` сохраняются упакованный MEGATOWER-Sorting.blend с тремя камерами и движением на кадрах 1–360, обзор overview.webp, границы, обычный и дежурный свет комнат, восемь подвижных слоёв и их глубина. Для быстрого обзора добавь к команде `-- --draft`. Для игрового экспорта используй полную команду и после проверки результата скопируй из bash или zsh
+
+```sh
+src=/tmp/megastack-sorting-restored
+cp "$src"/{parts,sorting.bounds,vault.bounds}.json "$src"/*Depth.png art/shift/sorting/
+cp "$src"/{sorting,sortingDark,vault,vaultDark,carrier,transfer,leaf_1,leaf1,shield,districtcargo,K_17,riser}.webp art/shift/sorting/
+npm run check:rooms
+```
+
+Положение отдельных деталей при экспорте задаёт `parts.json`. Для рендера детали точка прицеливания камеры поднята на 0,6 клетки. Глубина у каждой камеры кодируется как (расстояние − 32) × 16. При совмещении карт учитывай смещение камеры комнаты. [Загрузчик](../src/pages/shift/sorting/art.ts) добавляет глубину роликов и створок. [Отрисовка груза](../src/pages/sorting/deck.ts) проверяет глубину движущихся кейсов у сканера.
+
+Передние слои `gate.webp` и `wing.webp` в `art/shift/sorting/` хранятся отдельно в проекции 1760 × 1760. Генератор Blender их не пересобирает. Сохраняй эти файлы при обновлении экспорта. Проверь совпадение краёв с хранилищем в ходе перехода.
+
+Для персонажей используй готовые сетки `shift/runner.bin`, `shift/sentinel.bin` и `home/contact.bin`. Последняя содержит механика и используется для оператора без предмета в руке. Посадка согласована с верхней плоскостью табурета в `sorting_kit.stool` на высоте 0,755 клетки.
