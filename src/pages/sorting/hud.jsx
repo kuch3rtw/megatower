@@ -130,9 +130,8 @@ export function mountHud(mission, layout) {
     const advice = {
       intro: panel.second ? 'К-17 придёт первым' : 'Оператор отошёл от стола',
       incoming: panel.second ? 'Сканер проверяет К-17' : 'Оператор у щита',
-      hold: panel.second ? 'Оператор у сканера' : 'Кейс уйдёт на боковой лоток',
+      hold: panel.desc,
       transfer: panel.desc,
-      bay: state.zone ? 'Вернись в сортировку' : 'Забери К-17 за сканером',
       vault: state.zone ? 'Коснись кейса на тумбе' : 'Найди вход в №09',
       carry: state.zone ? 'Вернись в сортировку' : 'Иди к жёлтым стрелкам у лифта',
     };

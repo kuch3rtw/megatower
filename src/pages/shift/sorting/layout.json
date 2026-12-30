@@ -3,7 +3,7 @@
   "raster": [2240, 2048],
   "rooms": {
     "sorting": {
-      "camera": [4, 3, 0.1],
+      "camera": [4.5, 2.5, 0.1],
       "floor": [
         [0, 6, 0, 6],
         [7, 9, 3, 9],
@@ -210,15 +210,24 @@
   ],
   "line": {
     "height": 1.17,
+    "channel": {
+      "level": -0.71,
+      "grates": [[5,0],[5,1],[5,3],[6,2],[1,-7],[2,-7]],
+      "window": [5,2],
+      "shutterOffset": 0.18,
+      "leafTravel": 0.56
+    },
     "scanner": 3.48,
     "width": 1.12,
     "crawl": [4, 4],
     "junction": [5, 1.88],
-    "district": [7.95, 1.88],
+    "district": [9.22, 1.88],
+    "dropDepth": 1.35,
+    "scanTravel": 0.26,
     "exception": [
-      [5, -1.37],
-      [2.14, -4.39],
-      [2, -5],
+      [5, -7],
+      [2.5, -7],
+      [2, -7],
       [0, -7]
     ]
   },

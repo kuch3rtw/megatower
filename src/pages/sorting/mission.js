@@ -1,3 +1,4 @@
+import { channel, freightFrame, deliveryTime, vaultEntry, reader, pickup, scanEnd, pickupStart } from './freight.js';
 import { sightCells } from '../../shared/ren/sight-cells';
 import { PostGuard, PatrolRoute, driveNoise, stepNoise } from '../../entities/shift';
 const directions = [{x:-1,y:0}, {x:0,y:-1}, {x:1,y:0}, {x:0,y:1}];
@@ -232,7 +233,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
   const memory = new WalkMemory(point);
   const pair = ({x,y}) => [x,y];
   const inShaft = () => steps.length && steps[0][0] !== pos[0] && steps[0][1] !== pos[1];
-  const inTransit = () => inShaft() || (pos[1] === m.rail[0][1] &&
+  const inTransit = () => intercepting() || inShaft() || (pos[1] === m.rail[0][1] &&
     pos[0] > Math.min(...m.rail.map(p=>p[0])) && pos[0] < Math.max(...m.rail.map(p=>p[0])));
 
   // Validate a replacement before discarding the active or interrupted walk.
@@ -314,7 +315,9 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     interact: order,
   });
   let job, elapsed, task, branch, seenOnce, painted;
-  const bay = [3, 3];
+  const intercepting = () => job === 'transfer' && branch === 'scanner';
+  const scannerReady = () => job === 'hold' && (staff.state === 'noise' || staff.state === 'fix');
+  const consoleCell = [pickup[0], pickup[1]+1];
   const finished = () => job === 'done' || job === 'caught';
   function stage(next) {
     job = next;
@@ -399,10 +402,6 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
       stage('transfer');
       sendWorker('back');
     }
-    if (w.state === 'fix' && w.clock > 1 && job === 'hold' && elapsed > 1.3) {
-      branch = 'bay';
-      stage('transfer');
-    }
     if (w.state === 'sitdown' && w.clock > 0.48) staffState('sit');
   }
   function worker(t, opacity) {
@@ -437,18 +436,18 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     stage('incoming');
   }
   function order(what) {
-    const obj = what === 'exit' ? m.lift : job === 'bay' ? bay : m.key;
-
-    if (what === 'take' && !['bay', 'vault'].includes(job)) return;
+    if (what === 'scan' && !scannerReady()) return;
+    if (what === 'take' && job !== 'vault') return;
     if (what === 'exit' && job !== 'carry') return;
-    if (zone !== Number(what === 'take' && job === 'vault')) {
+    if (zone !== Number(what === 'take')) {
       note('Сначала вернись в нужное помещение.');
       return;
     }
     if (!camera.settled) return;
+    const obj = what === 'exit' ? m.lift : what === 'scan' ? consoleCell : m.key;
     const [x, y] = obj;
     const targets =
-      what === 'exit'
+      what !== 'take'
         ? [obj]
         : [
             [x, y + 1],
@@ -474,7 +473,11 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
   }
   function resolveTask() {
     if (steps.length) return;
-    if (task === 'take' && ['bay', 'vault'].includes(job)) {
+    if (task === 'scan' && scannerReady() && same(pos,consoleCell)) {
+      heading = Math.atan2(reader[0]-pos[0],reader[1]-pos[1]);
+      branch = 'scanner';
+      stage('transfer');
+    } else if (task === 'take' && job === 'vault') {
       stage('carry');
     } else if (job === 'carry' && same(pos, m.lift)) {
       stage('done');
@@ -488,10 +491,13 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
       if (staff.state === 'sit') staffState('rise');
     }
     staffTick(dt);
-    if (job === 'transfer' && elapsed >= (branch === 'bay' ? 2.2 : 10.8)) {
-      stage(branch);
+    if (intercepting() && elapsed >= scanEnd) heading = Math.PI;
+    if (job === 'transfer' && elapsed >= deliveryTime[branch]) {
+      if (intercepting()) {
+        stage('carry');
+        sendWorker('back');
+      } else stage('vault');
       regular = 0;
-      if (branch === 'bay') sendWorker('back');
     }
     if (regular >= 0) {
       regular += dt;
@@ -511,7 +517,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
       seenOnce,
       noise,
       staff.state,
-      regular < 0 ? -1 : regular < 4.1 ? 0 : regular < 10.25 ? 1 : 2,
+      regular < 0 ? -1 : regular < 4.1 ? 0 : regular < deliveryTime.district ? 1 : 2,
       number
     ].join();
     if (key !== painted) {
@@ -535,30 +541,23 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
           break;
         case 'hold':
           code = 'К-17   /   НЕТ ДОКУМЕНТОВ';
-          title = noise
-            ? 'Шум у щита'
+          title = scannerReady()
+            ? 'Сканер свободен'
             : staff.state === 'inspect'
               ? 'Ручная проверка'
               : 'Оператор встал из-за стола';
-          desc = noise
-            ? 'Пока оператор занят приводом, линия оставит кейс на ручной выдаче.'
+          desc = scannerReady()
+            ? 'Оператор отвлечён. Нажми на сканер, чтобы перехватить К‑17.'
             : 'Оператор проверяет кейс у сканера. Если он отклонит груз, тот останется в №09.';
+          if (!zone && scannerReady() && !task) first = ['Сканер', () => order('scan')];
           break;
         case 'transfer':
           code = 'К-17   /   СОРТИРОВКА';
-          title = branch === 'vault' ? 'Отбракован · В №09' : 'Ручная выдача';
+          title = branch === 'vault' ? 'Отбракован · В №09' : 'Перехват К‑17';
           desc =
             branch === 'vault'
-              ? 'Оператор отправил кейс в хранилище. Оранжевый путь ведёт к грузовому окну №09.'
-              : 'Сканер освобождает ленту. Кейс уходит на боковой лоток за сканером.';
-          break;
-        case 'bay':
-          code = 'К-17   /   ВЫДАЧА';
-          title = 'Кейс на боковом лотке';
-          desc = zone
-            ? 'Вернись в сортировочный зал за кейсом.'
-            : 'Остальные посылки идут мимо. К‑17 останется на лотке за сканером.';
-          if (!zone && !task) first = ['Забрать с лотка', () => order('take')];
+              ? 'Оператор отправил кейс в хранилище.'
+              : 'Рэн запускает ленту и забирает кейс за сканером.';
           break;
         case 'vault':
           code = 'К-17   /   НА ХРАНЕНИИ';
@@ -586,7 +585,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
           code = 'СМЕНА ЗАВЕРШЕНА';
           title = 'Кейс у тебя';
           desc =
-            (branch === 'bay' ? 'Ты перехватил К‑17 на сортировке. ' : 'Ты вынес К‑17 из хранилища. ') +
+            (branch === 'scanner' ? 'Ты перехватил К‑17 на сортировке. ' : 'Ты вынес К‑17 из хранилища. ') +
             (seenOnce ? 'Охрана заметила Рэна.' : 'Охрана тебя не заметила.');
           first = ['Ещё раз', reset];
           break;
@@ -597,7 +596,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
         ? 'М-' +
           (24 + number) +
           '  ·  ' +
-          (regular < 4.1 ? 'Автопроверка' : regular < 10.25 ? 'В район 12' : 'Доставлено в район 12')
+          (regular < 4.1 ? 'Автопроверка' : regular < deliveryTime.district ? 'В район 12' : 'Доставлено в район 12')
         : job === 'intro'
           ? 'Линия 01  ·  Ожидание'
           : finished()
@@ -623,9 +622,6 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
       cartDisabled:!!zone || finished() || cart!==end || ['noise','fix'].includes(staff.state)
     };
   }
-  function parcel(x, y, z, target = true) {
-    deck.part(g, target ? 'K_17' : 'districtcargo', [x, y, z]);
-  }
   function beacon(pt, height, color) {
     const [x, y] = proj(pt);
     const grad = g.createRadialGradient(x, y - height, 0, x, y - height, 0.68);
@@ -635,151 +631,45 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     g.fillRect(x - 0.7, y - height - 0.7, 1.4, 1.4);
     dot(x, y - height, 0.086, color);
   }
-  const mainRoute = [
-    [5, 4],
-    [5, 1.88],
-    [5, -1.37],
-    [2.14, -4.39]
-  ];
-  const localRoute = [
-    [5, 4],
-    [5, 1.88],
-    [7.95, 1.88]
-  ];
-  function railPoint(route, k) {
-    const len = route.slice(1).map(([x, y], i) => Math.hypot(x - route[i][0], y - route[i][1]));
-    let d = cap(k) * len.reduce((a, b) => a + b, 0);
-    for (let i = 0; i < len.length; i++) {
-      if (d <= len[i]) return route[i].map((v, j) => mix(v, route[i + 1][j], d / len[i]));
-      d -= len[i];
-    }
-    return route.at(-1);
+  function inspectionPane() {
+    const [x,y] = channel.window;
+    const corner = (dx,dy) => proj([x+dx,y+dy]);
+    const glass = [corner(-.44,-.44),corner(.44,-.44),corner(.44,.44),corner(-.44,.44)];
+    g.beginPath();
+    for (const [u,v] of glass) g.lineTo(u,v);
+    g.closePath();
+    g.fillStyle = '#62cfe327';
+    g.fill();
+    stroke([corner(-.38,.05),corner(.03,-.36)],'#c4faff9c',.033);
+    stroke([corner(-.37,.22),corner(.14,-.29)],'#c4faff64',.016);
   }
-  function label(p, txt, color, dy) {
-    const [x, y] = proj(p);
-    g.save();
-    g.translate(x, y + dy);
-    const unit = Math.max(1, 56 / loc.s);
-    g.scale(unit, unit);
-    g.font = 'bold .32px monospace';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    const w = g.measureText(txt).width + 0.28;
-    g.fillStyle = '#051421ef';
-    g.fillRect(-w / 2, -0.235, w, 0.47);
-    g.fillStyle = color;
-    g.fillText(txt, 0, 0);
-    g.restore();
-  }
-  function freight(t, normal, sec) {
-    const inbound = normal || job === 'incoming';
-    const forward = normal ? Math.max(0, sec - 4.1) : job === 'transfer' ? elapsed : job === 'bay' ? 2.2 : 0;
-    const x =
-      inbound && sec < 3.6 ? mix(1, 3.48, ease((sec - 1.3) / 2.3)) : mix(3.48, 5, ease(forward / 1.94));
-    const z = inbound ? mix(0.09, 1.17, ease(sec / 1.25)) : 1.17;
-    const passed = forward > 1.94 && (normal || branch === 'vault');
-    if (passed) {
-      const line = normal ? localRoute : mainRoute,
-        color = normal ? '#64ffe3' : '#ffb047';
-      const p = cap((forward - 1.94) / (normal ? 3.7 : 6.8));
-      const [a, b] = railPoint(line, p);
-      stroke(line.map(proj), '#041827', 0.14);
-      stroke(line.map(proj), color, 0.069, [0.14, 0.11]);
-      const height = mix(1.17, 0.23, ease(p * 5));
-      const [u, v] = proj([a, b]);
-      g.save();
-      g.translate(u, v - height * 0.866);
-      stroke(
-        [
-          [-0.65, 0],
-          [0, 0.32],
-          [0.65, 0]
-        ],
-        '#122338',
-        0.14
-      );
-      stroke(
-        [
-          [-0.65, 0],
-          [0, 0.32],
-          [0.65, 0]
-        ],
-        color,
-        0.058
-      );
-      g.restore();
-      parcel(a, b, height, !normal);
-      if (p > 0.96) beacon([a, b], 1, color);
-    } else {
-      if (inbound && sec < 1.38) {
-        const [u, v] = proj([1, 4]);
-        stroke(
-          [
-            [u - 0.57, v - z * 0.866],
-            [u, v - z * 0.866 + 0.28],
-            [u + 0.57, v - z * 0.866]
-          ],
-          '#62ffef',
-          0.113
-        );
-      }
-      parcel(x, 4, z, !normal);
-      if ((inbound && sec > 3.32 && forward < 1) || job === 'hold') {
-        const col = normal ? '#57ffbb' : '#ff6238';
-        beacon([3.48, 4], 1.78, col);
-        const [u, v] = proj([3.48, 4]);
-        const h = 1.18 + 0.28 * Math.sin(time * 5);
-        stroke(
-          [
-            [u - 0.42, v - h + 0.2],
-            [u + 0.42, v - h - 0.2]
-          ],
-          col,
-          0.06
-        );
-      }
-    }
-  }
-  function conveyor(t) {
-    g.save();
-    const liftTime = job === 'incoming' ? elapsed : regular;
-    const lifting = liftTime >= 0 && liftTime < 2.8;
-    const open = lifting ? ease(liftTime / .35) * ease((2.8-liftTime)/.5) : 0;
-    for (const side of [-1, 1]) {
-      deck.part(g, side < 0 ? 'leaf_1' : 'leaf1', [1, 4 + side * mix(.24,.73,open), 1.17]);
-    }
-    if (lifting) {
-      const height = mix(.09, 1.17, ease(liftTime / 1.25) * ease((2.8-liftTime)/.65));
-      deck.part(g, 'carrier', [1, 4, height]);
-    }
-    deck.part(g, 'transfer');
-    g.globalAlpha = 1 - t;
-    if (job === 'intro') beacon([1, 4], 0.46, '#73ffe3');
-    if (job === 'bay' || (job === 'transfer' && branch === 'bay')) {
-      const p = job === 'bay' ? 1 : ease(elapsed / 2.2);
-      const x = mix(3.48, 3, p),
-        y = mix(4, 3, p);
-      const [u, v] = proj([3, 3]);
-      stroke(
-        [
-          [u - 0.57, v - 1.39],
-          [u, v - 1.105],
-          [u + 0.57, v - 1.39]
-        ],
-        '#ffba58',
-        0.098
-      );
-      parcel(x, y, mix(1.17, 1.66, p) + 0.19 * Math.sin(Math.PI * p));
-    } else if (['incoming', 'hold', 'transfer'].includes(job)) freight(t, false, elapsed);
-    if (regular >= 0 && regular < 10.25) freight(t, true, regular);
-    label([2.14, -4.39], '09', '#ffc46e', -1.06);
-    label([7.95, 1.88], 'РАЙОН', '#79ffe3', 0.28);
-    g.globalAlpha = t;
-    if (job === 'vault' || (job === 'transfer' && branch === 'vault' && elapsed > 9.2)) {
-      const f = job === 'vault' ? 1 : ease((elapsed - 9.2) / 1.6);
-      parcel(mix(2, 0, f), mix(-5, -7, f), mix(0.2, 0.69, f), true);
-    }
-    g.restore();
+  function conveyor(frame) {
+    const { carrier, opening, transfer, target, carton, dispatch, optics } = frame;
+    const [x,y,z] = carrier;
+    deck.part(g,'dispatch',dispatch);
+    deck.part(g, 'transfer', transfer);
+    if (opening > .24) deck.part(g, 'carrier', carrier);
+    const leaves = () => {
+      deck.part(g, 'leaf_1', [x,y-opening,1.17]);
+      deck.part(g, 'leaf1', [x,y+opening,1.17]);
+    };
+    if (z >= 1.17) leaves();
+    const [ex,ey] = vaultEntry;
+    const portal = ex+channel.shutterOffset;
+    const shutters = () => {
+      const offset = .26+frame.portOpen*channel.leafTravel;
+      deck.part(g,'port_1',[portal,ey-offset,channel.level]);
+      deck.part(g,'port1',[portal,ey+offset,channel.level]);
+    };
+    const behindDoor = target && target[1]===ey && target[0]<portal;
+    if (!behindDoor) shutters();
+    if (target) deck.part(g, 'K_17', target);
+    if (carton) deck.part(g, 'districtcargo', carton);
+    if (behindDoor) shutters();
+    deck.part(g,frame.head,optics);
+    deck.part(g,'cover',frame.cover);
+    inspectionPane();
+    if (z < 1.17) leaves();
   }
   function shift() {
     if (cart !== end || ['noise', 'fix'].includes(staff.state)) return;
@@ -805,6 +695,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     advance(dt);
     time += dt;
     cart += Math.sign(end - cart) * Math.min(Math.abs(end - cart), dt * 1.35);
+    if (!steps.length && task === 'scan') resolveTask();
     if (steps.length) {
       const b = steps[0];
       const from = { x:pos[0], y:pos[1] }, to = { x:b[0], y:b[1] };
@@ -847,7 +738,8 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     g.lineCap = 'round';
     deck.shaft(g);
     deck.vault(g, dark);
-    deck.part(g, 'riser');
+    const freight = freightFrame(job, branch, elapsed, regular);
+    deck.part(g, 'riser', freight.riser);
     deck.sorting(g, dark);
     deck.overlays.forEach((drawCells, i) => {
       g.globalAlpha = i ? reveal : 1 - t;
@@ -865,10 +757,26 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
       stroke(route, '#8effea', 0.073, [0.17, 0.145]);
       if (shown.length) marker(shown.at(-1), '#70ffdf', 0.16);
     }
+    conveyor(freight);
     if (!topView) {
       g.globalAlpha = front;
+      // Leave the physical cargo opening clear through both foreground passes.
+      g.save();
+      const [ex,ey] = vaultEntry;
+      const [u,v] = proj([ex,ey+.54]);
+      const [r,b] = proj([ex,ey-.54]);
+      g.beginPath();
+      g.rect(-10,-12,22,22);
+      const sill = -channel.level*.866;
+      g.moveTo(u,v+sill);
+      g.lineTo(r,b+sill);
+      g.lineTo(r,b+sill-.84);
+      g.lineTo(u,v+sill-.84);
+      g.closePath();
+      g.clip('evenodd');
       g.drawImage(icons.gate, -10, -12, 22, 22);
       g.drawImage(icons.wing, -10, -12, 22, 22);
+      g.restore();
       if (reveal < 1) {
         const roof = [
           [-2.93, -4.13],
@@ -950,7 +858,6 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
           );
         g.restore();
       }
-    conveyor(t);
     const queue = runner.queue();
     queue.add({x:7,y:cart}, () => {
       g.save();
@@ -962,6 +869,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     guards.forEach((pt,i) => queue.add({x:pt[0],y:pt[1]}, () => guard(pt,i)));
     queue.add({x:pos[0],y:pos[1]}, () => {
       runner.draw(g, {pos, next:steps[0], heading, time, low, dark,
+        interception:intercepting() ? {elapsed,pickupStart} : undefined,
         carrying:job==='carry', visible, scale:s, hole, layout:m});
       if (hidden() || shaft) marker(pos, '#74f9ee', .2);
     });
@@ -998,9 +906,16 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     };
     if (finished()) return;
 
-    if (!zone && job === 'bay' && near(bay, 1.81, 0.69)) return ren.interact('take');
+    if (intercepting()) return;
+    if (!zone && job === 'hold' && near(reader, 1.38, .68)) {
+      if (scannerReady()) return ren.interact('scan');
+      return note('Сначала отвлеки оператора у щита.');
+    }
     if (zone && job === 'vault' && near(m.key, 0.87, 0.75)) return ren.interact('take');
     if (!zone && job === 'carry' && near(m.lift, 0.05, 0.67)) return ren.interact('exit');
+    // The top edge of the shield projects over the district crossing.
+    const grate = channel.grates.find(p => near(p,0,.13));
+    if (grate && (zone ? B : A).has(grate.join())) return ren.move(point(grate));
     if (!zone && near([7, cart], 0.86, 0.59))
       return !noise && ['intro', 'incoming', 'hold'].includes(job) ? sound() : shift();
     if (!zone && near(m.switch, 1.04, 0.55)) return light();

@@ -209,6 +209,18 @@ test('sorting decks and movable props have matching Shift colour and Z passes', 
   const root = 'shift/sorting/';
   const plan = JSON.parse(readFileSync(new URL('../src/pages/shift/sorting/layout.json', import.meta.url)));
   const parts = JSON.parse(read(root+'parts.json'));
+  const {channel,exception}=plan.line;
+  const [wallX,wallY]=exception[1];
+  for (const [name,side] of [['port_1',-1],['port1',1]]) {
+    assert.deepEqual(parts[name].at,[wallX+channel.shutterOffset,wallY+side*.26,channel.level]);
+  }
+  for (const variant of ['opticsPass','opticsReject']) {
+    assert.deepEqual(parts[variant],parts.optics);
+    assert.notDeepEqual(read(root+variant+'.webp'),read(root+'optics.webp'));
+  }
+  assert.equal(parts.cover.at[2],plan.line.height);
+  assert.deepEqual(parts.dispatch.at,[...plan.line.district,channel.level]);
+  assert(Math.abs(parts.optics.at[0] - (plan.line.scanner-plan.line.scanTravel)) < 1e-4);
   assert.deepEqual(size(root+'shaft.webp'), [plan.shaft.size,plan.shaft.size]);
   for (const id of Object.keys(plan.rooms)) {
     for (const ext of ['.webp', 'Dark.webp', 'Depth.png'])

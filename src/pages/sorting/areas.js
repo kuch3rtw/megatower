@@ -1,3 +1,4 @@
+import plan from '../shift/sorting/layout.json';
 import { AreaCamera, floorCentre } from '../../shared/ren/room-camera.ts';
 
 export function railTarget(layout) {
@@ -9,11 +10,14 @@ export function sortingCamera(layout, project, sorting, vault, links) {
   const target = railTarget(layout);
   const [x,y] = project(target.cell);
   const exits = [{x, y:y-target.height, radius:target.radius}];
+  // The freight span extends manual panning only. It is neither floor nor an exit.
+  const centre = floorCentre(layout.room, project);
+  const reach = plan.line.exception.map(cell => project(cell)[0] - centre.x);
   const areas = [
     {
       exits,
-      centre:floorCentre(layout.room, project),
-      limits:{left:-4.6,right:4.65,top:-3.75,bottom:4.52},
+      centre,
+      limits:{left:-4.6,right:Math.max(4.65,...reach),top:-3.75,bottom:4.52},
       contains: p => sorting.has(p.join()) || (links.has(p.join()) &&
         ((p[1] >= 0 && p[0] >= -2) || (p[1] >= -3 && p[0] >= 1))),
     },

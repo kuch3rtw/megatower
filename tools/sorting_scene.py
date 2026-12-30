@@ -9,6 +9,11 @@ from warehouse_assets import floor_tiles, railing
 plan=json.loads(Path('src/pages/shift/sorting/layout.json').read_text())
 rooms=plan['rooms']
 line=plan['line']
+turn,entry,inlet_cell,receiver=line['exception']
+channel=line['channel']
+low=channel['level']
+pits=[(line['junction'][0],line['crawl'][1]),tuple(receiver)]
+cutouts=set(map(tuple,channel['grates']+[channel['window']])) | set(pits)
 out=Path('/tmp/megastack-sorting-overview' if '--overview' in sys.argv else '/tmp/megastack-sorting-restored')
 if '--out' in sys.argv: out=Path(sys.argv[sys.argv.index('--out')+1])
 out.mkdir(exist_ok=True,parents=True)
@@ -46,8 +51,12 @@ def bay(id):
     room=rooms[id]
     bridges={(x,y) for x,y in tiles[id] if
         (1<=x<=2 and -4<=y<0) or (x<0 and y>=0)}
-    deck(tiles[id],all_tiles,bridges,plan['lift'] if id=='sorting' else None,rng)
-    perimeter(tiles[id],all_tiles,bridges)
+    deck(tiles[id],all_tiles,bridges,plan['lift'] if id=='sorting' else None,rng,cutouts)
+    perimeter(tiles[id],all_tiles,bridges,tuple(entry) if id=="vault" else None,cutouts)
+    for x,y in sorted(cutouts.intersection(tiles[id])):
+        box(ink,x,y,low-.29,.995,.995,.12)
+        if (x,y) not in pits:
+            channel_cover(x,y,id=='vault' or x!=line['junction'][0], [x,y]==channel['window'])
     for x,y in plan['supports']:
         if (x,y) in tiles[id]:trestle(x,y)
     for wall in room['walls']: panel(*wall)
@@ -143,32 +152,58 @@ for dx in [-.455,.455]:
     box(navy,line['crawl'][0]+dx,y,.5,.067,.942,1)
     box(glow,line['crawl'][0]+dx,y+.479,.55,.033,.021,.78)
 sorter(line['scanner'],y,z,w)
+scanner_guard(x,line['scanner'],y,z,w)
 pedestal(*at(s['tray']),z)
 # Vertical transfer to the low diverter. The patrol crosses at floor level.
 for a in [-.427,.427]:
     box(iron,last+a,3.43,.6,.078,.09,1.2)
     box(warm,last+a,3.48,.65,.03,.024,.72)
 jx,jy=line['junction']
-rollers((last,3.52),(jx,jy),.13,gold)
-rollers((jx,jy),line['district'],.13,teal)
-turn,entry,hatch,receiver=line['exception']
-rollers((jx,jy),turn,.13,gold)
-rollers(turn,entry,.13,gold)
-for i in range(2):
-    a,b=[(jx,jy),turn,entry][i:i+2]
-    dx,dy=b[0]-a[0],b[1]-a[1]
-    box(navy,a[0]+dx/2,a[1]+dy/2,-.18,math.hypot(dx,dy),.86,.34,rot=-math.atan2(dy,dx))
-for i in [6,7,8]:box(iron,i,jy,-.185,1,.88,.34)
-junction(jx,jy,.134)
+rollers((last,3.52),(jx,jy+.46),low,gold)
 dx,dy=line['district']
-box(ink,dx+.22,dy,-.38,.95,1.11,1.12)
-box(teal,dx+.24,dy,.21,.97,1.09,.097)
-box(mint,dx+.24,dy+.52,.246,.86,.04,.055)
-stamp(white,'12',dx+.22,dy+.574,-.39,.26)
+dock=(dx-.51,dy)
+rollers((jx+.46,jy),dock,low,teal)
+assert turn==[jx,receiver[1]] and turn[1]==entry[1]==inlet_cell[1]
+rollers((jx,jy-.46),(turn[0],turn[1]+.47),low,gold)
+junction(*turn,low-.072)
+rollers((turn[0]-.47,turn[1]),entry,low,gold,.94)
+junction(jx,jy,low-.072)
+# Structural beds under the suspended spans.
+for a,b in [((jx,jy),turn),(turn,entry),((jx,jy),dock)]:
+    ux,uy=b[0]-a[0],b[1]-a[1]
+    box(navy,a[0]+ux/2,a[1]+uy/2,low-.32,math.hypot(ux,uy),.86,.27,rot=-math.atan2(uy,ux))
+# Reinforced side port; two leaves retract into the jambs.
+ex,ey=entry
+port=ex+channel['shutterOffset']
+for side in [-1,1]:
+    box(navy,ex+.12,ey+side*.59,low+.48,.26,.16,1.08)
+    box(warm,ex+.265,ey+side*.59,low+.48,.024,.054,.78)
+box(iron,ex+.12,ey,low+.98,.29,1.34,.14)
+box(gold,ex+.27,ey,low+.98,.04,1.18,.098)
+dispatch_shaft(dx,dy,low,line['dropDepth'])
 for side in [-1,1]:
     box(steel,last+side*.48,y,.52,.06,.082,1.04)
     box(orange,last+side*.48,y+.036,.78,.062,.025,.291)
 group('sorting / route')
+rollers(dock,(dx+.47,dy),low,teal,.91)
+moving('sorting / dispatch',dx,dy,low)
+lenses=scan_head(line['scanner'],y,z,w)
+moving('sorting / optics',line['scanner'],y,z)
+for side in (-1,1):
+    center=ey+side*.26
+    box(teal,port,center,low+.456,.066,.519,.886)
+    for h in (.135,.31,.485,.66,.835):
+        box(steel,port+.041,center,low+h,.032,.46,.115)
+    box(gold,port+.062,center-side*.206,low+.456,.032,.084,.86)
+    box(warm,port+.083,center-side*.206,low+.456,.018,.052,.28)
+    moving('sorting / port '+str(side),port,center,low)
+# Lockable guard on the pickup side, above the crawl space.
+px,py=line['crawl']
+for h in (.13,.42,.71):box(iron,px,py+.55,z+h,.87,.05,.052)
+for side in (-1,1):box(steel,px+side*.405,py+.55,z+.42,.046,.054,.612)
+box(gold,px,py+.55,z+.73,.89,.06,.044)
+box(warm,px,py+.59,z+.73,.23,.034,.044)
+moving('sorting / cover',px,py+.55,z)
 rollers((last-.5,y),(last+.48,y),z,gold,w)
 moving('sorting / transfer',last,y,z)
 for side in [-1,1]:
@@ -194,8 +229,8 @@ for y in [-8.39,-5.56]:
 lamp((.15,-8.91,2.13),108,1.8,(1,.092,.012),(.15,-9.49,2.07))
 lamp((-.43,-7.41,2.96),65,1.3,(1,.61,.22),(0,-7,.6))
 group('vault / quarantine')
-# Embedded diagonal line to the original receiving pad.
-rollers(hatch,(.54,-6.46),.055,gold,.52)
+# Straight recessed run from the side wall to the receiver.
+rollers(entry,(receiver[0]+.5,receiver[1]),low,gold,.93)
 group('vault / spur')
 pedestal(*at(v['receiver']),.7)
 for side in (-1,1):
@@ -269,17 +304,25 @@ z=line['height']
 for side in [-1,1]:
     animate('leaf '+str(side),[(f,1,4+side*d,z) for f,d in [(1,.24),(13,.73),(51,.73),(67,.24)]])
 animate('carrier',[(1,1,4,.28),(13,1,4,.28),(38,1,4,z+.07),(46,1,4,z+.07),(60,1,4,.28)])
-animate('transfer',[(1,5,4,z),(130,5,4,z),(143,5,4,.18),(158,5,4,.18),(181,5,4,z)])
-animate('riser',[(1,0,-7,.71),(291,0,-7,.71),(319,0,-7,.1),(330,0,-7,.1),(350,0,-7,.71)])
+animate('transfer',[(1,5,4,z),(130,5,4,z),(143,5,4,low),(158,5,4,low),(181,5,4,z)])
+animate('riser',[(1,0,-7,.71),(245,0,-7,.71),(279,0,-7,low+.01),(330,0,-7,low+.01),(350,0,-7,.71)])
 animate('K-17',[(1,1,4,.28),(13,1,4,.28),(38,1,4,z+.07),(64,2.42,4,z),(83,line['scanner'],4,z),
-    (106,line['scanner'],4,z),(130,5,4,z),(143,5,4,.18),(167,jx,jy,.18),(220,*turn,.18),
-    (289,*entry,.18),(299,*hatch,.18),(330,*receiver,.18),(350,*receiver,.77)])
-animate('district cargo',[(1,jx,jy,.18),(64,6.6,jy,.18),(101,dx,dy,.29)])
+    (106,line['scanner'],4,z),(130,5,4,z),(143,5,4,low),(167,jx,jy,low),(266,*turn,low),
+    (289,*entry,low),(299,*inlet_cell,low),(330,*receiver,low),(350,*receiver,.7)])
+bottom=low-line['dropDepth']
+animate('district cargo',[(1,jx,jy,low),(64,6.6,jy,low),(101,dx,dy,low),(105,dx,dy,low),(124,dx,dy,bottom)])
+animate('dispatch',[(1,dx,dy,low),(105,dx,dy,low),(124,dx,dy,bottom),(146,dx,dy,bottom),(167,dx,dy,low)])
+animate('optics',[(f,line['scanner']+k*line['scanTravel'],4,z) for f,k in [(1,-1),(64,-1),(83,1),(105,-1)]])
+for side in (-1,1):
+    animate('port '+str(side),[(f,port,ey+side*(.26+channel['leafTravel']*k),low)
+        for f,k in [(1,0),(265,0),(279,1),(302,1),(316,0)]])
 animate('shield',[(1,7,3,0),(152,7,3,0),(197,7,5,0),(273,7,5,0),(325,7,3,0)])
 sc.frame_set(64)
 def asset_name(label):return label.replace(' ','').replace('-','_')
 poses={asset_name(label):dict(room=o.users_collection[0].name.split(' / ')[0],
       at=[round(q,4) for q in (o.location.x,-o.location.y,o.location.z)]) for label,o in pieces.items()}
+signals={'opticsPass':(.006,1,.115),'opticsReject':(1,.008,.003)}
+for signal in signals: poses[signal]=poses['optics']
 (out/'parts.json').write_text(json.dumps(poses,indent=2)+'\n')
 for label,f in [('Intake',1),('Scan',83),('Split',167),('Hold 09',350)]:sc.timeline_markers.new(label,frame=f)
 
@@ -303,7 +346,7 @@ else:
     only=sys.argv[sys.argv.index('--deck')+1] if '--deck' in sys.argv else None
     if only and only not in rooms:raise ValueError(only)
     for id,room in rooms.items():
-        if only and id!=only:continue
+        if '--moving' in sys.argv or (only and id!=only):continue
         frame(cams[id],room['camera'],plan['raster'])
         for key,col in groups.items(): col.hide_render=not key.startswith(id+' /') or key.split(' / ')[1] in pieces
         sc.cycles.samples=8
@@ -330,10 +373,22 @@ else:
         for key,col in groups.items():
             col.hide_render=key not in [root.users_collection[0].name,poses[asset_name(label)]['room']+' / lights']
         name=asset_name(label)
+        if '--channel' in sys.argv and name not in ('port1','port_1','cover','dispatch','optics'): continue
         x,y,z=root.location
         frame(cams['sorting'],(x,-y,z+.6),(384,384))
         sc.cycles.samples=10
         render_room(out,name)
+        if name=='optics':
+            # Keep the same head, depth and camera. Only the lenses change.
+            idle=[lens.active_material for lens in lenses]
+            for signal,color in signals.items():
+                light=mat(signal,color,emit=4)
+                for lens in lenses:
+                    lens.material_slots[0].link='OBJECT'
+                    lens.active_material=light
+                render_room(out,signal)
+            for lens,material in zip(lenses,idle):lens.active_material=material
+    if '--channel' in sys.argv:sys.exit(0)
     for col in groups.values():col.hide_render=False
     frame(cam,[2,-.5,-.1],(2880,2688))
     sc.cycles.samples=8

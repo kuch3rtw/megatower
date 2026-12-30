@@ -15,6 +15,7 @@ import { createSilhouette } from '../../shared/ren/tap';
 
 type Frame = {
   pos:number[]; next?:number[]; heading:number; time:number; low:boolean; dark:boolean;
+  interception?:{elapsed:number; pickupStart:number};
   carrying:boolean; visible:boolean; scale:number; hole:number[];
   layout: {rail:number[][]; vent:number[][]};
 };
@@ -60,7 +61,13 @@ export async function createRunner({sorting,vault}: Layers) {
     const {cell,rise,rail,action,shaft,concealed} = poseAt(state);
     silhouette.clear();
     if (concealed) return;
-    motion.update(time,heading,cell,!!next && !shaft,low,action,carrying,rail);
+    const scan = state.interception;
+    const lifting = scan && scan.elapsed >= scan.pickupStart;
+    const effect = scan && {
+      p:cell, q:{x:cell.x,y:cell.y-1}, t:time-scan.elapsed+(lifting ? scan.pickupStart : 0),
+      ...(lifting ? {kind:'use' as const,item:'case' as const} : {kind:'scan' as const})
+    };
+    motion.update(time,heading,cell,!!next && !shaft,low,action,carrying,rail,effect);
     paint(g,0,motion,cell,rise,scale,dark,shaft,low,visible?'#ff4933':'#7bffdf');
   }
 

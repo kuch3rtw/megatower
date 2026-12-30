@@ -25,6 +25,8 @@ export function origin(id:Area) {
 export async function loadLayers(id:Area) {
   const offset = origin(id);
   const depth = readDepthPass(await image(id+'Depth.png'));
+  // Freight replaces the idle platforms, so clip it against the fixed scenery only.
+  const scenery = id === 'sorting' ? depth.pixels.slice() : depth.pixels;
   for(const [name,part] of Object.entries(parts)) {
     if (part.room !== id) continue;
     if (!['transfer','leaf_1','leaf1'].includes(name)) continue;
@@ -48,5 +50,5 @@ export async function loadLayers(id:Area) {
   const rect = id==='sorting' ? sorting : vault;
   const bounds = {left:rect.left+offset.u, right:rect.right+offset.u,
     top:rect.top+offset.v,bottom:rect.bottom+offset.v};
-  return {depth,offset,bounds,floor};
+  return {depth,scenery,offset,bounds,floor};
 }

@@ -36,23 +36,26 @@ def lightbox(x,y,z,w,title,sub,paint=orange):
     stamp(white,title,x,y+.15,z+.086,.665)
     stamp(white,sub,x,y+.15,z-.317,min(.139,(w-.4)/len(sub)*1.48))
 
-def deck(tiles,all_tiles,bridges,lift,rng):
+def deck(tiles,all_tiles,bridges,lift,rng,channel=()):
     for x,y in tiles:
-        box(ink,x,y,-.235,1,1,.36,0)
-        box(rng.choice(floors),x,y,-.045,.989,.989,.09,.009)
+        # Consume the same material variations even where rollers replace a plate.
+        plate = box if (x,y) not in channel else lambda *args: None
+        plate(ink,x,y,-.235,1,1,.36,0)
+        plate(rng.choice(floors),x,y,-.045,.989,.989,.09,.009)
         if (x,y) in bridges:
-            box(iron,x,y,.005,.962,.96,.01,0)
-            for i in range(8): box(silver,x,y-.41+.117*i,.018,.91,.06,.02,.004)
+            plate(iron,x,y,.005,.962,.96,.01,0)
+            for i in range(8): plate(silver,x,y-.41+.117*i,.018,.91,.06,.02,.004)
         if lift and abs(x-lift[0])<=1 and y>=lift[1]-1:
-            box(navy,x,y,.01,.976,.976,.02)
-            for i in range(9): box(iron,x-.44+.11*i,y,.025,.054,.907,.014,.002)
-            if y==lift[1]-1: box(gold,x,y-.441,.044,.98,.098,.034)
-        for s in [-1,1]: box(steel,x+.419*s,y+.43*s,.003,.055,.024,.005,0)
+            plate(navy,x,y,.01,.976,.976,.02)
+            for i in range(9): plate(iron,x-.44+.11*i,y,.025,.054,.907,.014,.002)
+            if y==lift[1]-1: plate(gold,x,y-.441,.044,.98,.098,.034)
+        for s in [-1,1]: plate(steel,x+.419*s,y+.43*s,.003,.055,.024,.005,0)
         for i in range(4):
-            box(rng.choice([steel,*floors]),x+rng.uniform(-.35,.35),y+rng.uniform(-.38,.38),.003,
+            plate(rng.choice([steel,*floors]),x+rng.uniform(-.35,.35),y+rng.uniform(-.38,.38),.003,
                 rng.uniform(.03,.24),.009,.003,0,rng.uniform(-.34,.34))
         for dx,dy in [(1,0),(0,1),(-1,0),(0,-1)]:
             if (x+dx,y+dy) in all_tiles: continue
+            if (x,y) in channel: continue
             def rim(m,u,v,z,w,d,h):
                 return box(m,x+dx*v+dy*u,y+dy*v+dx*u,z,d if dx else w,w if dx else d,h)
             rim(navy,0,.49,-.56,.995,.11,1.05)
@@ -126,15 +129,50 @@ def rollers(a,b,z,accent,span=.85):
             slab(iron,u,v,z-.31,.11,.09,.31)
 
 def sorter(x,y,z,w):
-    for s in [-1,1]:
-        box(orange,x,y+s*w/2,z+.43,.173,.145,.91)
-        box(navy,x,y+s*w/2,z+.09,.227,.18,.18)
-        box(glow,x+.09,y+s*w/2,z+.47,.026,.048,.574)
-    box(ink,x,y,z+.98,.31,w+.22,.25)
-    box(steel,x,y,z+1.12,.33,w+.24,.052)
-    box(mint,x+.165,y,z+.98,.018,w-.08,.066)
-    stamp(white,'ID',x,y+w/2+.116,z+.98,.135)
+    # Twin guides carry a transverse optical reader over the inspection bay.
+    for side in (-1,1):
+        edge=y+side*(w/2+.055)
+        box(navy,x,edge,z+.45,.29,.145,.94)
+        box(orange,x,edge,z+.43,.215,.177,.66)
+        box(ink,x,edge,z+.1,.33,.2,.2)
+        box(glow,x+.116,edge,z+.47,.026,.072,.46)
+        box(iron,x,edge,z+.92,.92,.16,.17)
+        box(silver,x,edge,z+1.02,.85,.051,.056)
+        for end in (-1,1):
+            box(gold,x+end*.405,edge,z+1,.085,.17,.19)
+    stamp(white,'ID',x,y+w/2+.152,z+.52,.16)
     lamp((x,y,z+.8),12,.51,(.31,.84,1),(x,y,z))
+
+def scan_head(x,y,z,w):
+    box(ink,x,y,z+1.12,.285,w+.37,.158)
+    box(orange,x,y,z+1.211,.299,w+.24,.055)
+    for k in range(-3,4):
+        box(iron,x,y+k*.09,z+1.25,.214,.045,.03)
+    box(teal,x,y,z+.97,.236,w-.12,.17)
+    lenses=[box(glow,x+.124,y,z+.94,.034,w-.19,.078),
+            box(glow,x+.146,y,z+1.126,.04,w+.08,.098)]
+    for side in (-1,1):
+        edge=y+side*(w/2+.17)
+        box(navy,x,edge,z+1.04,.265,.085,.27)
+        lenses.append(box(mint,x,edge+side*.046,z+1.04,.19,.02,.098))
+    return lenses
+
+def dispatch_shaft(x,y,z,depth):
+    # Leave the top open and the incoming edge flush with the conveyor.
+    for side in (-1,1):
+        edge=y+side*.565
+        box(navy,x,edge,z-depth/2,1.19,.114,depth+.15)
+        box(teal,x,edge,z+.044,1.2,.138,.101)
+        for u in (-.48,.48):
+            box(steel,x+u,edge,z-depth/2,.095,.16,depth+.19)
+    box(iron,x+.55,y,z-depth/2,.14,1.08,depth+.13)
+    box(ink,x,y,z-depth,1.12,1.09,.12)
+    box(orange,x+.55,y,z+.14,.14,1.14,.19)
+    box(mint,x+.55,y,z+.243,.08,.71,.025)
+    box(teal,x,y+.634,z-.42,.72,.043,.55)
+    stamp(white,'12',x,y+.662,z-.42,.37)
+    for i in range(4):
+        box(iron,x,y+.632,z-.83-i*.109,.8,.046,.054)
 
 def shield(x,y):
     for dx in [-.46,.46]:
@@ -180,7 +218,7 @@ def trestle(x,y):
         box(silver,x,y,h+.063,.75,.75,.035)
     box(glow,x+.321,y,-1.7,.023,.077,.49)
 
-def perimeter(tiles,all_tiles,bridges):
+def perimeter(tiles,all_tiles,bridges,opening=None,channel=()):
     for x,y in tiles:
         if (x,y) in bridges: continue
         for dx,dy in [(1,0),(0,1),(-1,0),(0,-1)]:
@@ -188,6 +226,7 @@ def perimeter(tiles,all_tiles,bridges):
             def bar(m,u,v,z,w,d,h):
                 box(m,x+dx*v+dy*u,y+dy*v+dx*u,z,d if dx else w,w if dx else d,h)
             if dx+dy<0 and (x==-4 or y==-9): continue
+            if (x+dx*.5,y+dy*.5)==opening or (x,y) in channel: continue
             bar(steel,0,.47,.29,.052,.054,.59)
             for z in [.21,.59]:bar(iron,0,.47,z,1.01,.047,.046)
             bar(silver,0,.47,.62,1,.036,.014)
@@ -296,3 +335,33 @@ def work_pool(pos,target,power,color,angle):
     data.spot_size=math.radians(angle)
     data.spot_blend=.77
     data.shadow_soft_size=.28
+
+
+def channel_cover(x,y,horizontal,window=False):
+    # The walking surface stays at z=0. Clear inspection panes are tinted in-game.
+    def strip(m,u,v,z,length,width,height):
+        if horizontal:
+            box(m,x+u,y+v,z,length,width,height,.004)
+        else:
+            box(m,x+v,y+u,z,width,length,height,.004)
+    for side in (-1,1):
+        strip(steel,0,side*.466,-.039,1,.063,.078)
+        strip(teal,side*.478,0,-.026,.041,.88,.052)
+        if window: continue
+        strip(iron,0,side*.45,-.14,.99,.032,.17)
+    if not window:
+        for i in (-1,0,1):
+            strip(steel,i*.244,0,-.016,.031,.89,.032)
+
+def scanner_guard(first,reader,y,z,w):
+    # Cage ahead of the scanner. The service window beyond it opens separately.
+    left=first-.47
+    for side in (-1,1):
+        edge=y+side*(w/2+.033)
+        for h in (.18,.54,.81):
+            box(iron,(left+reader)/2,edge,z+h,reader-left,.04,.046)
+        for x in (left,left+.93,reader-.85):
+            box(teal,x,edge,z+.42,.053,.057,.83)
+            box(steel,x,y,z+.84,.058,w+.11,.043)
+        box(gold,(left+reader)/2,edge,z+.79,reader-left,.059,.038)
+    box(iron,left,y,z+.4,.06,w,.046)

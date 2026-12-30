@@ -142,14 +142,16 @@ blender -b --factory-startup --disable-autoexec -t 7 --python-exit-code 1 -P too
 
 У настила отдельный материал `deck_finish` из `sorting_kit.py`. Стыки и углубления заданы в координатах плиты. Направленная шлифовка меняет блеск. Пятнистое покрытие `mill_finish` оставь на корпусах и балках. При отключении рабочих ламп `work_pool` дежурный свет сохраняет видимость пола, проходов и краёв. Обе площадки без подвижных слоёв можно запечь через `-- --floors`. Проверь стол, сканер, лифт и приёмник №09 при обоих режимах освещения. После правок только неподвижного света можно запечь одну площадку с аргументами `-- --deck sorting` или `-- --deck vault`. Оба скрипта принимают `--out` после разделителя `--` для записи в другую папку.
 
-Сборка использует `sorting_kit.py`, материалы и проекцию `shift_scene.py`, складской набор `warehouse_assets.py`. В `/tmp/megastack-sorting-restored/` сохраняются упакованный MEGATOWER-Sorting.blend с тремя камерами и движением на кадрах 1–360, обзор overview.webp, границы, обычный и дежурный свет комнат, восемь подвижных слоёв и их глубина. Для быстрого обзора добавь к команде `-- --draft`. Для игрового экспорта используй полную команду и после проверки результата скопируй из bash или zsh
+Сборка использует `sorting_kit.py`, материалы и проекцию `shift_scene.py`, складской набор `warehouse_assets.py`. В `/tmp/megastack-sorting-restored/` сохраняются упакованный MEGATOWER-Sorting.blend с тремя камерами и движением на кадрах 1–360, обзор overview.webp, границы, обычный и дежурный свет комнат, одиннадцать подвижных слоёв и их глубина. Для быстрого обзора добавь к команде `-- --draft`. Для игрового экспорта используй полную команду и после проверки результата скопируй из bash или zsh
 
 ```sh
 src=/tmp/megastack-sorting-restored
 cp "$src"/{parts,sorting.bounds,vault.bounds}.json "$src"/*Depth.png art/shift/sorting/
-cp "$src"/{sorting,sortingDark,vault,vaultDark,carrier,transfer,leaf_1,leaf1,shield,districtcargo,K_17,riser}.webp art/shift/sorting/
+cp "$src"/{sorting,sortingDark,vault,vaultDark,carrier,transfer,leaf_1,leaf1,shield,districtcargo,K_17,riser,port_1,port1,cover}.webp art/shift/sorting/
 npm run check:rooms
 ```
+
+Для пересборки только канала используй `-- --channel`. При этом сохраняются оба настила, две створки `port_1`, `port1`, защита сканера `cover`, каретка `optics` с вариантами индикации `opticsPass` и `opticsReject` и платформа `dispatch` со своими картами глубины. Флаг `-- --channel --moving` пропускает настилы. В обоих случаях копируй только произведённые слои и `parts.json` из отдельного каталога `--out`. Уровень роликов, клетки решёток и окно развилки заданы в `line.channel` общего плана.
 
 Положение отдельных деталей при экспорте задаёт `parts.json`. Для рендера детали точка прицеливания камеры поднята на 0,6 клетки. Глубина у каждой камеры кодируется как (расстояние − 32) × 16. При совмещении карт учитывай смещение камеры комнаты. [Загрузчик](../src/pages/shift/sorting/art.ts) добавляет глубину роликов и створок. [Отрисовка груза](../src/pages/sorting/deck.ts) проверяет глубину движущихся кейсов у сканера.
 

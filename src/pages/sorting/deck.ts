@@ -54,7 +54,7 @@ export type Layers = Awaited<ReturnType<typeof loadScene>>;
 
 // Clip each parcel against the same scanner posts and crossbar as Ren.
 // Cache the stopped pose during manual inspection.
-async function cargo(name:'K_17'|'districtcargo') {
+async function cargo(name:Part) {
   const pass = readDepthPass(await image(name+'Depth.png'));
   const tile = document.createElement('canvas');
   tile.width = pass.width;
@@ -65,7 +65,7 @@ async function cargo(name:'K_17'|'districtcargo') {
     const left = Math.round(anchor.u-scene.offset.u);
     const top = Math.round(anchor.v-scene.offset.v);
     const bias = Math.round((depth-scene.offset.depth-40)*16);
-    const key = [left,top,bias].join();
+    const key = [scene.offset.u,left,top,bias].join();
     if (key === last) return tile;
     last = key;
     ctx.clearRect(0,0,tile.width,tile.height);
@@ -74,7 +74,8 @@ async function cargo(name:'K_17'|'districtcargo') {
     for (let i=0;i<pass.pixels.length;i++) {
       if (pass.pixels[i] === 255) continue;
       const k = left+i%tile.width+(top+Math.floor(i/tile.width))*scene.depth.width;
-      if (pass.pixels[i]+bias > scene.depth.pixels[k]+1) rgba.data[4*i+3]=0;
+      const overlap = pass.pixels[i]+bias-scene.scenery[k];
+      if (overlap > 1) rgba.data[4*i+3] = 0;
     }
     ctx.putImageData(rgba,0,0);
     return tile;
@@ -83,8 +84,11 @@ async function cargo(name:'K_17'|'districtcargo') {
 
 export async function loadDeck(layers:Promise<Layers>) {
   const sprites = {} as Record<Part,HTMLImageElement>;
-  const [sorting,vault,scene,target,regular,shaft] = await Promise.all([
-    room('sorting'),room('vault'),layers,cargo('K_17'),cargo('districtcargo'),liftWell(),
+  const masks = new Map<Part,Awaited<ReturnType<typeof cargo>>>();
+  const masked = ['K_17','districtcargo','carrier','transfer','riser','port_1','port1','dispatch','optics','opticsPass','opticsReject'] as const;
+  const [sorting,vault,scene,shaft] = await Promise.all([
+    room('sorting'),room('vault'),layers,liftWell(),
+    ...masked.map(async name => masks.set(name,await cargo(name))),
     ...Object.keys(parts).map(async name => { sprites[name as Part]=await image(name+'.webp'); }),
   ]);
   function part(g:Context,name:Part,[x,y,z]=parts[name].at) {
@@ -92,9 +96,11 @@ export async function loadDeck(layers:Promise<Layers>) {
     // Same camera target as the isolated Blender depth pass.
     const p=project({x,y,z:z+.6});
     const anchor={u:p.u-sprite.width/2,v:p.v-sprite.height/2};
-    const source = y===4 && x>2 && x<4.8 && (name==='K_17' || name==='districtcargo')
-      ? (name==='K_17' ? target : regular)(sprite,scene.sorting,anchor,p.depth)
-      : sprite;
+    const mask = masks.get(name);
+    // Keep the frame in front of the trailing edge until the case clears the port.
+    const [insideX,portY] = plan.line.exception[2];
+    const inside = x <= insideX && y === portY;
+    const source = mask ? mask(sprite,inside ? scene.vault : scene.sorting,anchor,p.depth) : sprite;
     g.drawImage(source,...placement(anchor,sprite.width,sprite.height));
   }
   const overlays = [scene.sorting, scene.vault].map(({floor,offset,depth}) => {

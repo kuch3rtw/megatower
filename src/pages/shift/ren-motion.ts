@@ -1,4 +1,4 @@
-import { entrance, type Point } from '../../entities/shift';
+import { entrance, type Point, type MissionEffect } from '../../entities/shift';
 import { ActorRig, MissionCues, Pose, type DuctPose, type SeatPose } from './actor-rig';
 import type { Kit } from './kit';
 
@@ -12,7 +12,7 @@ export class RenMotion extends ActorRig {
   constructor(private readonly kit: Readonly<Kit>) { super(); }
 
   update(time: number, facing: number, pos: Point = platform, moving = false, quiet = false,
-    action?: SeatPose | DuctPose, carrying = false, railProgress?: number) {
+    action?: SeatPose | DuctPose, carrying = false, railProgress?: number, effect?: MissionEffect) {
     const { pose, kit } = this;
     pose.pos = pos;
     pose.facing = facing;
@@ -21,6 +21,7 @@ export class RenMotion extends ActorRig {
     pose.loadout = kit.loadout;
     pose.armor = kit.armored;
     pose.chance = kit.loadout.includes('chance');
+    this.cues.effect = effect;
     this.cues.carrying = carrying;
     this.cues.crossing = this.cues.vault = railProgress !== undefined;
     this.cues.progress = railProgress ?? 0;
