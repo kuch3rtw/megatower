@@ -4,7 +4,7 @@ import { chair, observation, rooms, turnstile, controls, desk } from '../shift/s
 import { sightCells } from '../../shared/ren/sight-cells';
 import { PostGuard, PostObserver, PatrolRoute, stepNoise } from '../../entities/shift';
 const directions = [{x:-1,y:0}, {x:0,y:-1}, {x:1,y:0}, {x:0,y:1}];
-import { arcText, paintSelection, selectionTargets } from './selection.js';
+import { arcText, paintAvailable, paintSelection, selectionTargets } from './selection.js';
 import { railTarget, sortingCamera } from './areas.js';
 import { createRenControls } from '../../shared/ren/controls';
 import { approachWalk, createWalkHold, walkHoldLabel } from '../../shared/ren/walk-hold';
@@ -785,14 +785,41 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
       canCut:canCut() && task !== 'cut'
     };
   }
-  function beacon(pt, height, color) {
-    const [x, y] = proj(pt);
-    const grad = g.createRadialGradient(x, y - height, 0, x, y - height, 0.68);
-    grad.addColorStop(0, color + '9c');
-    grad.addColorStop(1, color + '00');
-    g.fillStyle = grad;
-    g.fillRect(x - 0.7, y - height - 0.7, 1.4, 1.4);
-    dot(x, y - height, 0.086, color);
+  let pointer, litKey, litAt;
+  const reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+  function availableLights(queue,freight) {
+    const show = camera.settled && !finished() && !inTransit() && !selecting();
+    const drag = input.drag;
+    const p = drag ? (drag.kind==='pending' ? drag.start : undefined) : pointer;
+    const over = show && !choice && p && !selfAt(p) ? targetAt(pixels(p)) : undefined;
+    const targetKey = choice?.key ?? over;
+    const now = performance.now();
+    let focus;
+    const active = task || (steps.length && traversal);
+    const keys = zone ? ['request','take','rail','vent','bridge']
+      : ['cut','scan','exit','rail','vent','bridge','hole'];
+    for (const key of show ? keys : []) {
+      if (choice && key!==choice.key) continue;
+      if (key===active || !enabled(key)) continue;
+      // The scanner panel and the crawl opening share one face.
+      if (key==='hole' && (hidden() || (scannerReady() && targetKey!=='hole'))) continue;
+      if (key==='scan' && targetKey==='hole') continue;
+      // A quick tap keeps its glint under the arc even between render frames.
+      let phase;
+      if (key===targetKey) {
+        focus = key;
+        if (key!==litKey) litAt = now;
+        phase = reducedMotion?.matches ? 1 : Math.min(1,(now-litAt)/460);
+      }
+      const target = anchor(key);
+      const paint = () => paintAvailable(g,key,target,loc,time,freight,phase);
+      // Paint after raised hardware, before a character in front of it.
+      if (key==='take' || key==='cut') queue.add(point(target.cell),paint);
+      else paint();
+    }
+    litKey = focus;
+    const cursor = focus && !choice ? 'pointer' : '';
+    if (c.style && c.style.cursor!==cursor) c.style.cursor = cursor;
   }
   function inspectionPane() {
     const [x,y] = channel.window;
@@ -976,6 +1003,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     }
     const [bx,by]=controls.disconnect;
     queue.add({x:bx,y:by},()=>deck.part(g,signal==='ready'?'indicator':'indicatorLocked'));
+    availableLights(queue,freight);
     queue.add({x:staff.p[0],y:staff.p[1]}, () => worker(actorOpacity(staff.p)));
     guards.forEach((pt,i) => queue.add({x:pt[0],y:pt[1]}, () => guard(pt,i)));
     queue.add({x:pos[0],y:pos[1]}, () => {
@@ -991,7 +1019,6 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
       awareness(onMonitor(point(pos)) ? [cx,cy] : staff.p,observer,reporting,onMonitor(point(pos)) ? observation.lens[2]*.866+.78 : 2.23);
       g.restore();
     }
-    if (job === 'carry' && !zone) beacon(m.lift, 0.05, '#84ffe1');
     const selected = !pick && selection();
     badge = selected && viewport ? paintSelection(g,selected,loc,viewport) : undefined;
     if (pick) {
@@ -1032,51 +1059,58 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     return {...pick,target:{x:r.left+(loc.x+x*loc.s)*k, y:r.top+(loc.y+(y-rise)*loc.s)*k},
       frame:{x:r.left+left*k,y:r.top+top*k,width:width*k,height:height*k}};
   }
-  function tap(e) {
-    if (choice) return dismissChoice();
-    if (!loc) return;
-    const [px,py] = pixels(clientPoint(e));
+  // The pointer preview and the tap share the same projection and hit priority.
+  function targetAt([px,py]) {
     const u = (px-loc.x)/loc.s, v = (py-loc.y)/loc.s;
     const near = (pt, h, r) => {
       let [x, y] = loc.project(pt);
       return Math.hypot(u - x, v - y + (topView ? 0 : h)) < r;
     };
-    if (finished()) return;
-
-    if (intercepting()) return;
     if (badge && selection() && Math.hypot(px-badge.x,py-badge.y)<=badge.radius) return;
     const hit = ({cell,height,radius}) => near(cell,height,radius);
     if (!zone && job === 'hold' && (hit(actions.scan) || near(reader, 1.38, .68))) {
-      if (scannerReady()) return choose('scan');
-      return note(signal === 'spent' ? 'Свет уже восстановлен.' : 'Оператор занят проверкой К‑17.');
+      return 'scan';
     }
     if (zone && storage()==='stored' && hit(actions.request))
-      return choose('request');
-    if (zone && canOrderPickup() && near(m.key,0,.58)) return choose('take');
+      return 'request';
+    if (zone && canOrderPickup() && near(m.key,0,.58)) return 'take';
     if (zone && storage()==='returning') {
       // Use the rendered cargo position throughout the descent, travel and lift.
       // Both taps still route to the receiver, never to the rack or carriage.
       const [x,y,z] = freightFrame(job,branch,elapsed,regular,requested).target;
-      if (near([x,y],z+.17,.52)) return choose('take');
+      if (near([x,y],z+.17,.52)) return 'take';
     }
     // The projected rack-side turn is only 0.71 units to the right of K-17.
     if (zone && job === 'vault' && hit(actions.take) &&
-        (topView || Math.abs(u-loc.project(m.key)[0]) < .61)) return choose('take');
-    if (!zone && job === 'carry' && hit(actions.exit)) return choose('exit');
+        (topView || Math.abs(u-loc.project(m.key)[0]) < .61)) return 'take';
+    if (!zone && job === 'carry' && hit(actions.exit)) return 'exit';
     const grate = channel.grates.find(p => near(p,0,.13));
-    if (grate && (zone ? B : A).has(grate.join())) return ren.move(point(grate));
+    if (grate && (zone ? B : A).has(grate.join())) return grate;
     if (!zone && hit(actions.cut))
-      return canCut() ? choose('cut') : note(dark ? 'Свет уже выключен.' : 'Автомат заблокирован.');
-    let q = (topView ? [u, v] : [(u + 2 * v) * Math.SQRT1_2, (2 * v - u) * Math.SQRT1_2]).map(Math.round);
-    if (!zone && (hit(actions.hole) || same(q, hole))) return choose('hole');
+      return 'cut';
+    const q = (topView ? [u, v] : [(u + 2 * v) * Math.SQRT1_2, (2 * v - u) * Math.SQRT1_2]).map(Math.round);
+    if (!zone && (hit(actions.hole) || same(q, hole))) return 'hole';
     for (let i of [0, 1])
       if ((topView || wide || zone === i) && near(m.vent[i],actions.vent.height,actions.vent.radius))
-        return choose('vent');
+        return 'vent';
     if (hit(actions.rail) || (!zone && near([-3, -0.5], 0.88, 0.75)))
-      return choose('rail');
+      return 'rail';
     if (hit(actions.bridge) || hit(actions.bridge.reverse) || (!zone && near([1, -4.5], 0.9, 0.78)))
-      return choose('bridge');
+      return 'bridge';
 
+    return q;
+  }
+  function tap(e) {
+    if (choice) return dismissChoice();
+    if (!loc || finished() || intercepting()) return;
+    const q = targetAt(pixels(clientPoint(e)));
+    if (!q) return;
+    if (typeof q==='string') {
+      if (q==='scan' && !scannerReady())
+        return note(signal === 'spent' ? 'Свет уже восстановлен.' : 'Оператор занят проверкой К‑17.');
+      if (q==='cut' && !canCut()) return note(dark ? 'Свет уже выключен.' : 'Автомат заблокирован.');
+      return choose(q);
+    }
     if (!floor.has(q.join())) {
       note('Выбери клетку пола. Двойной тап вне пола вернёт исходный кадр.');
       return;
@@ -1156,6 +1190,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     selfCommand = undefined;
   }
   function cancelInput() {
+    pointer = litKey = undefined;
     dismissChoice();
     input.clear();
     clearAim();
@@ -1176,6 +1211,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
   c.onpointerdown = (e) => {
     if (!loc || e.button === 1) return;
     preventNative(e);
+    pointer = undefined;
     c.setPointerCapture(e.pointerId);
     const p = clientPoint(e);
     if (input.down(e,p)) return;
@@ -1183,7 +1219,12 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     if (!selfCommand && !inTransit() && !finished())
       held.start(p, () => input.drag?.kind === 'pending' && !inTransit() && !finished(), e);
   };
-  c.onpointermove = (e) => input.move(e,clientPoint(e));
+  c.onpointermove = (e) => {
+    const p = clientPoint(e);
+    pointer = e.pointerType!=='touch' && !e.buttons && !input.drag ? p : undefined;
+    input.move(e,p);
+  };
+  c.onpointerleave = () => { pointer = undefined; };
   c.onpointercancel = c.onlostpointercapture = (e) => {
     if(input.release(e.pointerId)) clearAim();
   };

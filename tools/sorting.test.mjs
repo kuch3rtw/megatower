@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { depthQueue } from '../src/pages/shift/occlusion.ts';
 import { PostObserver, PostGuard } from '../src/entities/shift/model/post-guard.ts';
 import { createMission } from '../src/pages/sorting/mission.js';
+import * as selection from '../src/pages/sorting/selection.js';
 const m = JSON.parse(readFileSync(new URL('../src/pages/sorting/layout.json', import.meta.url)));
 function fixture(menu,view) {
   const handlers = {};
@@ -1041,12 +1042,101 @@ test('scanner signals only after the sweep and resets between parcels',()=>{
 function drawOrder(order,recordGuard=()=>{}){
   const noop=()=>{};
   return fixture(undefined,{
-    context:new Proxy({}, {get:(obj,key)=>obj[key] ?? noop}),
-    actor:{queue:depthQueue,reset:noop,draw:noop,operator:noop,guard:(g,i)=>{order.push('guard'+i);recordGuard(g,i);},
+    context:new Proxy({createRadialGradient:()=>({addColorStop:noop})}, {get:(obj,key)=>obj[key] ?? noop}),
+    actor:{queue:depthQueue,hit:()=>false,reset:noop,draw:noop,operator:noop,guard:(g,i)=>{order.push('guard'+i);recordGuard(g,i);},
       actorOpacity:()=>1},
     deck:{shaft:noop,vault:noop,vaultFront:noop,sorting:noop,overlays:[],part:(_,name)=>order.push(name)}
   });
 }
+
+test('hover animates once without issuing commands and touch cedes to pan and route hold',()=>{
+  vi.useFakeTimers({toFake:['setTimeout','clearTimeout','performance']});
+  const paint=vi.spyOn(selection,'paintAvailable');
+  try {
+    const g=drawOrder([]);
+    g.prepareFrame();
+    const {loc}=g.snapshot();
+    const [x,y]=loc.project(plan.controls.disconnect);
+    const mouse={pointerId:1,pointerType:'mouse',button:0,buttons:0,
+      clientX:(loc.x+loc.s*x)/2,clientY:(loc.y+loc.s*(y-1.08))/2};
+    const touch={...mouse,pointerType:'touch',buttons:1};
+    const phase=()=>{
+      paint.mockClear();
+      g.render();
+      return paint.mock.calls.find(([,key])=>key==='cut')?.[6];
+    };
+    g.c.onpointermove(mouse);
+    assert.equal(phase(),0);
+    vi.advanceTimersByTime(230);
+    g.c.onpointermove(mouse);
+    assert.equal(phase(),.5);
+    vi.advanceTimersByTime(900);
+    assert.equal(phase(),1);
+    assert(!g.hud().moving && !g.snapshot().task && !g.actionArc());
+    g.c.onpointerleave();
+    assert.equal(phase(),undefined);
+    g.c.onpointerdown(touch);
+    assert.equal(phase(),0);
+    g.c.onpointermove({...touch,clientX:touch.clientX-25});
+    assert.equal(phase(),undefined);
+    g.c.onpointercancel(touch);
+    g.reset();g.prepareFrame();
+    g.c.onpointerdown(touch);
+    assert.equal(phase(),0);
+    vi.advanceTimersByTime(250);
+    assert(g.hud().selecting);
+    assert.equal(phase(),undefined);
+    g.c.onpointercancel(touch);
+    assert(!g.hud().moving && !g.snapshot().task);
+  } finally {paint.mockRestore();vi.useRealTimers();}
+});
+
+test('available lights follow the active room and command windows without duplicating a selected target',()=>{
+  const paint=vi.spyOn(selection,'paintAvailable');
+  const g=drawOrder([]);
+  function ticks(n){while(n-->0)g.update(.1);}
+  function marks(){
+    paint.mockClear();
+    g.render();
+    return Object.fromEntries(paint.mock.calls.map(([,key,target])=>[key,target.cell]));
+  }
+  try {
+    const first=marks();
+    assert.deepEqual(Object.keys(first).sort(),['bridge','cut','hole','rail','vent']);
+    assert.deepEqual(first.vent,m.vent[0]);
+    ticks(127);
+    g.order('cut');
+    assert(!marks().cut);
+    g.stop();
+    assert(marks().cut);
+    g.order('cut');
+    ticks(87);
+    const scan=marks();
+    assert.deepEqual(scan.scan,plan.controls.panel);
+    assert(!scan.hole && !scan.cut);
+    g.order('scan');
+    assert(!marks().scan);
+    ticks(47);
+    assert.deepEqual(marks().exit,m.lift);
+    g.reset();
+    ticks(355);g.toggleLow();g.moveTo([[-3,-1]]);
+    ticks(35);g.toggleLow();ticks(68);
+    const stored=marks();
+    assert.deepEqual(Object.keys(stored).sort(),['bridge','rail','request','vent']);
+    assert.deepEqual(stored.vent,m.vent[1]);
+    assert.deepEqual(stored.bridge,[1,-4]);
+    g.toggleLow();g.order('request');
+    assert(!marks().request);
+    ticks(49);
+    assert.equal(g.snapshot().storage,'returning');
+    assert.deepEqual(marks().take,m.key);
+    ticks(58);
+    assert.equal(g.snapshot().storage,'ready');
+    assert.deepEqual(marks().take,m.key);
+    g.order('take');
+    assert(!marks().take);
+  } finally {paint.mockRestore();}
+});
 
 test('the raised case and jaws pass in front of the rear patrol and remain readable from the aisle',()=>{
   const order=[];
