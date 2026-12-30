@@ -1,9 +1,10 @@
+import { pursue } from '../guard-actions';
 import type { GuardHandle } from '../guard';
 import type {
   EquipmentCommands, EquipmentView, EventsCommands, PassagesView, PatrolCommands, PlayerView,
   RadioCommands, ReceivingDoorView, VentilationView, VisionCommands,
 } from '../ports';
-import { type Outcome, Point, pace, dist, angle, round, same, gear, tunnelCover, receivingDoor, reactionTime, gripTime, checkTime } from '../world';
+import { type Outcome, Point, dist, round, gear, tunnelCover, receivingDoor, reactionTime, gripTime } from '../world';
 import { SessionSystem } from './mission-system';
 
 type Observer = Pick<GuardHandle, 'inside' | 'pos' | 'pursuit' | 'observeDeparture' | 'loseSight'>;
@@ -77,43 +78,22 @@ export class PursuitSystem extends SessionSystem<Dependencies> {
   follow(owner: GuardHandle, dt: number, contact: boolean) {
     const g = this.context;
     const duty = owner === g.watch;
-    const { pos: here, inside: bay } = owner;
+    const { inside: bay } = owner;
     if (owner.pursuit?.crossing) {
       this.#movement.cross(owner, dt);
       return;
     }
     const chase = owner.pursuit ?? this.start(owner);
     if (!chase) return;
-    const visible = contact || owner.visible;
-    if (visible) {
-      // Remember only a witnessed entry. A reversal under cover stays secret.
-      const exit = g.passages.transit?.id === 'tunnel' && g.passages.progress <= tunnelCover.start
-        ? g.passages.transit.to : undefined;
-      owner.trackSighting(round(g.player.pos), exit);
-    } else owner.countLostTime(dt);
-    const intercept = !visible && chase.tunnelExit;
-    const door = bay ? receivingDoor.room : receivingDoor.hall;
-    const goal = chase.through ? door : intercept || chase.last;
-    const urgent = intercept || chase.through || chase.backup;
-    if (visible) owner.identify();
-    else owner.resetSuspicion();
-    if (!duty) g.patrol.track(goal);
-
-    const facing = visible ? g.player.pos : chase.coverDoor && same(here, goal) ? door : goal;
-    if (!same(here, facing)) owner.face(angle(here, facing));
-    if (chase.reaction > 0) {
-      owner.reactToSighting(dt);
-      return;
-    }
-    if (this.#capture.tryGrab(owner, visible, dt)) return;
-    if (chase.through && same(here, door)) {
-      this.#movement.cross(owner, dt);
-      return;
-    }
-    if (this.#movement.move(owner, goal, visible, !!urgent, dt)) return;
-    if (!visible) {
-      owner.searchFor(dt);
-      if (chase.checking >= (intercept || chase.coverDoor ? 3.6 * pace : checkTime)) {
+    pursue(owner, g.player.pos, contact, dt, {
+      exit: g.passages.transit?.id === 'tunnel' && g.passages.progress <= tunnelCover.start
+        ? g.passages.transit.to : undefined,
+      door: bay ? receivingDoor.room : receivingDoor.hall,
+      track: goal => { if (!duty) g.patrol.track(goal); },
+      capture: visible => this.#capture.tryGrab(owner, visible, dt),
+      cross: () => this.#movement.cross(owner, dt),
+      move: (goal, visible, urgent) => this.#movement.move(owner, goal, visible, urgent, dt),
+      finish: () => {
         if (bay && !duty) {
           owner.returnThroughDoor();
         } else owner.endPursuit();
@@ -121,7 +101,7 @@ export class PursuitSystem extends SessionSystem<Dependencies> {
         if (!this.local && !this.incoming && g.door10.inside === bay && !g.ventilation.inside)
           g.events.note('Ты оторвался. Можно продолжать', 'feedback', 'Ты оторвался');
       }
-    }
+    });
   }
 
   private start(owner: GuardHandle) {

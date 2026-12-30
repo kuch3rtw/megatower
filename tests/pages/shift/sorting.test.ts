@@ -1,3 +1,4 @@
+import { PostGuard, stepNoise } from '../../../src/entities/shift';
 import { RenMotion } from '../../../src/pages/shift/ren-motion';
 import { expect,it } from 'vitest';
 import {deck,names,planRoute,point,rooms} from '../../../src/pages/shift/sorting/layout';
@@ -64,4 +65,40 @@ it('keeps every patrol segment on walkable floor',()=>{
         expect(rooms[area].open({x:x+j*Math.sign(u-x),y:y+j*Math.sign(v-y)})).toBe(true);
     }
   }
+});
+
+
+const floor = {open:()=>true, next:()=>undefined, clear:()=>true};
+
+it('uses the same light, recognition, hearing and contact thresholds on a permanent post',()=>{
+  const sentry = () => new PostGuard({x:0,y:0},0,10);
+  const normal = sentry(), quiet = sentry();
+  const target = {pos:{x:0,y:2}, quiet:false, exposed:true};
+  expect(normal.range).toBe(5.25);
+  expect(normal.spread).toBe(.78);
+  normal.lit = false;
+  expect(normal.range).toBe(3.2);
+  expect(normal.spread).toBe(.39);
+  normal.tick(floor,.18,target);
+  quiet.tick(floor,.18,{...target,quiet:true});
+  expect(normal.suspicion).toBeCloseTo(.5);
+  expect(quiet.suspicion).toBeCloseTo(.18/.61);
+  normal.tick(floor,.2,{...target,exposed:false});
+  expect(normal.suspicion).toBeCloseTo(.5-.2*.82);
+
+  const blocked = {...floor,clear:()=>false};
+  const guard = sentry();
+  const step = {x:1,y:0};
+  expect(guard.listen(floor,step,stepNoise(true),0)).toBe(false);
+  expect(guard.listen(blocked,step,stepNoise(false),0)).toBe(false);
+  expect(guard.listen(floor,step,stepNoise(false),0)).toBe(true);
+  const behind = {...target,pos:{x:0,y:-.45}};
+  expect(guard.tick(blocked,.1,behind)).toBeUndefined();
+  expect(guard.tick(floor,.1,behind)).toBe('identified');
+  expect(guard.sound).toBeUndefined();
+  expect(guard.listen(floor,step,stepNoise(false),1)).toBe(false);
+  for(let i=0;i<5;i++) guard.tick(floor,.1,behind);
+  expect(guard.pursuit?.grip).toBeCloseTo(.1);
+  guard.tick(blocked,.1,behind);
+  expect(guard.pursuit?.grip).toBe(0);
 });

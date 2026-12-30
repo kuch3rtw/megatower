@@ -1,6 +1,6 @@
 import type { GuardHandle, GuardView } from '../guard';
 import type { EventsCommands, PassagesView, PlayerView, VisionView } from '../ports';
-import { dist, gripTime } from '../world';
+import { detained } from '../guard-actions';
 import { SessionSystem } from './mission-system';
 
 type Dependencies = {
@@ -15,11 +15,8 @@ type Dependencies = {
 export class GuardCapture extends SessionSystem<Dependencies> {
   tryGrab(owner: GuardHandle, visible: boolean, dt: number) {
     const g = this.context;
-    const here = owner.pos;
-    // A sight line across a low railing does not allow a grab through it.
-    const close = visible && (!g.passages.transit || g.passages.exposedAtTunnel) &&
-      dist(here, g.player.pos) < .69 && g.vision.reach(owner, g.player.pos);
-    if (owner.holdContact(close, dt) >= gripTime) {
+    const exposed = visible && (!g.passages.transit || g.passages.exposedAtTunnel);
+    if (detained(owner, g.player.pos, exposed, dt, () => g.vision.reach(owner, g.player.pos))) {
       g.lose(owner === g.watch ? 'Рэна задержал дежурный приёмки' : 'Рэна задержал патрульный');
       g.events.clearMessage();
       return true;

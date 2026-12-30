@@ -51,7 +51,7 @@ function Overlay({screen, state, mission, layout, history, close}) {
         <p>Удерживай палец 250 мс и веди по полу. Пока выбираешь путь, время стоит. На ручной паузе можно добавить к маршруту ещё один участок.</p>
         <p>Свайп или правая кнопка мыши сдвигает камеру. Два пальца или колесо меняют масштаб. Кнопка кадра возвращает вид на текущую область.</p>
         <p>Кейс без накладной проверяет оператор. Его можно отвлечь шумом привода. Отклонённый кейс отправят в хранилище №09.</p>
-        <p>«Тихо» позволяет присесть. Свет и щит управляются дистанционно. Красный сектор означает, что тебя заметили. В этой миссии погони нет.</p>
+        <p>«Тихо» позволяет присесть. Свет и щит управляются дистанционно. Тихие шаги не слышны. Знак вопроса означает проверку, восклицательный знак — погоню. Если скрыться, патруль проверит последнее место, где тебя видели.</p>
       </>}
       {screen==='restart' && <p>Текущий маршрут и состояние линии будут сброшены.</p>}
     </div>
@@ -65,9 +65,9 @@ function Overlay({screen, state, mission, layout, history, close}) {
 function Hud({store, mission, open, close, layout, history}) {
   const state = store.useSnapshot();
   const {panel, job, zone, visible, hidden, screen, paused, moving, dark, low, cartDisabled} = state;
-  const done = job==='done';
-  const status = state.selecting || (done ? 'Смена завершена' : paused ? 'Пауза' : hidden ? 'В укрытии' :
-    visible ? 'Виден охране' : moving ? 'В пути' : 'Вне обзора');
+  const done = state.finished;
+  const status = state.selecting || (job==='caught' ? 'Задержан' : done ? 'Смена завершена' : paused ? 'Пауза' : hidden ? 'В укрытии' :
+    state.threat || (moving ? 'В пути' : 'Вне обзора'));
   const [label,act] = panel.first ?? [];
   const [noiseLabel,noise] = panel.second ?? [];
   return <>
@@ -118,7 +118,7 @@ export function mountHud(mission, layout) {
   function refresh() {
     const state=mission.hud();
     const {panel,job,paused,manual,muted,message,time}=state;
-    const done=job==='done';
+    const done=state.finished;
     const timer=fmt(time);
     if(done && !finished) history.unshift({time:timer,desc:panel.desc});
     finished=done;
@@ -136,7 +136,10 @@ export function mountHud(mission, layout) {
       vault: state.zone ? 'Коснись кейса на тумбе' : 'Найди вход в №09',
       carry: state.zone ? 'Вернись в сортировку' : 'Иди к жёлтым стрелкам у лифта',
     };
-    const text=message || (mode==='full' ? advice[job] : '') || '';
+    const warning = !done && {
+      'На виду':'Уйди из сектора', 'Погоня':'Скройся за укрытием', 'Захват':'Разорви контакт', 'Ищет Рэна':'Охрана потеряла след'
+    }[state.threat];
+    const text=warning || message || (mode==='full' ? advice[job] : '') || '';
     toast.publish({full:text,current:text,hidden:!text || mode==='off'});
   }
   refresh();

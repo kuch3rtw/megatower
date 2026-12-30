@@ -1,3 +1,4 @@
+import type { Guard } from '../../entities/shift';
 import { ActorRig, MissionCues, Pose, type SeatPose } from '../shift/actor-rig';
 import { RenMotion } from '../shift/ren-motion';
 
@@ -10,16 +11,16 @@ export class PatrolMotion extends ActorRig {
   private readonly pose = new Pose({x:0,y:0});
   private readonly cues = new MissionCues();
 
-  update(time:number, [x,y,angle,wait=0]:number[], dark:boolean) {
+  update(time:number, [x,y,angle,wait=0]:number[], dark:boolean, npc?:Guard) {
     const {pose,cues} = this;
     pose.pos = {x,y};
     pose.facing = Math.PI/2-angle;
     pose.moving = !wait;
-    cues.mode = 'patrol';
+    cues.mode = npc?.pursuit ? 'pursue' : npc?.sound ? 'investigate' : 'patrol';
     cues.started = true;
     cues.power = !dark;
     cues.wait = !!wait;
-    cues.npc = {step:0, wait, suspicion:0, heardAt:0, stop:{p:pose.pos,face:pose.facing,wait}};
+    cues.npc = npc ?? {step:0, wait, suspicion:0, heardAt:0, stop:{p:pose.pos,face:pose.facing,wait}};
     this.animate(this,time,pose,cues);
   }
 }

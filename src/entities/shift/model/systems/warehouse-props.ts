@@ -1,3 +1,4 @@
+import { driveNoise } from '../guard-actions';
 import type { GuardView } from '../guard';
 import type {
   CargoView, EventsCommands, PatrolCommands, PatrolView, PlayerView, SecurityView, VentilationView,
@@ -54,7 +55,7 @@ export class WarehouseProps extends SessionSystem<Dependencies> {
     }
     this.barrelMovedAt = g.time;
     const masked = this.muffled(fixed.service);
-    const heard = !masked && g.events.noise(fixed.service, 4.65);
+    const heard = !masked && g.events.noise(fixed.service, driveNoise);
     g.events.respond('barrel', 'accepted', masked ? 'Шум заглушён' : heard ? 'Скрежет услышан' : 'Скрежет',
       masked
         ? 'Грохот платформы заглушил скрежет'

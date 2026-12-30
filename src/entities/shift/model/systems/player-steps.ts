@@ -1,3 +1,4 @@
+import { stepNoise } from '../guard-actions';
 import type { GuardView } from '../guard';
 import type {
   EventsCommands, PassagesCommands, PassagesView, PlayerCommands, PlayerView, ReceivingDoorView,
@@ -64,7 +65,8 @@ export class PlayerSteps extends SessionSystem<Dependencies> {
     const { player, zone, events, props, door10 } = this.context;
     player.finishStep(target, zone.warehouse);
     events.play('step');
-    if (!player.quiet && (zone.receiving || (zone.warehouse && !props.muffled(target))))
-      events.noise(target, !door10.inside && target.y === 5 ? 3.3 : 1.75, door10.inside);
+    const radius = stepNoise(player.quiet, !door10.inside && target.y === 5);
+    if (radius && (zone.receiving || (zone.warehouse && !props.muffled(target))))
+      events.noise(target, radius, door10.inside);
   }
 }

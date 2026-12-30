@@ -41,11 +41,11 @@ export type Observation = Search & Recognition & Visibility & PassReach & {
   player: Pick<PlayerView, 'hidden'>;
   hatch: Pick<HatchView, 'inBeam'>;
 };
-export type Hearing = {
-  patrol: Pick<PatrolView, 'busy' | 'mode'> & Pick<PatrolCommands, 'assign'>;
+type Listener = Assignment & {
   events: Pick<EventsView, 'soundBlocked'>;
   readonly time: number;
 };
+export type Hearing = Listener & { patrol: Pick<PatrolCommands, 'assign'> };
 type Badge = { vault: Pick<VaultView, 'doorLocked' | 'guardHasCard'> };
 type BadgeLift = { reader: Pick<ReaderView, 'cardCheck'> };
 
@@ -125,7 +125,7 @@ export class Guard extends PursuitActor {
       this.facing(p, this.spreadFor(g));
   }
 
-  hear(g: Hearing, p: Point, radius: number, inside: boolean) {
+  hear(g: Listener, p: Point, radius: number, inside: boolean) {
     if (this.inside !== inside || this.crossing || this.pursuit || this.aiming(g) || this.reporting(g)) return false;
     const d = Math.hypot(p.x - this.pos.x, p.y - this.pos.y);
     if (d > radius || (d > radius * .42 && g.events.soundBlocked(this, p))) return false;
@@ -143,7 +143,11 @@ export class Guard extends PursuitActor {
   }
 
   recognitionTime(g: Recognition) {
-    const direct = this.inside === g.door10.inside && !g.ventilation.inside &&
+    return this.recognitionDelay(g, this.inside === g.door10.inside && !g.ventilation.inside);
+  }
+
+  protected recognitionDelay(g: Sight & Pick<Recognition,'player'>, sameLevel:boolean) {
+    const direct = sameLevel &&
       Math.hypot(g.player.pos.x - this.pos.x, g.player.pos.y - this.pos.y) <= 1 && this.facing(g.player.pos, this.spreadFor(g)/2);
     return (g.player.quiet ? .61 : .36) * (direct ? .5 : 1);
   }
@@ -154,11 +158,18 @@ export class Guard extends PursuitActor {
       g.door10.progress === 1 && !g.player.hidden && !g.equipment.cloakLeft;
     const sameFloor = exposed && !searching && !g.ventilation.inside &&
       (!g.passages.transit || g.passages.transit.id === 'rail' || g.passages.exposedAtTunnel);
-    const distance = Math.hypot(g.player.pos.x - this.pos.x, g.player.pos.y - this.pos.y);
-    const contact = sameFloor && distance < .57 && g.vision.reach(this, g.player.pos);
-    this.visible = searching ? exposed && g.hatch.inBeam : sameFloor && this.sees(g, g.player.pos);
-    if (!this.pursuit && !this.aiming(g)) {
-      const rate = this.visible ? 1 / this.recognitionTime(g) : -.82;
+    return this.detect(dt, g.player.pos, sameFloor, () => g.vision.reach(this, g.player.pos),
+      searching ? exposed && g.hatch.inBeam : sameFloor && this.sees(g, g.player.pos),
+      this.aiming(g), () => this.recognitionTime(g));
+  }
+
+  protected detect(dt:number, player:Point, sameFloor:boolean, reach:()=>boolean,
+    visible:boolean, aiming:boolean, delay:()=>number) {
+    const distance = Math.hypot(player.x - this.pos.x, player.y - this.pos.y);
+    const contact = sameFloor && distance < .57 && reach();
+    this.visible = visible;
+    if (!this.pursuit && !aiming) {
+      const rate = this.visible ? 1 / delay() : -.82;
       this.suspicion = Math.min(1, Math.max(0, this.suspicion + dt * rate));
     }
     const identified = contact || this.suspicion >= 1 || (sameFloor && this.visible && distance < .75);

@@ -16,3 +16,6 @@ export { RouteActor } from './model/route-actor';
 export type { MessageKind, ObjectResponse, ResponseTarget, MissionEffect, AimFlash } from './model/ports';
 export type { PlayerView, ReaderView, TheftView, VentilationView, ReceivingDoorView, SecurityView, LiftView, PassagesView, CargoView } from './model/ports';
 export { walkStep, walkStillOpen, WalkMemory, walkPrefix, joinWalk } from './model/walk';
+
+export { PostGuard } from './model/post-guard';
+export { stepNoise, driveNoise } from './model/guard-actions';

@@ -1,3 +1,5 @@
+import { sightCells } from '../../shared/ren/sight-cells';
+import { PostGuard, PatrolRoute, driveNoise, stepNoise } from '../../entities/shift';
 const directions = [{x:-1,y:0}, {x:0,y:-1}, {x:1,y:0}, {x:0,y:1}];
 import { railTarget, sortingCamera } from './areas.js';
 import { createRenControls } from '../../shared/ren/controls';
@@ -71,35 +73,47 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
       [-2, -6]
     ]
   ];
-  let limit = 4.8;
-  const speed = 1.15,
-    turn = 0.72,
-    half = 0.72;
-  function patrol(i, time) {
-    const pts = circuits[i];
-    let t = (time + (i ? 4.1 : 2)) % ((i ? 12 : 22) / speed + turn * (pts.length - 1));
-    for (let j = 1; j < pts.length; j++) {
-      const [x, y] = pts[j - 1],
-        [u, v] = pts[j],
-        len = Math.hypot(u - x, v - y),
-        a = Math.atan2(v - y, u - x);
-      if (t < len / speed) return [x + ((u - x) * t * speed) / len, y + ((v - y) * t * speed) / len, a];
-      t -= len / speed;
-      const [X, Y] = pts[j + 1] || pts[1],
-        b = Math.atan2(Y - v, X - u);
-      if (t < turn) return [u, v, a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * ease(t / turn), turn - t];
-      t -= turn;
-    }
-    return [...pts[0], 0];
+  const fixtures = [
+    [...m.boxes, [...m.switch, 1]],
+    [...m.stock, [...m.pc, 1], [...m.key, 1]]
+  ];
+  let dark = false, patrols, posts;
+  function resetPatrols() {
+    patrols = circuits.map((pts,i) => {
+      const stops = pts.slice(1).map((cell,j) => {
+        const [x,y] = pts[j+2] ?? pts[1];
+        return {p:point(cell), face:Math.atan2(x-cell[0],y-cell[1]), wait:.72};
+      });
+      // Keep the original offset of each round at the start of the operation.
+      const route = new PatrolRoute(stops,1.15);
+      const guard = new PostGuard(point(pts[i]), Math.PI/2, 0, route);
+      guard.walkTo(stops[i].p, i ? 4.1-2/route.speed-stops[0].wait : 2);
+      guard.step = i;
+      return guard;
+    });
+    posts = [A,B].map((floor,i) => {
+      const blocked = new Set(fixtures[i].map(([x,y])=>[x,y].join()));
+      const open = p => floor.has(cellKey(p)) && !blocked.has(cellKey(p)) &&
+        (i === 1 || !shieldCells().includes(cellKey(p)));
+      return {
+        tiles: Array.from(floor, key => point(key.split(',').map(Number))),
+        open,
+        next: (from,to) => gridRoute(from,directions,p=>cellKey(p)===cellKey(to),(_,p)=>open(p))?.[0],
+        clear(from,to,quiet) {
+          const dx=to.x-from.x, dy=to.y-from.y, distance=Math.hypot(dx,dy);
+          return rayLength(i,pair(from),Math.atan2(dy,dx),blocks(i),quiet,distance) >= distance;
+        }
+      };
+    });
   }
 
-  function blocks(m, i) {
-    return i ? [...m.stock, [...m.pc, 1], [...m.key, 1]] : [...m.boxes, [...m.switch, 1], [7, cart, 2]];
+  function blocks(i) {
+    return i ? fixtures[i] : [...fixtures[i], [7, cart, 2]];
   }
-  function cast(h, a, items, low) {
+  function rayLength(i, h, a, items, low, range) {
     const dx = Math.cos(a) || 1e-8,
       dy = Math.sin(a) || 1e-8;
-    let far = limit;
+    let far = range;
     for (let [x, y, height] of items) {
       if (height < 2 && !low) continue;
       const l = (x - 0.48 - h[0]) / dx,
@@ -109,49 +123,49 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
       const from = Math.max(Math.min(l, r), Math.min(u, d));
       if (from >= 0 && from < far && from <= Math.min(Math.max(l, r), Math.max(u, d))) far = from;
     }
+    for (let d=.04; d<far; d+=.055)
+      if (!inside(h[0]+dx*d,h[1]+dy*d,i)) return d-.025;
     return far;
   }
   function inside(x, y, i) {
-    if (!i) return A.has([Math.round(x), Math.round(y)].join());
-    return x >= -4.5 && x <= 2.5 && y >= -9.5 && y <= -0.5 && (y <= -4.5 || x <= -1.5);
+    return (i ? B : A).has(Math.round(x) + ',' + Math.round(y));
   }
-  function sees(m, i, h, x, y, low) {
-    if (!inside(x, y, i)) return false;
-    if (i && x < -1.5 && y > -4.5 && h[0] > -1.5 && h[0] + ((x - h[0]) * (-4.5 - h[1])) / (y - h[1]) > -1.5)
-      return false;
-    const a = Math.atan2(y - h[1], x - h[0]),
-      d = Math.hypot(y - h[1], x - h[0]);
-    return d < 0.66 || (Math.cos(a - h[2]) >= Math.cos(half) && d < cast(h, a, blocks(m, i), low));
+  function hear(i,source,radius,reason) {
+    if (patrols[i].listen(posts[i],point(source),radius,time)) note(reason);
   }
-  function field(m, i, h, top, seen) {
-    const pos = (q) => (top ? q : proj(q)),
-      points = [pos(h)],
-      items = blocks(m, i);
-    for (let j = 0; j <= 64; j++) {
-      const a = h[2] + half * (j / 32 - 1),
-        u = Math.cos(a),
-        v = Math.sin(a);
-      let d = cast(h, a, items, low);
-      for (let f = 0.04; f < d; f += 0.055)
-        if (!inside(h[0] + u * f, h[1] + v * f, i)) {
-          d = f - 0.025;
-          break;
-        }
-      points.push(pos([h[0] + u * d, h[1] + v * d]));
+  function security(dt) {
+    visible = false;
+    for (const [i,guard] of patrols.entries()) {
+      const event = guard.tick(posts[i],dt,{
+        pos:point(pos), quiet:low, exposed:!hidden() && !inShaft() && inside(...pos,i)
+      });
+      visible ||= guard.visible;
+      if (event === 'identified') {
+        seenOnce = true;
+        note('Охрана заметила Рэна');
+      } else if (event === 'escaped') note('Ты оторвался. Можно продолжать');
+      else if (event === 'caught') {
+        steps = [];
+        memory.clear();
+        cancelInput();
+        stage('caught');
+        run = false;
+        break;
+      }
     }
-    points.push(points[0]);
-    g.save();
-    stroke(points, seen ? '#ff785f' : '#ffd36b', top ? 0.045 : 0.03);
-    g.fillStyle = seen ? '#ff43286e' : '#ffb11f5c';
-    g.fill();
-    const line = [-0.45, 0, 0.45].map((a, j) =>
-      pos([
-        h[0] + Math.cos(a + h[2]) * (j === 1 ? 0.93 : 0.55),
-        h[1] + Math.sin(a + h[2]) * (j === 1 ? 0.93 : 0.55)
-      ])
-    );
-    stroke(line, '#fff0ae', 0.09);
-    g.restore();
+  }
+  function threat() {
+    const guard = patrols.find(p=>p.visible || p.pursuit?.grip) ?? patrols[zone];
+    if (guard.pursuit) return guard.pursuit.grip ? 'Захват' : guard.pursuit.lost ? 'Ищет Рэна' : 'Погоня';
+    if (guard.visible) return 'На виду';
+    if (guard.sound) return 'Проверяет шум';
+    return '';
+  }
+  function visibleCells(i) {
+    const post = posts[i];
+    return sightCells(post.tiles, [patrols[i]], post.open,
+      (guard,p) => guard.seesPoint(post,p,low),
+      guard => !!(guard.pursuit && !guard.pursuit.lost));
   }
   const A = grid(m.room),
     B = grid(m.store),
@@ -188,7 +202,8 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     run = true;
     heading = Math.PI;
     runner?.reset();
-    limit = 4.8;
+    dark = visible = false;
+    resetPatrols();
     memory.clear();
     message = '';
     cancelInput();
@@ -198,7 +213,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     return cart === end ? ['7,'+end] : ['7,3','7,4','7,5'];
   }
   function path(a, b, allow, avoid) {
-    const blocked = [...m.boxes, ...m.stock, m.pc, m.switch, m.key].map(v=>v.slice(0,2).join());
+    const blocked = fixtures.flat().map(v=>v.slice(0,2).join());
     blocked.push(...shieldCells());
     if (avoid) blocked.push(avoid.join());
     if (allow || same(b, hole)) blocked.splice(blocked.indexOf('4,4'), 1);
@@ -276,7 +291,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     get canResume() { return memory.canResume; },
     get quiet() { return low; },
     allows(command) {
-      if (job === 'done' || inTransit()) return false;
+      if (finished() || inTransit()) return false;
       if (command === 'resume') return run && !hidden();
       if (command === 'toggle' || command === 'self') return !hidden();
       return true;
@@ -300,6 +315,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
   });
   let job, elapsed, task, branch, seenOnce, painted;
   const bay = [3, 3];
+  const finished = () => job === 'done' || job === 'caught';
   function stage(next) {
     job = next;
     elapsed = 0;
@@ -323,6 +339,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
   function sound() {
     if (noise || !['intro', 'incoming', 'hold'].includes(job) || zone) return;
     noise = true;
+    hear(0,[6,end],driveNoise,'Патрульный услышал привод');
     if (staff.state === 'sit') staffState('rise');
     else if (staff.state === 'inspect' || staff.state === 'check') sendWorker('noise');
     if (muted) return;
@@ -392,7 +409,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     const w = staff;
     g.save();
     g.globalAlpha = opacity;
-    runner.operator(g, w, time, loc.s, limit < 4);
+    runner.operator(g, w, time, loc.s, dark);
     if (noise && ['noise', 'rise', 'fix'].includes(w.state)) {
       const [x, y] = proj([7, cart]);
       for (let i = 0; i < 2; i++) {
@@ -559,6 +576,12 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
             : 'Точка выхода — лифт, откуда ты пришёл. Нажми на площадку с жёлтыми стрелками.';
           if (!zone && !task) first = ['К лифту', () => order('exit')];
           break;
+        case 'caught':
+          code = 'ЗАДЕРЖАН';
+          title = 'Рэна задержали';
+          desc = 'Патрульный догнал и удержал Рэна.';
+          first = ['Ещё раз', reset];
+          break;
         case 'done':
           code = 'СМЕНА ЗАВЕРШЕНА';
           title = 'Кейс у тебя';
@@ -569,7 +592,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
           break;
       }
       if (!noise && !zone && ['intro', 'incoming', 'hold'].includes(job)) second = ['Шум у щита', sound];
-      const auto = regular >= 0 && job !== 'done';
+      const auto = regular >= 0 && !finished();
       const flow = auto
         ? 'М-' +
           (24 + number) +
@@ -577,7 +600,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
           (regular < 4.1 ? 'Автопроверка' : regular < 10.25 ? 'В район 12' : 'Доставлено в район 12')
         : job === 'intro'
           ? 'Линия 01  ·  Ожидание'
-          : job === 'done'
+          : finished()
             ? 'Смена завершена'
             : noise
               ? 'Оператор проверяет привод'
@@ -594,10 +617,10 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     return {
       selecting: selecting() ? walkHoldLabel(!!aim) : '',
       canResume: memory.canResume, canStop: !inTransit(),
-      panel:jobPanel(), job, message:time < messageUntil ? message : '', low, dark:limit<4, paused:!run, muted,
+      threat:threat(), finished:finished(), panel:jobPanel(), job, message:time < messageUntil ? message : '', low, dark, paused:!run, muted,
       time:startTime === undefined ? 0 : Math.floor(time-startTime), zone:camera.weight(1)>.5 ? 1 : 0,
       hidden:hidden(), visible, moving:steps.length>0, manual:zoom!==1 || dx!==0 || dy!==0,
-      cartDisabled:!!zone || job==='done' || cart!==end || ['noise','fix'].includes(staff.state)
+      cartDisabled:!!zone || finished() || cart!==end || ['noise','fix'].includes(staff.state)
     };
   }
   function parcel(x, y, z, target = true) {
@@ -764,15 +787,21 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
       note('Путь Рэна пересекает рельсы. Остановись вне рельсов.');
       return;
     }
+    const guard = patrols[0].pos;
+    if (Math.abs(guard.x-7) < 1 && guard.y >= 3 && guard.y <= 5) {
+      note('Патрульный на рельсах щита.');
+      return;
+    }
     end = end === 3 ? 5 : 3;
-    note('Щит закрывает обзор и освобождает проход на другом конце рельсов.');
+    hear(0,[6,end],driveNoise,'Патрульный услышал движение щита');
   }
   function light() {
-    limit = limit === 4.8 ? 2.85 : 4.8;
-    note(limit < 4 ? 'В полумраке патруль видит ближе.' : 'Освещение восстановлено.');
+    dark = !dark;
+    for (const guard of patrols) guard.lit = !dark;
+    note(dark ? 'В полумраке патруль видит ближе.' : 'Освещение восстановлено.');
   }
   function update(dt) {
-    if (!run || selecting() || job === 'done') return;
+    if (dt <= 0 || !run || selecting() || finished()) return;
     advance(dt);
     time += dt;
     cart += Math.sign(end - cart) * Math.min(Math.abs(end - cart), dt * 1.35);
@@ -784,11 +813,16 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
       const step = walkStep(from, to, dt, speed);
       if (step.distance) heading = step.heading;
       pos = step.arrived ? steps.shift() : [step.pos.x, step.pos.y];
+      if (step.arrived && !shaft && !hidden()) {
+        const room = [A,B].findIndex(floor=>floor.has(pos.join()));
+        if (room >= 0) hear(room,pos,stepNoise(low),'Охрана услышала шаги');
+      }
       if (!steps.length) {
         if (hidden()) note('Рэн спрятался. Нажми на пол со стороны нужного выхода.');
         resolveTask();
       }
     }
+    if (!finished()) security(dt);
     camera.update(pos, steps, dt);
     zone = camera.active;
   }
@@ -804,22 +838,19 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
       reveal = 1 - front;
     loc = frame(W, H);
     const { s, project } = loc;
-    const guards = [patrol(0, time), patrol(1, time)];
+    const guards = patrols.map(p=>[p.pos.x,p.pos.y,Math.PI/2-p.heading,p.moving ? 0 : p.wait || 1]);
     const shaft = inShaft();
-    const hits = guards.map((h, i) => !hidden() && !shaft && sees(m, i, h, ...pos, low));
-    visible = hits.some(Boolean);
-    if (visible && job !== 'done') seenOnce = true;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, W, H);
     g.setTransform(s, 0, 0, s, loc.x, loc.y);
     g.lineJoin = 'round';
     g.lineCap = 'round';
-    deck.vault(g, limit < 4);
+    deck.vault(g, dark);
     deck.part(g, 'riser');
-    deck.sorting(g, limit < 4);
-    guards.forEach((h, i) => {
-      g.globalAlpha = !i ? 1 - t : reveal;
-      field(m, i, h, topView, hits[i]);
+    deck.sorting(g, dark);
+    deck.overlays.forEach((drawCells, i) => {
+      g.globalAlpha = i ? reveal : 1 - t;
+      if (g.globalAlpha > 0) drawCells(g,visibleCells(i));
     });
     g.globalAlpha = 1;
     if (steps.length) {
@@ -865,7 +896,26 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
       if (topView) return marker(pt, '#ff7857', 0.32);
       g.save();
       g.globalAlpha = (i ? reveal : 1) * actorOpacity(pt);
-      runner.guard(g, i, pt, time, s, limit < 4);
+      const npc = patrols[i];
+      runner.guard(g, i, pt, time, s, dark, npc);
+      if (npc.pursuit || npc.visible || npc.sound) {
+        const [x,y] = proj(pt);
+        const color = npc.pursuit ? '#ff755a' : '#ffd36b';
+        const scale = Math.max(1,66/s);
+        g.translate(x,y-2.23);
+        g.scale(scale,scale);
+        dot(0,0,.2,'#061822',color);
+        g.fillStyle = color;
+        g.textAlign = 'center';
+        g.font = 'bold .32px monospace';
+        g.fillText(npc.pursuit && !npc.pursuit.lost ? '!' : '?',0,.11);
+        if (npc.visible && !npc.pursuit) {
+          g.fillStyle = '#061822';
+          g.fillRect(-.44,.25,.88,.08);
+          g.fillStyle = color;
+          g.fillRect(-.44,.25,.88*npc.suspicion,.08);
+        }
+      }
       g.restore();
     }
     if (!topView)
@@ -910,7 +960,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     queue.add({x:staff.p[0],y:staff.p[1]}, () => worker(t, actorOpacity(staff.p)));
     guards.forEach((pt,i) => queue.add({x:pt[0],y:pt[1]}, () => guard(pt,i)));
     queue.add({x:pos[0],y:pos[1]}, () => {
-      runner.draw(g, {pos, next:steps[0], heading, time, low, dark:limit<4,
+      runner.draw(g, {pos, next:steps[0], heading, time, low, dark,
         carrying:job==='carry', visible, scale:s, hole, layout:m});
       if (hidden() || shaft) marker(pos, '#74f9ee', .2);
     });
@@ -945,7 +995,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
       let [x, y] = loc.project(pt);
       return Math.hypot(u - x, v - y + (topView ? 0 : h)) < r;
     };
-    if (job === 'done') return;
+    if (finished()) return;
 
     if (!zone && job === 'bay' && near(bay, 1.81, 0.69)) return ren.interact('take');
     if (zone && job === 'vault' && near(m.key, 0.87, 0.75)) return ren.interact('take');
@@ -1033,7 +1083,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
   };
   c.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
   const held = createWalkHold(p => input.aim(p));
-  const selecting = () => input.drag?.kind === 'aim' && !selfCommand && !inTransit() && job !== 'done';
+  const selecting = () => input.drag?.kind === 'aim' && !selfCommand && !inTransit() && !finished();
   function clearAim() {
     held.clear();
     aim = null;
@@ -1063,8 +1113,8 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     const p = clientPoint(e);
     if (input.down(e,p)) return;
     selfCommand = selfAt(p);
-    if (!selfCommand && !inTransit() && job !== 'done')
-      held.start(p, () => input.drag?.kind === 'pending' && !inTransit() && job !== 'done', e);
+    if (!selfCommand && !inTransit() && !finished())
+      held.start(p, () => input.drag?.kind === 'pending' && !inTransit() && !finished(), e);
   };
   c.onpointermove = (e) => input.move(e,clientPoint(e));
   c.onpointercancel = c.onlostpointercapture = (e) => {
@@ -1150,9 +1200,11 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     prepareFrame() {
       loc = frame(c.width, c.height);
     },
+    visibleCells,
     snapshot() {
       const view = camera.manual, cam = camera.weight(1), cover = camera.opacity('vaultFront');
-      return { job, staff: staff.state, zone, cam, cover, regular, number, pos, steps, drag:input.drag ?? null, view, loc };
+      return { job, guards:patrols.map(p=>({pos:p.pos,heading:p.heading,sound:p.sound,
+        suspicion:p.suspicion,visible:p.visible,last:p.pursuit?.last,grip:p.pursuit?.grip})), staff: staff.state, zone, cam, cover, regular, number, pos, steps, drag:input.drag ?? null, view, loc };
     }
   };
 }

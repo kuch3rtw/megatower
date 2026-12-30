@@ -1,3 +1,4 @@
+import { checkSound, investigationTime } from './guard-actions';
 import type { GuardHandle } from './guard';
 import type {
   ChaseCommands, EventsCommands, GuardRoutesCommands, LiftView, PassagesView,
@@ -70,7 +71,7 @@ export class ReceivingWatch extends Guard {
     this.talking = false;
     this.inspection = this.wait = 0;
     this.returning = true;
-    this.searchLeft = 3.8;
+    this.searchLeft = investigationTime;
     this.returnStep = same(this.pos, round(this.pos)) ? undefined : round(this.pos);
     return true;
   }
@@ -155,16 +156,17 @@ export class ReceivingWatch extends Guard {
       this.pos = step.pos;
       return;
     }
-    const stop = this.sound ? { p: this.sound, face: this.heading, wait: 0 } : this.inspection ? { p: pt(2, -2), face: pi, wait: 0 } : this.stop;
+    if (this.sound) {
+      const result = checkSound(this, this.searchLeft, dt, (from,to) => this.inside
+        ? receivingLayout.route(from,to)?.[0] : g.guardRoutes.returnStep(from,to), this.returnStep);
+      this.searchLeft = result.remaining;
+      this.returnStep = result.waypoint;
+      return;
+    }
+    const stop = this.inspection ? { p: pt(2, -2), face: pi, wait: 0 } : this.stop;
     // After leaving the circuit, walk back around obstacles to the same stop.
     if (this.returning) {
       if (same(this.pos, stop.p)) {
-        if (this.sound) {
-          this.heading += dt * 1.65;
-          this.searchLeft -= dt;
-          if (this.searchLeft <= 0) this.sound = undefined;
-          return;
-        }
         if (this.inspection) {
           this.heading = pi;
           this.inspection = Math.max(0, this.inspection - dt);
@@ -176,12 +178,8 @@ export class ReceivingWatch extends Guard {
         this.returnStep ??= this.inside
           ? receivingLayout.route(this.pos, stop.p)?.[0]
           : g.guardRoutes.returnStep(this.pos, stop.p);
-        if (!this.returnStep) {
-          // A sound can come from the far side of the locked shutter.
-          if (this.sound) this.sound = this.pos;
-          return;
-        }
-        if (this.walkTo(this.returnStep, dt, this.sound ? 2.14 : this.route.speed)) this.returnStep = undefined;
+        if (!this.returnStep) return;
+        if (this.walkTo(this.returnStep, dt, this.route.speed)) this.returnStep = undefined;
         return;
       }
     }

@@ -1,3 +1,4 @@
+import type { Guard } from '../../entities/shift';
 import { Crew, type Operator } from './crew';
 import sentinel from '../../../art/shift/sentinel.bin?url';
 import mechanic from '../../../art/home/contact.bin?url';
@@ -89,9 +90,9 @@ export async function createRunner({sorting,vault}: Layers) {
   }
   return {
     draw, queue:depthQueue, hit:silhouette.hit, anchor:silhouette.anchor,
-    guard(g:CanvasRenderingContext2D, index:number, pt:number[], time:number, scale:number, dark:boolean) {
+    guard(g:CanvasRenderingContext2D, index:number, pt:number[], time:number, scale:number, dark:boolean, npc:Guard) {
       const actor = crew.guards[index];
-      actor.update(time,pt,dark);
+      actor.update(time,pt,dark,npc);
       paint(g,1,actor,point(pt),0,scale,dark,false,false,'#ff846788',index===1);
     },
     operator(g:CanvasRenderingContext2D, staff:Operator, time:number, scale:number, dark:boolean) {

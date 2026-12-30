@@ -23,7 +23,7 @@ function fixture(menu) {
   return { ...mission, handlers, c: screen };
 }
 test('routing K-17, operator shifts and extraction via every crossing', () => {
-  const { reset, startLoad, update, sound, snapshot, moveTo, order } = fixture();
+  const { reset, startLoad, update, sound, snapshot, moveTo, order, light } = fixture();
 
   function wait(seconds) {
     for (let i = 0; i < seconds * 30; i++) update(1 / 30);
@@ -57,28 +57,38 @@ test('routing K-17, operator shifts and extraction via every crossing', () => {
     wait(150);
     assert.equal(snapshot().staff, 'sit');
     assert(snapshot().number > 8);
+    // Wait for the patrol to pass, then keep moving instead of standing
+    // beside the scanner for 18 seconds after every command.
+    light();
+    wait({noise:1.5,during:0,bridge:0,rails:1,shaft:1}[option]);
+    function arrive(delay) {
+      for (let i=0; i<900 && snapshot().steps.length; i++) update(1/30);
+      wait(delay);
+      assert.equal(snapshot().steps.length,0);
+      assert.notEqual(snapshot().job,'caught',option);
+    }
     if (option === 'noise' || option === 'during') {
       assert.equal(snapshot().job, 'bay');
     } else {
       assert.equal(snapshot().job, 'vault');
       assert(moveTo(option === 'bridge' ? [[1, -5]] : option === 'rails' ? [[-3, -1]] : m.vent));
-      wait(18);
+      arrive(.4);
       assert.equal(snapshot().zone, 1);
       assert.equal(snapshot().cam, 1);
     }
     order('take');
-    wait(18);
+    arrive(.1);
     assert.equal(snapshot().job, 'carry');
     if (snapshot().zone) {
       assert(
         moveTo(option === 'bridge' ? [[1, 0]] : option === 'rails' ? [[-2, 2]] : [m.vent[1], m.vent[0]])
       );
-      wait(18);
+      arrive(.4);
       assert.equal(snapshot().zone, 0);
       assert.equal(snapshot().cam, 0);
     }
     order('exit');
-    wait(18);
+    arrive(.1);
     assert.equal(snapshot().job, 'done');
     assert.deepEqual(snapshot().pos, m.lift);
   }
@@ -236,7 +246,9 @@ test('each area centres its own projected floor and clears its front on all cros
     [[[-3,-1]], [[-2,2]]],
     [m.vent, [...m.vent].reverse()]
   ]) {
-    const {snapshot, moveTo, update, prepareFrame, c} = fixture();
+    const {snapshot, moveTo, update, prepareFrame, c, light} = fixture();
+    light();
+    if (out === m.vent) for (let i=0;i<330;i++) update(1/60);
     function centred(zone) {
       prepareFrame();
       const {loc, cam, cover, view} = snapshot();
@@ -452,7 +464,7 @@ test('resuming a plan never replays a special crossing or cuts through a shield'
   assert.equal(g.self().resume,undefined);
   g.reset();
   assert(g.moveTo([[6,5]]));
-  for(let i=0;i<80;i++) g.update(.1);
+  for(let i=0;i<80 && g.hud().moving;i++) g.update(.1);
   assert.deepEqual(g.snapshot().pos,[6,5]);
   assert(g.moveTo([[7,5]]));
   g.update(.2);
@@ -464,4 +476,106 @@ test('resuming a plan never replays a special crossing or cuts through a shield'
   assert.equal(g.hud().moving,false);
   assert(g.moveTo([[6,5]]));
   assert.deepEqual(g.snapshot().steps,[[6,5]]);
+});
+
+test('muting does not silence the drive for a guard and a noise is not a sighting',()=>{
+  const game=fixture();
+  game.toggleSound();
+  game.sound();
+  const first=game.snapshot().guards;
+  assert.deepEqual(first[0].sound,{x:6,y:3});
+  assert.equal(first[1].sound,undefined);
+  assert.equal(first[0].last,undefined);
+  game.toggleRun();
+  game.update(1);
+  assert.deepEqual(game.snapshot().guards,first);
+  game.toggleRun();
+  for(let i=0;i<80;i++) game.update(.05);
+  const investigating=game.snapshot().guards[0];
+  assert.deepEqual(investigating.pos,first[0].sound);
+  assert.equal(investigating.last,undefined);
+  for(let i=0;i<90;i++) game.update(.05);
+  const resumed=game.snapshot().guards[0];
+  assert.equal(resumed.sound,undefined);
+  assert.notDeepEqual(resumed.pos,investigating.pos);
+  assert.equal(resumed.last,undefined);
+});
+
+test('the patrol recognises, reacts, then holds Ren before detention, even without drawing',()=>{
+  const game=fixture();
+  game.moveTo([[6,5]]);
+  const states=new Set();
+  for(let i=0;i<120;i++){
+    game.update(.05);
+    if(game.hud().threat) states.add(game.hud().threat);
+    if(game.snapshot().job==='caught') break;
+  }
+  assert.deepEqual([...states],['На виду','Погоня','Захват']);
+  assert.equal(game.snapshot().job,'caught');
+  assert.equal(game.hud().moving,false);
+  const end=game.snapshot().guards;
+  game.update(1);
+  assert.deepEqual(game.snapshot().guards,end);
+  game.hud().panel.first[1]();
+  assert.equal(game.snapshot().job,'intro');
+  assert.deepEqual(game.snapshot().guards,fixture().snapshot().guards);
+});
+
+test('turning out of view leaves the guard at the last witnessed location and the line keeps running',()=>{
+  const game=fixture();
+  game.startLoad();
+  game.moveTo([[6,5]]);
+  for(let i=0;i<60 && game.hud().threat!=='Погоня';i++) game.update(.1);
+  assert.equal(game.hud().threat,'Погоня');
+  game.light();
+  game.moveTo([m.lift]);
+  let last;
+  for(let i=0;i<220;i++){
+    game.update(.1);
+    const guard=game.snapshot().guards[0];
+    if(game.hud().threat==='Ищет Рэна'){
+      last ??= guard.last;
+      assert.deepEqual(guard.last,last);
+    }
+  }
+  assert(last);
+  assert.notDeepEqual([last.x,last.y],m.lift);
+  assert.equal(game.snapshot().guards[0].last,undefined);
+  assert.deepEqual(game.snapshot().pos,m.lift);
+  assert.equal(game.snapshot().job,'vault');
+});
+
+test('floor highlights sample both posts, update for posture and power, and never advance detection',()=>{
+  const game=fixture();
+  const cells=i=>game.visibleCells(i).map(({p})=>[p.x,p.y].join());
+  const before=game.snapshot().guards;
+  assert(cells(0).includes('5,1'));
+  assert(cells(1).includes('1,-7'));
+  assert(!cells(0).includes('4,1')); // low cargo
+  assert(!cells(0).includes('7,3')); // shield
+  game.toggleLow();
+  assert(!cells(0).includes('5,1'));
+  assert(!cells(1).includes('1,-7'));
+  game.toggleLow();
+  assert(cells(0).includes('6,0'));
+  game.light();
+  assert(!cells(0).includes('6,0'));
+  assert.deepEqual(game.snapshot().guards,before);
+});
+
+test('sight tiles turn red on pursuit, not on the first glimpse or in the other room',()=>{
+  const game=fixture();
+  game.moveTo([[6,5]]);
+  for(let i=0;i<60 && game.hud().threat!=='На виду';i++) game.update(.05);
+  assert.equal(game.hud().threat,'На виду');
+  assert(game.visibleCells(0).some(({p,high})=>p.x===6 && p.y===5 && !high));
+  for(let i=0;i<15 && game.hud().threat!=='Погоня';i++) game.update(.05);
+  assert.equal(game.hud().threat,'Погоня');
+  assert(game.visibleCells(0).some(({p,high})=>p.x===6 && p.y===5 && high));
+  assert(game.visibleCells(1).every(c=>!c.high));
+  game.light();
+  game.moveTo([m.lift]);
+  for(let i=0;i<80 && game.hud().threat!=='Ищет Рэна';i++) game.update(.05);
+  assert.equal(game.hud().threat,'Ищет Рэна');
+  assert(game.visibleCells(0).every(c=>!c.high));
 });

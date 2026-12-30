@@ -1,3 +1,4 @@
+import { createSightOverlay } from '../../../shared/ren/sight-cells';
 import { floorMaskFromDepth } from '../../../shared/ren/depth';
 import { Game, pt } from '../../../entities/shift';
 import { visibleCells } from '../sight';
@@ -11,7 +12,8 @@ export function createConesLayer(surfaceLayer: SurfaceLayer) {
 
   // Keep the cell overlay on the floor, off the tops of the crates and the gate.
   const floorMask = document.createElement('canvas'), bayFloorMask = document.createElement('canvas');
-  const overlays = new Map<boolean, { canvas: HTMLCanvasElement; key: string }>();
+  const warehouse = createSightOverlay(floorMask,world);
+  const receiving = createSightOverlay(bayFloorMask,world);
   function prepareFloor(target: HTMLCanvasElement, mask: Uint8ClampedArray, lift: boolean) {
     const ctx = floorMaskFromDepth(target,mask,roomWidth,roomHeight,world(pt(0,0)));
     if (!lift) return;
@@ -25,45 +27,8 @@ export function createConesLayer(surfaceLayer: SurfaceLayer) {
   }
   function drawSectors(g: Game, bay: boolean) {
     if (g.lift.departing) return;
-    const cells = visibleCells(g, bay);
-    if (!cells.length) return;
-    // Cache the union of visible tiles. Turning in place only requires a redraw
-    // when a tile changes, and overlapping guards never double the opacity.
-    const key = cells.map(({ index, high }) => high ? -index - 1 : index).join(',');
-    let cache = overlays.get(bay);
-    if (!cache) {
-      const canvas = document.createElement('canvas');
-      canvas.width = roomWidth / 2;
-      canvas.height = roomHeight / 2;
-      overlays.set(bay, cache = { canvas, key: '' });
-    }
-    const { canvas } = cache;
-    if (key !== cache.key) {
-      cache.key = key;
-      const layer = canvas.getContext('2d')!;
-      layer.clearRect(0, 0, canvas.width, canvas.height);
-      layer.save();
-      layer.scale(.5, .5);
-      layer.lineJoin = 'round';
-      for (const { p, high } of cells) {
-        const { u, v } = world(p);
-        layer.beginPath();
-        layer.moveTo(u, v - 43);
-        layer.lineTo(u + 86, v);
-        layer.lineTo(u, v + 43);
-        layer.lineTo(u - 86, v);
-        layer.closePath();
-        layer.fillStyle = high ? '#ff302f99' : '#ff862374';
-        layer.fill();
-        layer.strokeStyle = high ? '#ff665b' : '#ffad56e6';
-        layer.lineWidth = 6;
-        layer.stroke();
-      }
-      layer.restore();
-      layer.globalCompositeOperation = 'destination-in';
-      layer.drawImage(bay ? bayFloorMask : floorMask, 0, 0);
-      layer.globalCompositeOperation = 'source-over';
-    }
+    const canvas = (bay ? receiving : warehouse)(visibleCells(g,bay));
+    if (!canvas) return;
     const { w, h, x, y, s } = camera;
     output.c.drawImage(canvas, w / 2 + x - centerU * s, h / 2 + y - camera.pivotV * s, roomWidth * s, roomHeight * s);
   }

@@ -1,3 +1,4 @@
+import { createSightOverlay, type SightCell } from '../../shared/ren/sight-cells';
 import parts from '../../../art/shift/sorting/parts.json';
 import { image, origin, loadLayers } from '../shift/sorting/art';
 import { project } from '../shift/projection';
@@ -71,5 +72,16 @@ export async function loadDeck(layers:Promise<Layers>) {
       : sprite;
     g.drawImage(source,...placement(anchor,sprite.width,sprite.height));
   }
-  return {sorting,vault,part};
+  const overlays = [scene.sorting, scene.vault].map(({floor,offset,depth}) => {
+    const rect = placement(offset,depth.width,depth.height);
+    const overlay = createSightOverlay(floor, p => {
+      const {u,v} = project({...p,z:0});
+      return {u:u-offset.u, v:v-offset.v};
+    });
+    return (g:Context, cells:SightCell[]) => {
+      const canvas = overlay(cells);
+      if (canvas) g.drawImage(canvas,...rect);
+    };
+  });
+  return {sorting,vault,part,overlays};
 }

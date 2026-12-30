@@ -1,8 +1,9 @@
+import { movePursuit } from '../guard-actions';
 import type { GuardHandle, GuardView } from '../guard';
 import type { GuardRoutesCommands, PatrolCommands, VaultView, WarehousePropsView } from '../ports';
 import type { ReceivingWatch } from '../receiving-watch';
 import { bay as receivingLayout } from '../rooms';
-import { Point, pt, pace, round, same, stride, passable, path, advance } from '../world';
+import { Point, stride, passable, path } from '../world';
 import { SessionSystem } from './mission-system';
 
 type Dependencies = {
@@ -36,32 +37,9 @@ export class PursuitMovement extends SessionSystem<Dependencies> {
   }
   move(owner: GuardHandle, goal: Point, visible: boolean, urgent: boolean, dt: number) {
     const g = this.context;
-    const chase = owner.pursuit;
-    if (!chase) return false;
-    const { pos: here, inside: bay } = owner;
-    // Slow down to check the corner when the runner slips out of sight.
-    if (!visible && !urgent && chase.lost < .38 * pace) return true;
-    if (!chase.next) {
-      const cell = round(here);
-      if (!same(cell, here)) owner.planPursuitStep(cell);
-      else if (urgent || chase.lost < 3 * pace) {
-        owner.planPursuitStep(bay ? receivingLayout.route(cell, goal)?.[0] :
-          urgent && g.linked ? g.guardRoutes.returnStep(cell, goal) : path(g, cell, goal)?.[0]);
-      }
-    }
-    if (chase.next) {
-      const q = chase.next;
-      if (!bay && !passable(g, here, q)) {
-        // A door or a moved cart can invalidate the next tile mid-stride.
-        owner.planPursuitStep(same(here, round(here))
-          ? undefined
-          : pt(q.x + Math.sign(here.x - q.x), q.y + Math.sign(here.y - q.y)));
-        return true;
-      }
-      const p = advance(here, q, dt * (chase.home ? 1.55 : visible || urgent ? 4.65 : 1.95));
-      owner.advancePursuit(p, same(p, q));
-      return true;
-    }
-    return false;
+    return movePursuit(owner, goal, visible, urgent, dt,
+      (cell, target) => owner.inside ? receivingLayout.route(cell, target)?.[0] :
+        urgent && g.linked ? g.guardRoutes.returnStep(cell, target) : path(g, cell, target)?.[0],
+      (from,to) => owner.inside || passable(g, from, to));
   }
 }
