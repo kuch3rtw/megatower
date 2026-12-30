@@ -102,3 +102,31 @@ it('uses the same light, recognition, hearing and contact thresholds on a perman
   guard.tick(blocked,.1,behind);
   expect(guard.pursuit?.grip).toBe(0);
 });
+
+it('keeps both inspection aisles and all four pickup sides connected to every entrance',()=>{
+  const vault=rooms.vault;
+  const {terminal,fixtures}=plan.rooms.vault;
+  const consoleCell=point(terminal.approach);
+  const pickup=point([-1,-7]);
+  expect(terminal.panel).toEqual([-2,-7]);
+  expect(terminal.approach).toEqual([-2,-6]);
+  expect(fixtures.receiver).toEqual([0,0,-7,-7]);
+  expect(vault.high).toHaveLength(4);
+  for(const x of [-3,-2]) for(const y of [-8,-7]){
+    expect(vault.high).toContainEqual({x,y});
+    expect(vault.open({x,y})).toBe(false);
+  }
+  for(const entry of [[1,-5],[2,-5],[-3,-1]].map(point)){
+    for(const goal of [consoleCell,pickup,point([1,-7]),point([0,-6]),point([0,-8])]){
+      expect(vault.route(entry,goal)).toBeDefined();
+      expect(vault.route(goal,entry)).toBeDefined();
+    }
+  }
+  for(let x=-4;x<=2;x++) expect(vault.open({x,y:-9})).toBe(true);
+  for(const [y,length] of [[-9,7],[-6,5]]){
+    const a=point([-4,y]), b=point([-1,y]);
+    const steps=[...vault.route(point([-4,-7]),a)!,...vault.route(a,b)!,...vault.route(b,pickup)!];
+    expect(steps).toHaveLength(length);
+    expect(steps.every(p=>vault.open(p))).toBe(true);
+  }
+});

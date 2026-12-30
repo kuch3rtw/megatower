@@ -44,8 +44,38 @@ function scannerHead(job, elapsed, regular) {
   return 'optics';
 }
 
+// The receiver and stacker share one reversible path. The ordinary line
+// runs on its own clock and cannot change the position of K-17.
+const slot = plan.rooms.vault.rack.slot;
+const closing = 2.5;
+export const storageTime = { lock:3.2, parked:8.1, release:8.1-closing };
+export function storagePhase(elapsed, requested=false) {
+  if (requested) return elapsed < storageTime.release ? 'returning' : 'ready';
+  if (elapsed < storageTime.lock) return 'early';
+  return elapsed < storageTime.parked ? 'stowing' : 'stored';
+}
+
+function storageFrame(elapsed, requested) {
+  const phase = storagePhase(elapsed,requested);
+  const t = requested ? Math.max(closing,storageTime.parked-elapsed) : elapsed;
+  const [x,y] = receiver;
+  const [rackX,rackY,rackZ] = slot;
+  // Approach under the guarded floor. Close the jaws before lowering.
+  const gap = slide(t,closing,storageTime.lock,.51,.356);
+  const lift = t < 5 ? slide(t,storageTime.lock,4.2,raised,low) : slide(t,5,6.1,low,raised);
+  const clamped = t < 4.2 ? gap : slide(t,4.2,4.54,.356,.51);
+  const cartY = t < 4.2 ? slide(t,.35,storageTime.lock,rackY,y-.88) : slide(t,4.2,4.58,y-.88,y);
+  const travel = slide(t,4.58,6.02,y,rackY);
+  const rise = slide(t,6.02,7.23,low,rackZ);
+  const insert = slide(t,7.23,storageTime.parked,x,rackX);
+  const target = t < 4.58 ? [x,y,lift] : [insert,travel,rise];
+  return {phase,target,riser:[x,y,lift+.01],
+    carriage:t<4.58 ? [x,cartY,low] : target,
+    farJaw:[x,y-clamped,lift], nearJaw:[x,y+clamped,lift]};
+}
+
 // Sample the mission clocks once. The receiver mesh origin is 1 cm above its deck.
-export function freightFrame(job, branch, elapsed, regular) {
+export function freightFrame(job, branch, elapsed, regular, requested=false) {
   const normal = regular >= 0;
   const feed = normal ? regular : job === 'incoming' ? elapsed : Infinity;
   const t = normal ? regular - 4.1 : job === 'transfer' ? elapsed : 0;
@@ -70,11 +100,17 @@ export function freightFrame(job, branch, elapsed, regular) {
     farLeaf: [start,row-opening,height], nearLeaf: [start,row+opening,height],
     retracted: opening === intakeOpen, showCarrier: opening > intakeClosed,
     carrier: [start,row,carrier], transfer: [end,row,transfer], riser: [...receiver,lift+.01],
-    target: job === 'vault' ? [...receiver,raised] : null, carton: null,
+    target: null, carton: null,
     head: scannerHead(job,elapsed,regular),
     optics: [scanner+scan*scanTravel,row,height],
     dispatch: [...district,dock]
   };
+  if (job === 'vault') Object.assign(frame,storageFrame(elapsed,requested));
+  else {
+    // The open jaws are bolted to the receiver, even before delivery and after pickup.
+    frame.farJaw = [receiver[0],receiver[1]-.51,lift];
+    frame.nearJaw = [receiver[0],receiver[1]+.51,lift];
+  }
   if (intercept) {
     frame.target = [slide(t,scanEnd,pickupStart,scanner,pickup[0]),row,height];
     return frame;

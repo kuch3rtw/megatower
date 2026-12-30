@@ -210,6 +210,14 @@ test('sorting decks and movable props have matching Shift colour and Z passes', 
   const plan = JSON.parse(readFileSync(new URL('../src/pages/shift/sorting/layout.json', import.meta.url)));
   const parts = JSON.parse(read(root+'parts.json'));
   const {channel,exception}=plan.line;
+  const {rack,terminal}=plan.rooms.vault;
+  const [rx,ry]=exception.at(-1);
+  assert.deepEqual(parts.carriage.at,[rx,rack.slot[1],channel.level]);
+  assert.deepEqual(parts.requestLight.at.slice(0,2),terminal.panel);
+  assert.deepEqual(parts.jaw_1.at,[rx,ry-.51,.7]);
+  assert.deepEqual(parts.jaw1.at,[rx,ry+.51,.7]);
+  for(const name of ['carriage','requestLight','jaw_1','jaw1'])assert.equal(parts[name].room,'vault');
+  for(const y of [ry-1,ry-2])assert(channel.grates.some(([a,b])=>a===rx && b===y));
   const [wallX,wallY]=exception[1];
   for (const [name,side] of [['port_1',-1],['port1',1]]) {
     assert.deepEqual(parts[name].at,[wallX+channel.shutterOffset,wallY+side*.26,channel.level]);
@@ -234,7 +242,7 @@ test('sorting decks and movable props have matching Shift colour and Z passes', 
   assert.deepEqual(parts.dispatch.at,[...plan.line.district,channel.level]);
   assert(Math.abs(parts.optics.at[0] - (plan.line.scanner-plan.line.scanTravel)) < 1e-4);
   assert.deepEqual(size(root+'shaft.webp'), [plan.shaft.size,plan.shaft.size]);
-  for (const id of Object.keys(plan.rooms)) {
+  for (const id of [...Object.keys(plan.rooms),'vaultFront']) {
     for (const ext of ['.webp', 'Dark.webp', 'Depth.png'])
       assert.deepEqual(size(root+id+ext), plan.raster);
     const {left, top, right, bottom} = JSON.parse(read(root+id+'.bounds.json'));
@@ -246,7 +254,18 @@ test('sorting decks and movable props have matching Shift colour and Z passes', 
   }
 });
 
-test('vault foreground layers share the same projection', () => {
-  for (const layer of ['gate','wing'])
-    assert.deepEqual(size('shift/sorting/' + layer + '.webp'), [1760,1760], layer);
+test('vault entrances align with open paths across the two catwalks', () => {
+  const plan = JSON.parse(readFileSync(new URL('../src/pages/shift/sorting/layout.json', import.meta.url)));
+  const routes = JSON.parse(readFileSync(new URL('../src/pages/sorting/layout.json', import.meta.url)));
+  const contains = (rects,x,y) => rects.some(([l,r,t,b])=>x>=l && x<=r && y>=t && y<=b);
+  const doors = [];
+  for (const [l,r,t,b] of routes.store) {
+    for(let x=l;x<=r;x++) for(let y=t;y<=b;y++) {
+      if (!contains(routes.bridge,x,y+1)) continue;
+      if (!plan.closedEdges.some(([[u,v],[p,q]])=>x===u && x===p && v===y+1 && q===y))
+        doors.push([x,y]);
+    }
+  }
+  assert.deepEqual(doors,[[1,-5],[-3,-1]]);
+  assert.deepEqual(routes.vent,[plan.rooms.sorting.hatch,plan.rooms.vault.hatch]);
 });

@@ -134,55 +134,28 @@
         ]
       ],
       "stock": [
-        {
-          "x": -3,
-          "y": -5,
-          "model": "sealed",
-          "paint": "orange",
-          "count": 2,
-          "serial": 9
-        },
-        {
-          "x": -1,
-          "y": -6,
-          "model": "sealed",
-          "count": 1,
-          "paint": "aqua",
-          "serial": 21,
-          "top_height": 0.67
-        },
-        {
-          "x": 2,
-          "y": -6,
-          "model": "sealed",
-          "paint": "aqua",
-          "count": 1,
-          "serial": 11,
-          "top_height": 0.67
-        }
+        {"x": 2, "y": -8, "model": "sealed", "paint": "orange", "count": 1, "serial": 9, "top_height": 0.67},
+        {"x": -2, "y": -4, "model": "sealed", "paint": "aqua", "count": 1, "serial": 21, "top_height": 0.67},
+        {"x": -4, "y": -3, "model": "sealed", "paint": "aqua", "count": 1, "serial": 11, "top_height": 0.67}
       ],
       "fixtures": {
-        "terminal": [-3, -3, -4, -4],
+        "inspection": [-3, -2, -8, -7],
         "receiver": [0, 0, -7, -7]
+      },
+      "terminal": {"panel": [-2, -7], "approach": [-2, -6]},
+      "rack": {
+        "tiers": 3, "depth": 0.86, "slot": [1, -9.93, 1.22],
+        "parcels": [[-4,0,"blue"],[-4,2,"kraft"],[-3,1,"teal"],[-2,0,"kraft"],
+          [-2,1,"blue"],[-2,2,"teal"],[-1,0,"teal"],[-1,2,"orange"],
+          [1,0,"blue"],[2,1,"kraft"],[2,2,"teal"]]
       },
       "hatch": [2, -5],
       "checks": [
-        [1, -3],
-        [1, -5],
-        [2, -5],
-        [0, -6],
-        [-2, -4],
-        [-3, 0],
-        [-2, -8],
-        [1, -8]
+        [1, -3], [1, -5], [2, -5], [0, -6], [-3, -4], [-3, 0],
+        [-2, -6], [-4, -7], [-4, -9], [-1, -9], [-1, -7], [1, -8]
       ],
       "patrol": [
-        [-2, -6],
-        [-2, -8],
-        [1, -8],
-        [1, -7],
-        [1, -8],
-        [-2, -8]
+        [-1, -7], [-1, -9], [1, -9], [1, -7], [1, -9], [-1, -9]
       ]
     }
   },
@@ -206,7 +179,7 @@
     "height": 1.17,
     "channel": {
       "level": -0.71,
-      "grates": [[5,0],[5,1],[5,3],[6,2],[1,-7],[2,-7]],
+      "grates": [[5,0],[5,1],[5,3],[6,2],[1,-7],[2,-7],[0,-8],[0,-9]],
       "window": [5,2],
       "shutterOffset": 0.18,
       "leafTravel": 0.56

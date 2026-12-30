@@ -1,4 +1,4 @@
-import { channel, freightFrame, deliveryTime, vaultEntry, reader, scanEnd, pickupStart } from './freight.js';
+import { channel, freightFrame, storagePhase, deliveryTime, vaultEntry, reader, scanEnd, pickupStart } from './freight.js';
 import { chair, observation, rooms, turnstile, controls, desk } from '../shift/sorting/layout.json';
 import { sightCells } from '../../shared/ren/sight-cells';
 import { PostGuard, PostObserver, PatrolRoute, stepNoise } from '../../entities/shift';
@@ -8,7 +8,7 @@ import { createRenControls } from '../../shared/ren/controls';
 import { approachWalk, createWalkHold, walkHoldLabel } from '../../shared/ren/walk-hold';
 import { roomGesture, wheelFactor } from '../../shared/ren/room-gesture.ts';
 // One simulation per page or test, no campaign persistence.
-export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkMemory, walkPrefix, joinWalk }, icons, runner, deck, menu) {
+export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkMemory, walkPrefix, joinWalk }, runner, deck, menu) {
   const c = document.querySelector('canvas'), g = c.getContext('2d');
   const kinds = ['door', 'vent', 'rail'],
     proj = ([x, y]) => [(x - y) * Math.SQRT1_2, ((x + y) * Math.SQRT1_2) / 2],
@@ -55,26 +55,8 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     g.stroke();
   }
 
-  const circuits = [
-    [
-      [1, 2],
-      [6, 2],
-      [6, 5],
-      [3, 5],
-      [6, 5],
-      [6, 2],
-      [1, 2]
-    ],
-    [
-      [-2, -6],
-      [-2, -8],
-      [1, -8],
-      [1, -7],
-      [1, -8],
-      [-2, -8],
-      [-2, -6]
-    ]
-  ];
+  const circuits = [rooms.sorting,rooms.vault].map(({patrol})=>[...patrol,patrol[0]]);
+  const vault = rooms.vault;
   const {post:postArea,breaker,power} = rooms.sorting.fixtures;
   const cells = (rect,height) => [...grid([rect])].map(k=>[...k.split(',').map(Number),height]);
   const station = cells(postArea,1);
@@ -82,7 +64,10 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
   const insidePost = ([x,y]) => x>=postArea[0]-.5 && x<=postArea[1]+.5 && y>=postArea[2]-.5 && y<=postArea[3]+.5;
   const fixtures = [
     [...fittings,...station],
-    [...m.stock, [...m.pc, 1], [...m.key, 1]]
+    [...vault.stock.map(({x,y,count})=>[x,y,count]),
+      ...cells(vault.fixtures.receiver,1),
+      // Adjacent faces of this solid machine share an edge, with no sight slit.
+      ...cells(vault.fixtures.inspection,2).map(cell=>[...cell,.5])]
   ];
   let dark = false, patrols, posts, observer, reporting;
   const live = () => staff.state === 'sit';
@@ -142,12 +127,12 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     const dx = Math.cos(a) || 1e-8,
       dy = Math.sin(a) || 1e-8;
     let far = range;
-    for (let [x, y, height] of items) {
+    for (const [x, y, height, half = .48] of items) {
       if (height < 2 && !low) continue;
-      const l = (x - 0.48 - h[0]) / dx,
-        r = (x + 0.48 - h[0]) / dx,
-        u = (y - 0.48 - h[1]) / dy,
-        d = (y + 0.48 - h[1]) / dy;
+      const l = (x - half - h[0]) / dx,
+        r = (x + half - h[0]) / dx,
+        u = (y - half - h[1]) / dy,
+        d = (y + half - h[1]) / dy;
       const from = Math.max(Math.min(l, r), Math.min(u, d));
       if (from >= 0 && from < far && from <= Math.min(Math.max(l, r), Math.max(u, d))) far = from;
     }
@@ -229,7 +214,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     visible,
     loc,
     zone;
-  let message = '', messageUntil, panel, muted = false, viewport, startTime;
+  let message = '', messageUntil, panel, muted = false, viewport;
   const note = text => { message = text; messageUntil = time + 3.5; };
   const hidden = () => same(pos, hole);
   function reset() {
@@ -287,9 +272,8 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
   function prefix() {
     return walkPrefix(point(pos), steps.map(point), !run && memory.owns(steps)).map(pair);
   }
-  function plan(points, allow=false, avoid) {
+  function plan(points, allow=false, avoid, keep=prefix()) {
     if (inTransit()) return;
-    const keep = prefix();
     let a = keep.at(-1) ?? pos;
     const leg = [];
     try {
@@ -353,7 +337,9 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     toggle() { low = !low; },
     interact: order,
   });
-  let job, elapsed, task, branch, seenOnce, painted;
+  let job, elapsed, task, branch, seenOnce, painted, requested;
+  const storage = () => job==='vault' ? storagePhase(elapsed,requested) : undefined;
+  const available = () => storage()==='early' || storage()==='ready';
   const intercepting = () => job === 'transfer' && branch === 'scanner';
   const scannerReady = () => job === 'hold' && (staff.state === 'generator' || staff.state === 'fix');
   const consoleCell = controls.scan;
@@ -362,16 +348,17 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     job = next;
     elapsed = 0;
     // A parcel changing stage must not cancel an independent walk to the breaker.
-    if (task !== 'cut' || next === 'intro' || finished()) task = '';
+    if (task !== 'cut' || next === 'first' || finished()) task = '';
     painted = '';
     note('');
   }
   let staff, regular, number, signal, switchedAt;
   const restoreTime = 7.5;
+  const parcelInterval = 12.5;
   const canCut = () => signal === 'ready' && !zone && !finished() && !intercepting();
   function resetStaff() {
     staff = { p: chair, way: [], state: 'sit', clock: 0, walk: 0, face: 1 };
-    regular = -1;
+    regular = 0;
     number = 0;
     signal = 'ready';
     switchedAt = -Infinity;
@@ -482,25 +469,23 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
   function initJob() {
     resetStaff();
     branch = '';
+    requested = false;
     seenOnce = false;
-    startTime = undefined;
-    stage('intro');
-  }
-  function startLoad() {
-    startTime = time;
-    stage('incoming');
+    stage('first');
   }
   function order(what) {
     if (what === 'cut' && !canCut()) return;
     if (what === 'scan' && !scannerReady()) return;
-    if (what === 'take' && job !== 'vault') return;
+    if (what === 'take' && !available()) return;
+    if (what === 'request' && (storage()!=='stored' || task==='request')) return;
     if (what === 'exit' && job !== 'carry') return;
-    if (zone !== Number(what === 'take')) {
+    if (zone !== Number(what === 'take' || what === 'request')) {
       note('Сначала вернись в нужное помещение.');
       return;
     }
     if (!camera.settled) return;
-    const obj = what === 'cut' ? controls.cut : what === 'exit' ? m.lift : what === 'scan' ? consoleCell : m.key;
+    const obj = what === 'cut' ? controls.cut : what === 'exit' ? m.lift : what === 'scan' ? consoleCell :
+      what === 'request' ? vault.terminal.approach : m.key;
     const [x, y] = obj;
     const targets =
       what !== 'take'
@@ -511,10 +496,20 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
             [x + 1, y],
             [x, y - 1]
           ];
+    // A pickup tap can finish a walk around the island without cutting back
+    // across the opposite aisle. Keep the actual gesture path, including bends.
+    const [left,right,back,front] = vault.fixtures.inspection;
+    const [u,v] = steps.at(-1) ?? pos;
+    const flank = u>=left-1 && u<=right+1 && (v===back-1 || v===front+1);
+    const via = what==='take' && memory.owns(steps) && (flank || targets.some(p=>same(p,[u,v])));
+    const keep = via ? steps : prefix();
+    // Prefer the west pickup on equal lengths when approaching from the island.
+    if (what==='take' && (keep.at(-1) ?? pos)[0]<x)
+      [targets[0],targets[1]] = [targets[1],targets[0]];
     const options = [];
     for (let q of targets) {
       if (!(zone ? B : A).has(q.join())) continue;
-      const route = plan([q]);
+      const route = plan([q],false,undefined,keep);
       if (route) options.push(route);
     }
     options.sort((a, b) => a.length - b.length);
@@ -538,7 +533,14 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
       heading = Math.atan2(controls.panel[0]-pos[0],controls.panel[1]-pos[1]);
       branch = 'scanner';
       stage('transfer');
-    } else if (task === 'take' && job === 'vault') {
+    } else if (task==='request' && storage()==='stored' && same(pos,vault.terminal.approach)) {
+      task = '';
+      heading = Math.atan2(vault.terminal.panel[0]-pos[0],vault.terminal.panel[1]-pos[1]);
+      requested = true;
+      elapsed = 0;
+      note('К‑17 едет на приёмник.');
+    } else if (task==='take' && available() &&
+        Math.abs(pos[0]-m.key[0])+Math.abs(pos[1]-m.key[1])===1) {
       stage('carry');
     } else if (job === 'carry' && same(pos, m.lift)) {
       stage('done');
@@ -547,6 +549,12 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
   }
   function advance(dt) {
     elapsed += dt;
+    // The clamp wins a tie. A tap does not reserve the case in transit.
+    if (task==='take' && !available()) {
+      task = '';
+      steps = [];
+      note('Захват закрылся. Кейс уходит в стеллаж.');
+    }
     if (job === 'incoming' && elapsed >= 4.5) {
       stage('hold');
       chooseWork();
@@ -562,9 +570,14 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     }
     if (regular >= 0) {
       regular += dt;
-      if (regular >= 12.5) {
-        regular -= 12.5;
+      if (regular >= parcelInterval - 1e-9) {
         number++;
+        const remainder = Math.max(0,regular-parcelInterval);
+        if (job === 'first') {
+          stage('incoming');
+          elapsed = remainder;
+          regular = -1;
+        } else regular = remainder;
       }
     }
     resolveTask();
@@ -572,6 +585,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
   function jobPanel() {
     const key = [
       job,
+      storage(),
       task,
       zone,
       branch,
@@ -585,13 +599,10 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
       painted = key;
       let code, title, desc, first;
       switch (job) {
-        case 'intro':
-          code = 'ЗАДАНИЕ   /   К-17';
-          title = 'Первый в партии';
-          desc = signal === 'spent' ? 'Свет восстановлен. К‑17 придёт первым.' : signal === 'pending'
-            ? 'Оператор у генератора. К‑17 придёт первым.'
-            : 'Рэн, первым придёт К‑17 без накладной. Отвлеки оператора заранее или забери жёлтый кейс из №09. Выход через лифт.';
-          first = ['Встретить партию', startLoad];
+        case 'first':
+          code = 'ЛИНИЯ 01   /   ПРИЁМКА';
+          title = 'К‑17 идёт вторым';
+          desc = 'Первый груз уйдёт в район 12. Следом придёт жёлтый кейс без накладной.';
           break;
         case 'incoming':
           code = 'К-17   /   ПРИЁМКА';
@@ -623,12 +634,20 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
               : 'Рэн запускает ленту и забирает кейс за сканером.';
           break;
         case 'vault':
-          code = 'К-17   /   НА ХРАНЕНИИ';
-          title = zone ? 'Приёмник №09' : 'Кейс в хранилище';
-          desc = zone
-            ? 'Кейс на приёмной тумбе. Нажми на него, когда будешь готов.'
-            : 'Кейс останется за стеной. Найди путь внутрь. Спешить некуда.';
-          if (zone && !task) first = ['Забрать кейс', () => order('take')];
+          code = 'К-17   /   ХРАНИЛИЩЕ №09';
+          if (storage()==='stored') {
+            title = 'Кейс в стеллаже';
+            desc = zone ? 'Запроси К‑17 на пульте острова' : 'Найди вход в №09';
+            if (zone && !task) first = ['Запросить К‑17', () => order('request')];
+          } else if (available()) {
+            title = zone ? 'Приёмник №09' : 'Кейс в хранилище';
+            desc = !zone ? 'Найди вход в №09' : requested
+              ? 'К‑17 ждёт на приёмнике' : 'Забери К‑17 до закрытия захвата';
+            if (zone && !task) first = ['Забрать кейс', () => order('take')];
+          } else {
+            title = requested ? 'Выдача К‑17' : 'Кейс на хранение';
+            desc = requested ? 'Подойди к приёмнику' : 'Дождись остановки каретки';
+          }
           break;
         case 'carry':
           code = 'К-17   /   У РЭНА';
@@ -659,15 +678,13 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
           (24 + number) +
           '  ·  ' +
           (regular < 4.1 ? 'Автопроверка' : regular < deliveryTime.district ? 'В район 12' : 'Доставлено в район 12')
-        : job === 'intro'
-          ? 'Линия 01  ·  Ожидание'
-          : finished()
-            ? 'Смена завершена'
-            : signal === 'pending'
-              ? 'Оператор у генератора'
-              : job === 'hold'
-                ? 'Оператор у линии'
-                : 'К-17  ·  Первая посылка';
+        : finished()
+          ? 'Смена завершена'
+          : signal === 'pending'
+            ? 'Оператор у генератора'
+            : job === 'hold'
+              ? 'Оператор у линии'
+              : 'К-17  ·  Без накладной';
       panel = {code, title, desc, first, flow, restoring:signal === 'pending'};
     }
     return panel;
@@ -679,7 +696,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
       selecting: selecting() ? walkHoldLabel(!!aim) : '',
       canResume: memory.canResume, canStop: !inTransit(),
       threat:threat(), finished:finished(), panel:jobPanel(), job, message:time < messageUntil ? message : '', low, dark, paused:!run, muted,
-      time:startTime === undefined ? 0 : Math.floor(time-startTime), zone:camera.weight(1)>.5 ? 1 : 0,
+      time:Math.floor(time), zone:camera.weight(1)>.5 ? 1 : 0,
       hidden:hidden(), visible, moving:steps.length>0, manual:zoom!==1 || dx!==0 || dy!==0,
       breakerNearby:!zone && Math.hypot(pos[0]-controls.cut[0],pos[1]-controls.cut[1])<=1,
       breakerLocked:signal!=='ready',
@@ -707,7 +724,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     stroke([corner(-.38,.05),corner(.03,-.36)],'#c4faff9c',.033);
     stroke([corner(-.37,.22),corner(.14,-.29)],'#c4faff64',.016);
   }
-  function conveyor(frame) {
+  function conveyor(frame, queue) {
     const { carrier, retracted, transfer, target, carton, dispatch } = frame;
     deck.part(g,'dispatch',dispatch);
     deck.part(g, 'transfer', transfer);
@@ -724,7 +741,20 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     };
     const behindDoor = target && target[1]===ey && target[0]<portal;
     if (!behindDoor) shutters();
-    if (target) deck.part(g, 'K_17', target);
+    if (frame.carriage) deck.part(g,'carriage',frame.carriage);
+    const onReceiver = target && target[0]===m.key[0] && target[1]===m.key[1];
+    if (target && !onReceiver) deck.part(g,'K_17',target);
+    // The entire raised receiver occludes actors behind it, even when empty.
+    // Below deck it stays under the grates, behind the shutters and facade.
+    const receiver = () => {
+      if (queue) deck.part(g,'riser',frame.riser);
+      deck.part(g,'jaw_1',frame.farJaw);
+      if (onReceiver) deck.part(g,'K_17',target);
+      deck.part(g,'jaw1',frame.nearJaw);
+    };
+    if (queue) queue.add(point(m.key),receiver);
+    else receiver();
+    if (frame.phase==='stored') deck.part(g,'requestLight');
     if (carton) deck.part(g, 'districtcargo', carton);
     if (behindDoor) shutters();
     if (!retracted) farLeaf();
@@ -779,8 +809,9 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     g.lineCap = 'round';
     deck.shaft(g);
     deck.vault(g, dark);
-    const freight = freightFrame(job, branch, elapsed, regular);
-    deck.part(g, 'riser', freight.riser);
+    const freight = freightFrame(job, branch, elapsed, regular, requested);
+    const raisedReceiver = front===0 && freight.riser[2]>0;
+    if (!raisedReceiver) deck.part(g,'riser',freight.riser);
     deck.sorting(g, dark);
     deck.overlays.forEach((drawCells, i) => {
       g.globalAlpha = i ? reveal : 1 - t;
@@ -798,56 +829,30 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
       stroke(route, '#8effea', 0.073, [0.17, 0.145]);
       if (shown.length) marker(shown.at(-1), '#70ffdf', 0.16);
     }
-    conveyor(freight);
+    const queue = runner.queue();
+    conveyor(freight,raisedReceiver ? queue : null);
     if (!topView) {
       g.globalAlpha = front;
-      // Leave the physical cargo opening clear through both foreground passes.
-      g.save();
-      const [ex,ey] = vaultEntry;
-      const [u,v] = proj([ex,ey+.54]);
-      const [r,b] = proj([ex,ey-.54]);
-      g.beginPath();
-      g.rect(-10,-12,22,22);
-      const sill = -channel.level*.866;
-      g.moveTo(u,v+sill);
-      g.lineTo(r,b+sill);
-      g.lineTo(r,b+sill-.84);
-      g.lineTo(u,v+sill-.84);
-      g.closePath();
-      g.clip('evenodd');
-      g.drawImage(icons.gate, -10, -12, 22, 22);
-      g.drawImage(icons.wing, -10, -12, 22, 22);
-      g.restore();
-      if (reveal < 1) {
-        const roof = [
-          [-2.93, -4.13],
-          [0.1, -5.64],
-          [2.28, -4.57],
-          [-0.75, -3.04],
-          [-2.93, -4.13]
-        ];
-        stroke(roof, '#19364b', 0.06);
-        g.fillStyle = '#132838';
-        g.fill();
-        for (let j = 1; j < 5; j++)
-          stroke(
-            [
-              [-2.93 + j * 0.6, -4.13 - j * 0.3],
-              [-0.75 + j * 0.6, -3.04 - j * 0.3]
-            ],
-            '#254356',
-            0.038
-          );
-      }
+      deck.vaultFront(g, dark);
       g.globalAlpha = 1;
     }
     const actorOpacity = p => hidden() || shaft ? 1 : runner.actorOpacity(pos,p,low);
     function guard(pt, i) {
       if (topView) return marker(pt, '#ff7857', 0.32);
       g.save();
-      g.globalAlpha = (i ? reveal : 1) * actorOpacity(pt);
+      const opacity = (i ? reveal : 1) * actorOpacity(pt);
+      g.globalAlpha = opacity;
+      // Fade only the overlapping patrol sprite, keeping its alert above the load.
+      if (i && freight.target && freight.target[2] >= 0 && pt[0]+pt[1] >= freight.target[0]+freight.target[1]) {
+        const [x,y] = project(freight.target);
+        const [gx,gy] = project(pt);
+        const dy = gy-y+freight.target[2]+.3;
+        const overlap = ease((.79-Math.abs(x-gx))/.44)*ease((dy+.32)/.5)*ease((2.26-dy)/.58);
+        g.globalAlpha = Math.min(opacity, (1-.76*overlap)*reveal);
+      }
       const npc = patrols[i];
       runner.guard(g, i, pt, time, s, dark, npc);
+      g.globalAlpha = opacity;
       awareness(pt,npc,!!(npc.pursuit && !npc.pursuit.lost));
       g.restore();
     }
@@ -871,38 +876,6 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
         }
       }
     }
-    if (!topView)
-      for (const [i, pt] of m.vent.entries()) {
-        if (i && !reveal) continue;
-        const [x, y] = proj(pt);
-        g.save();
-        g.translate(x, y - 0.1);
-        g.globalAlpha = i ? reveal : 1 - t;
-        stroke(
-          [
-            [-0.59, 0],
-            [0, -0.3],
-            [0.59, 0],
-            [0, 0.3],
-            [-0.59, 0]
-          ],
-          '#8affea',
-          0.058
-        );
-        g.fillStyle = '#063342';
-        g.fill();
-        for (let n of [-0.16, 0, 0.16])
-          stroke(
-            [
-              [-0.18 + n, 0.09 + n / 2],
-              [0.18 + n, -0.09 + n / 2]
-            ],
-            '#79e4e6',
-            0.054
-          );
-        g.restore();
-      }
-    const queue = runner.queue();
     const [cx,cy] = observation.lens;
     const [mx,my] = observation.monitor;
     queue.add({x:cx,y:cy},()=>deck.part(g,live()?'cctvLive':'cctv'));
@@ -971,7 +944,11 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
       if (scannerReady()) return ren.interact('scan');
       return note(signal === 'spent' ? 'Свет уже восстановлен.' : 'Оператор занят проверкой К‑17.');
     }
-    if (zone && job === 'vault' && near(m.key, 0.87, 0.75)) return ren.interact('take');
+    if (zone && storage()==='stored' && near(vault.terminal.panel,2.24,.67))
+      return ren.interact('request');
+    // The projected rack-side turn is only 0.71 units to the right of K-17.
+    if (zone && job === 'vault' && near(m.key, .87, .75) &&
+        (topView || Math.abs(u-loc.project(m.key)[0]) < .61)) return ren.interact('take');
     if (!zone && job === 'carry' && near(m.lift, 0.05, 0.67)) return ren.interact('exit');
     const grate = channel.grates.find(p => near(p,0,.13));
     if (grate && (zone ? B : A).has(grate.join())) return ren.move(point(grate));
@@ -1143,7 +1120,6 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
   return {
     update,
     reset,
-    startLoad,
     moveTo,
     order,
     home,
@@ -1174,7 +1150,7 @@ export function createMission(document, m, { gridRoute, cellKey, walkStep, WalkM
     visibleCells,
     snapshot() {
       const view = camera.manual, cam = camera.weight(1), cover = camera.opacity('vaultFront');
-      return { job, guards:patrols.map(p=>({pos:p.pos,heading:p.heading,sound:p.sound,
+      return { job, storage:storage(), task, guards:patrols.map(p=>({pos:p.pos,heading:p.heading,sound:p.sound,
         suspicion:p.suspicion,visible:p.visible,last:p.pursuit?.last,grip:p.pursuit?.grip})), staff: staff.state, operator: [...staff.p], signal,
         watch:{inside:insidePost(staff.p),heard:observer.sound,live:live(),visible:observer.visible,suspicion:observer.suspicion,reporting}, zone, cam, cover, regular, number, pos, steps, drag:input.drag ?? null, view, loc };
     }

@@ -127,6 +127,38 @@
       1.17
     ]
   },
+  "carriage": {
+    "room": "vault",
+    "at": [
+      0.0,
+      -9.93,
+      -0.71
+    ]
+  },
+  "jaw_1": {
+    "room": "vault",
+    "at": [
+      0.0,
+      -7.51,
+      0.7
+    ]
+  },
+  "jaw1": {
+    "room": "vault",
+    "at": [
+      0.0,
+      -6.49,
+      0.7
+    ]
+  },
+  "requestLight": {
+    "room": "vault",
+    "at": [
+      -2.0,
+      -7.0,
+      2.15
+    ]
+  },
   "riser": {
     "room": "vault",
     "at": [

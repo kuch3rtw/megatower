@@ -1,5 +1,5 @@
 import plan from '../src/pages/shift/sorting/layout.json';
-import { freightFrame } from '../src/pages/sorting/freight.js';
+import { freightFrame, storageTime, storagePhase } from '../src/pages/sorting/freight.js';
 import { walkStep, WalkMemory, walkPrefix, joinWalk } from '../src/entities/shift/model/walk.ts';
 import { gridRoute, cellKey } from '../src/entities/shift/model/grid-route.ts';
 import { test, vi } from 'vitest';
@@ -23,19 +23,44 @@ function fixture(menu,view) {
   };
   const actor = {hit:()=>false,anchor:()=>({x:0,y:0,scale:1}),reset(){}};
   const mission = createMission({ querySelector: () => screen }, m,
-    { gridRoute, cellKey, walkStep, WalkMemory, walkPrefix, joinWalk }, {}, view?.actor ?? actor, view?.deck, menu);
+    { gridRoute, cellKey, walkStep, WalkMemory, walkPrefix, joinWalk }, view?.actor ?? actor, view?.deck, menu);
   return { ...mission, handlers, c: screen };
 }
+test('the first carton starts automatically, K-17 is next and a restart resets both clocks',()=>{
+  const g=operatorRun();
+  for(let run=0;run<2;run++){
+    assert.equal(g.hud().time,0);
+    assert.equal(g.hud().panel.first,undefined);
+    assert.equal(g.snapshot().regular,0);
+    g.ticks(42);
+    const {job,regular}=g.snapshot();
+    const frame=freightFrame(job,'',regular,regular);
+    assert(frame.carton && !frame.target);
+    assert.equal(frame.head,'opticsPass');
+    g.toggleRun();g.ticks(100);
+    assert.equal(g.snapshot().regular,regular);
+    g.toggleRun();g.ticks(82);
+    assert.equal(g.snapshot().job,'first');
+    g.ticks(1);
+    assert.equal(g.snapshot().job,'incoming');
+    assert.equal(g.snapshot().regular,-1);
+    assert.equal(g.snapshot().number,1);
+    g.ticks(46);
+    assert.equal(g.snapshot().job,'hold');
+    g.reset();
+  }
+});
+
 test('routing K-17, operator shifts and extraction via every crossing', () => {
-  const { reset, startLoad, update, snapshot, moveTo, order, toggleLow } = fixture();
+  const { reset, update, snapshot, moveTo, order, toggleLow } = fixture();
 
   function wait(seconds) {
     for (let i = 0; i < seconds * 30; i++) update(1 / 30);
   }
   reset();
-  startLoad();
+
   const states = new Set();
-  for (let j = 0; j < 800; j++) {
+  for (let j = 0; j < 1250; j++) {
     update(1 / 30);
     states.add(snapshot().staff);
   }
@@ -49,13 +74,12 @@ test('routing K-17, operator shifts and extraction via every crossing', () => {
     reset();
     assert.equal(snapshot().staff, 'sit');
     if (option === 'blackout' || option === 'during') {
-      wait(15.6); // Cross after the patrol passes the junction.
+      wait(7.5); // Cross after the patrol passes the junction.
       order('cut');
       wait(option === 'blackout' ? 3.4 : 1.8);
       assert.equal(snapshot().staff,option === 'blackout' ? 'rise' : 'sit');
     }
-    startLoad();
-    wait(5.5);
+    wait(option==='blackout'?7.1:option==='during'?8.7:18);
     assert.equal(snapshot().job, 'hold');
     assert.equal(snapshot().regular, -1);
     if (option === 'blackout' || option === 'during') {
@@ -70,13 +94,13 @@ test('routing K-17, operator shifts and extraction via every crossing', () => {
       assert.equal(snapshot().job,'done',option);
       continue;
     }
-    wait(150);
+    wait(132);
     assert.equal(snapshot().staff, 'sit');
     assert(snapshot().number > 8);
     // Wait for the patrol to pass, then keep moving instead of standing
     // beside the scanner for 18 seconds after every command.
 
-    wait({bridge:.5,rails:11,shaft:1}[option]);
+    wait({bridge:1.5,rails:2.4,shaft:0}[option]);
     function arrive(delay) {
       for (let i=0; i<900 && snapshot().steps.length; i++) update(1/30);
       wait(delay);
@@ -93,6 +117,15 @@ test('routing K-17, operator shifts and extraction via every crossing', () => {
     arrive(.4);
     assert.equal(snapshot().zone, 1);
     assert.equal(snapshot().cam, 1);
+    assert.equal(snapshot().storage,'stored');
+    toggleLow();
+    order('request');
+    arrive({bridge:10.2,rails:7.5,shaft:6}[option]);
+    assert.deepEqual(snapshot().pos,plan.rooms.vault.terminal.approach);
+    assert.equal(snapshot().storage,'ready');
+    toggleLow();
+    assert(moveTo([[-1,-6]]));
+    wait(.1);
     order('take');
     arrive(.1);
     assert.equal(snapshot().job, 'carry');
@@ -339,16 +372,16 @@ test('the breaker requires a walk and stops with the game clock', () => {
   assert.deepEqual(snapshot().pos,m.lift);
   toggleRun();
   for(let i=0;i<40;i++) update(.1);
-  assert.equal(hud().time,0);
+  assert.equal(hud().time,11);
   assert(hud().dark && !hud().canCut && hud().breakerLocked && hud().breakerNearby);
-  hud().panel.first[1]();
+  assert.equal(hud().panel.first,undefined);
   update(1.5);
-  assert.equal(hud().time,1);
+  assert.equal(hud().time,12);
   toggleRun();
   update(4);
-  assert.equal(hud().time,1);
+  assert.equal(hud().time,12);
   reset();
-  assert.equal(hud().job,'intro');
+  assert.equal(hud().job,'first');
 });
 
 function controls() {
@@ -375,13 +408,13 @@ function controls() {
 
 test('stop holds the exact position, the line keeps running and only another tap opens the menu',()=>{
   const g=controls();
-  g.startLoad();
+
   g.tap([4,8]);
   g.update(.1);
   const {pos,steps}=g.snapshot();
   assert.equal(g.self(),undefined);
   assert(g.hud().canResume);
-  g.update(5);
+  g.update(12.5); g.update(5);
   assert.equal(g.snapshot().job,'hold');
   assert.deepEqual(g.snapshot().pos,pos);
   g.self().toggle();
@@ -431,7 +464,7 @@ test('holding pauses only the preview, preserves a manual pause and appends the 
   vi.useFakeTimers();
   try {
     const g=controls();
-    g.startLoad();
+
     g.moveTo([[6,9]]);
     g.send('down',[4,8]);
     vi.advanceTimersByTime(249);
@@ -442,7 +475,7 @@ test('holding pauses only the preview, preserves a manual pause and appends the 
     assert(g.hud().selecting);
     g.update(6);
     assert.deepEqual(g.snapshot().pos,pos);
-    assert.equal(g.snapshot().job,'incoming');
+    assert.equal(g.snapshot().job,'first');
     g.send('cancel',[4,8]);
     assert.deepEqual(g.snapshot().steps,steps);
     assert(!g.hud().paused && !g.hud().selecting);
@@ -465,7 +498,7 @@ test('the scanner requires distraction and an interrupted approach never takes t
   const g=operatorRun();
   g.ticks(94);
   g.moveTo([plan.controls.cut]); g.ticks(41);
-  g.startLoad();
+
   for(let i=0;i<55;i++) g.update(.1);
   g.tap([3.48,4],1.22);
   assert(!g.hud().moving);
@@ -485,7 +518,7 @@ test('the scanner requires distraction and an interrupted approach never takes t
 test('one scanner tap plays the gesture, advances K-17 and picks up without a second order',()=>{
   const g=controls();
   const ticks = n => { for(let i=0;i<n;i++) g.update(.1); };
-  ticks(75); g.order('cut'); ticks(41); g.startLoad(); ticks(46);
+  ticks(127); g.order('cut'); ticks(87);
   g.tap([3.48,4],1.22);
   ticks(24);
   assert.equal(g.snapshot().job,'transfer');
@@ -584,8 +617,7 @@ test('a seated operator sees over the desk, with a safe lift and a low bypass',(
 
 test('the operator turns to a nearby step after crossing the turnstile',()=>{
   const g=operatorRun();
-  g.ticks(30);
-  g.startLoad();
+  g.ticks(125);
   g.ticks(50);
   g.moveTo([[4,7]]);
   g.until(s=>s.watch.heard);
@@ -614,14 +646,14 @@ test('the patrol recognises, reacts, then holds Ren before detention, even witho
   game.update(1);
   assert.deepEqual(game.snapshot().guards,end);
   game.hud().panel.first[1]();
-  assert.equal(game.snapshot().job,'intro');
+  assert.equal(game.snapshot().job,'first');
   assert.deepEqual(game.snapshot().guards,fixture().snapshot().guards);
 });
 
 test('turning out of view leaves the guard at the last witnessed location and the line keeps running',()=>{
   const game=fixture();
   for(let i=0;i<20;i++) game.update(.1);
-  game.startLoad();
+
   game.moveTo([[6,5]]);
   for(let i=0;i<60 && game.hud().threat!=='Погоня';i++) game.update(.1);
   assert.equal(game.hud().threat,'Погоня');
@@ -640,6 +672,7 @@ test('turning out of view leaves the guard at the last witnessed location and th
   assert.notDeepEqual([last.x,last.y],m.lift);
   assert.equal(game.snapshot().guards[0].last,undefined);
   assert.deepEqual(game.snapshot().pos,m.lift);
+  for(let i=0;i<125;i++)game.update(.1);
   assert.equal(game.snapshot().job,'vault');
 });
 
@@ -648,16 +681,22 @@ test('floor highlights sample both posts, update for posture and power, and neve
   const cells=i=>game.visibleCells(i).map(({p})=>[p.x,p.y].join());
   const before=game.snapshot().guards;
   assert(cells(0).includes('5,1'));
-  assert(cells(1).includes('1,-7'));
+  assert(cells(1).includes('2,-9'));
   assert(!cells(0).includes('4,1')); // low cargo
   assert(!cells(0).includes('9,3')); // breaker
   game.toggleLow();
   assert(!cells(0).includes('5,1'));
-  assert(!cells(1).includes('1,-7'));
+
   game.toggleLow();
   assert(cells(0).includes('6,0'));
   assert.deepEqual(game.snapshot().guards,before);
-  for(let i=0;i<75;i++) game.update(.1);
+  // One second into the new patrol the low receiver shields the south aisle.
+  for(let i=0;i<10;i++) game.update(.1);
+  assert(cells(1).includes('0,-6'));
+  game.toggleLow();
+  assert(!cells(1).includes('0,-6'));
+  game.toggleLow();
+  for(let i=10;i<75;i++) game.update(.1);
   game.order('cut');
   for(let i=0;i<40;i++) game.update(.1);
   assert(game.hud().dark && !cells(0).includes('6,0'));
@@ -731,21 +770,18 @@ test('arriving before K-17 does not reset delivery or queue an early pickup', ()
   const game=fixture();
   game.reset();
 
-  game.startLoad();
   const ticks = n => { for(let i=0;i<n;i++) game.update(.1); };
-  ticks(102);
+  ticks(236);
   game.moveTo([[1,-5]]);
   ticks(84);
-  game.moveTo([[-1,-5]]);
-  ticks(9);
   assert.equal(game.snapshot().zone,1);
   assert.equal(game.snapshot().job,'transfer');
   game.order('take');
-  ticks(10);
+  ticks(15);
   assert.equal(game.snapshot().job,'vault');
   assert.equal(game.snapshot().steps.length,0);
   game.order('take');
-  ticks(10);
+  ticks(8);
   assert.equal(game.snapshot().job,'carry');
 });
 
@@ -871,23 +907,56 @@ test('scanner signals only after the sweep and resets between parcels',()=>{
   }
 });
 
+function drawOrder(order,recordGuard=()=>{}){
+  const noop=()=>{};
+  return fixture(undefined,{
+    context:new Proxy({}, {get:(obj,key)=>obj[key] ?? noop}),
+    actor:{queue:depthQueue,reset:noop,draw:noop,operator:noop,guard:(g,i)=>{order.push('guard'+i);recordGuard(g,i);},
+      actorOpacity:()=>1},
+    deck:{shaft:noop,vault:noop,vaultFront:noop,sorting:noop,overlays:[],part:(_,name)=>order.push(name)}
+  });
+}
+
+test('the raised case and jaws pass in front of the rear patrol and remain readable from the aisle',()=>{
+  const order=[];
+  let alpha;
+  const g=drawOrder(order,(ctx,i)=>{if(i===1)alpha=ctx.globalAlpha;});
+  const ticks=n=>{while(n-->0)g.update(.1);};
+  ticks(60);g.moveTo([[1,-5]]);ticks(84);g.moveTo([[-4,-7]]);ticks(181);
+  const check=()=>{
+    order.length=0;
+    assert.equal(g.snapshot().storage,'early');
+    g.render();
+    assert(order.includes('guard1') && order.includes('K_17'));
+    assert(order.indexOf('jaw_1')<order.indexOf('K_17'));
+    assert(order.indexOf('K_17')<order.indexOf('jaw1'));
+  };
+  check();
+  assert(order.indexOf('guard1')<order.indexOf('K_17'));
+  assert.equal(alpha,1);
+  ticks(15);
+  check();
+  assert(order.indexOf('guard1')>order.indexOf('K_17'));
+  assert(alpha>0 && alpha<1);
+  ticks(67);
+  assert.equal(g.snapshot().storage,'stored');
+  order.length=0;
+  g.render();
+  assert(order.indexOf('guard1')<order.indexOf('riser'));
+  assert(order.indexOf('riser')<order.indexOf('jaw1'));
+});
+
 test('retracted far leaf is behind both loads and the scanner follows actor depth',()=>{
   const order=[];
-  const noop=()=>{};
-  const mission=fixture(undefined,{
-    context:new Proxy({}, {get:()=>noop}),
-    actor:{queue:depthQueue,reset:noop,draw:noop,operator:noop,guard:(_,i)=>order.push('guard'+i),
-      actorOpacity:()=>1},
-    deck:{shaft:noop,vault:noop,sorting:noop,overlays:[],part:(_,name)=>order.push(name)}
-  });
+  const mission=drawOrder(order);
   const before=(a,b)=>assert(order.includes(a) && order.indexOf(a)<order.indexOf(b),order.join(','));
-  mission.startLoad();
+
   const sides=new Set(), loads=new Set();
   const {scanner,scanTravel,crawl:[,row]}=plan.line;
-  for(let i=1;i<=26*30;i++){
+  for(let i=1;i<=40*30;i++){
     mission.update(1/30);
     const {regular,guards}=mission.snapshot();
-    const feed=regular>=0?regular:i/30;
+    const feed=regular>=0?regular:i/30-12.5;
     if(feed<.4 || feed>5.5) continue;
     order.length=0;
     mission.render();
@@ -926,7 +995,7 @@ function operatorRun() {
 test('generator repair is finite, runs once and leads directly to the waiting scanner',()=>{
   const g=operatorRun();
   g.ticks(68);
-  g.tap(plan.controls.disconnect,1.08); g.ticks(41); g.startLoad();
+  g.tap(plan.controls.disconnect,1.08); g.ticks(41);
   g.moveTo([m.lift]);
   g.until(s=>s.staff==='fix');
   assert.deepEqual(g.snapshot().operator,plan.controls.restore);
@@ -956,20 +1025,16 @@ test('generator repair is finite, runs once and leads directly to the waiting sc
   assert.equal(g.snapshot().job,'vault');
   g.reset();
   assert.equal(g.snapshot().signal,'ready');
-  assert.equal(g.snapshot().regular,-1);
+  assert.equal(g.snapshot().regular,0);
 });
 
-test('early blackout expires even without a load, and a new hold redirects the returning worker',()=>{
-  for (const delay of [50,67,103,500]) {
+test('the second parcel finds the operator at the generator or already returning from an early repair',()=>{
+  for (const delay of [0,70]) {
     const g=operatorRun();
-    g.ticks(68);g.order('cut');g.ticks(41);
-    g.moveTo([m.lift]);g.ticks(delay);
-    if(delay===500) assert.equal(g.snapshot().staff,'sit');
-    g.startLoad();
+    g.ticks(delay);g.order('cut');g.ticks(41);
+    g.moveTo([m.lift]);
     g.until(s=>s.job==='hold');
-    if(delay===67) assert.equal(g.snapshot().staff,'fix');
-    if(delay===103) assert.equal(g.snapshot().staff,'check');
-    if(delay===500) assert.equal(g.snapshot().staff,'rise');
+    assert.equal(g.snapshot().staff,delay===0 ? 'check' : 'fix');
     g.until(s=>s.job==='vault');
     assert.equal(g.snapshot().staff,'sit');
     assert.equal(g.snapshot().signal,'spent');
@@ -980,7 +1045,7 @@ test('a blackout preempts inspection but cannot reverse a committed delivery',()
   for(const interrupt of [true,false]){
     const g=operatorRun();
     g.ticks(128);g.moveTo([plan.controls.cut]);g.ticks(41);
-    g.startLoad();
+
     g.until(s=>s.staff==='inspect');
     if(!interrupt) g.until(s=>s.job==='transfer');
     g.order('cut');
@@ -998,8 +1063,8 @@ test('a blackout preempts inspection but cannot reverse a committed delivery',()
 test('restoring power cancels an approach but never rolls back a panel press',()=>{
   for(const delay of [46,95,96,97]){
     const g=operatorRun();
-    g.ticks(delay===46 ? 75 : delay===97 ? 68 : 62);
-    g.order('cut');g.ticks(41);g.startLoad();g.ticks(delay);
+    g.ticks(delay===46 ? 127 : delay===97 ? 68 : 62);
+    g.order('cut');g.ticks(41);g.ticks(delay);
     g.tap(plan.controls.panel,.92);
     assert.deepEqual(g.snapshot().steps.at(-1),plan.controls.scan);
     g.until(s=>s.signal==='spent');
@@ -1069,7 +1134,7 @@ test('same approach leaves a radio sighting only at a staffed post, hiding freez
 
 test('the line finishes a delayed case after a call and a retreat into the crawl space',()=>{
   const g=operatorRun();
-  g.ticks(68);g.order('cut');g.ticks(41);g.startLoad();g.ticks(53);
+  g.ticks(68);g.order('cut');g.ticks(41);g.ticks(53);
   g.moveTo([[4,5]]);
   g.until(s=>s.watch.reporting);
   assert.equal(g.snapshot().staff,'check');
@@ -1120,4 +1185,188 @@ test('reports interrupt drive investigation without exposing a hidden player or 
   assert(guard.pos.x>1);
   assert(!guard.visible);
   assert.equal(guard.pursuit.grip,0);
+});
+
+test('inspection blocks both post sight and highlighting across the centre seam, but leaves the rack aisle open',()=>{
+  const g=fixture();
+  const sight=vi.spyOn(PostGuard.prototype,'seesPoint');
+  try {
+    g.visibleCells(1);
+    const post=sight.mock.calls[0][0];
+    const guard=new PostGuard({x:-1,y:-7.5},-Math.PI/2);
+    for(const quiet of [true,false]){
+      for(const y of [-8,-7.5,-7]){
+        const target={x:-4,y};
+        assert(!post.clear(guard.pos,target,quiet));
+        assert(!guard.seesPoint(post,target,quiet));
+      }
+      assert(post.clear({x:-1,y:-9},{x:-4,y:-9},quiet));
+      assert(post.clear({x:-1,y:-6},{x:-4,y:-6},quiet));
+      assert(!post.clear({x:-1,y:-9},{x:-4,y:-7},quiet));
+    }
+    for(let i=0;i<60;i++)g.update(.1);
+    const cells=g.visibleCells(1).map(({p})=>[p.x,p.y].join());
+    assert(cells.includes('-4,-9'));
+    assert(!cells.includes('-4,-7'));
+  } finally { sight.mockRestore(); }
+});
+
+test('K-17 tap completes the chosen seven- or five-step aisle, even mid-step',()=>{
+  vi.useFakeTimers();
+  try {
+    for(const rack of [true,false]){
+      const g=controls();
+      const ticks=n=>{ for(let i=0;i<n;i++)g.update(.1); };
+
+      ticks(355);
+      g.toggleLow();
+      g.tap([-2.5,2],.54);
+      ticks(35);
+      g.toggleLow();
+      ticks(68);
+      g.prepareFrame();
+      g.toggleLow();
+      assert.equal(g.snapshot().storage,'stored');
+      g.tap(plan.rooms.vault.terminal.panel,2.24);
+      ticks(49);
+      assert.equal(g.snapshot().storage,'returning');
+      assert.deepEqual(g.snapshot().pos,plan.rooms.vault.terminal.approach);
+      assert.equal(g.snapshot().job,'vault');
+      g.moveTo([[-4,-7]]);
+      ticks(rack?60:64);
+      g.toggleLow();
+      const turn=[-1,rack?-9:-6];
+      if(rack){
+        g.tap(turn);
+        assert.deepEqual(g.snapshot().steps.at(-1),turn);
+        g.send('down',turn);
+        vi.advanceTimersByTime(250);
+        assert(g.hud().selecting);
+        g.send('up',turn);
+      }else g.tap(turn);
+      ticks(1);
+      g.tap(m.key,.87);
+      const route=rack
+        ? [[-4,-8],[-4,-9],[-3,-9],[-2,-9],[-1,-9],[-1,-8],[-1,-7]]
+        : [[-4,-6],[-3,-6],[-2,-6],[-1,-6],[-1,-7]];
+      assert.deepEqual(g.snapshot().steps,route);
+      ticks(route.length*4);
+      assert.equal(g.snapshot().job,'carry');
+      assert.deepEqual(g.snapshot().pos,[-1,-7]);
+    }
+  } finally { vi.useRealTimers(); }
+});
+
+test('K-17 stays supported through storage and retrieval while the district line keeps moving',()=>{
+  const {lock,parked,release}=storageTime;
+  const pose=(t,requested=false)=>freightFrame('vault','vault',t,t%12.5,requested);
+  assert.equal(storagePhase(lock-.001),'early');
+  assert.equal(storagePhase(lock),'stowing');
+  assert.equal(storagePhase(parked),'stored');
+  assert.equal(storagePhase(release-.001,true),'returning');
+  assert.equal(storagePhase(release,true),'ready');
+  assert.deepEqual(pose(parked).target,plan.rooms.vault.rack.slot);
+  assert.deepEqual(pose(0,true).target,pose(parked).target);
+  assert.deepEqual(pose(900,true).target,pose(0).target);
+  for(let i=0;i<1000;i++){
+    const t=i/100,f=pose(t);
+    const ordinary=freightFrame('carry','scanner',0,t);
+    assert.deepEqual(f.carton,ordinary.carton);
+    assert.equal(ordinary.target,null);
+    assert(f.target.every((v,k)=>Math.abs(v-pose(t+.01).target[k])<.05));
+    if(t<4.58)assert(Math.abs(f.riser[2]-f.target[2]-.01)<1e-8);
+    else assert.deepEqual(f.carriage,f.target);
+    if(t<=release)assert.deepEqual(pose(t,true).target,pose(parked-t).target);
+  }
+});
+
+test('the clamp cancels an unfinished take, not a walk through the vault',()=>{
+  for(const action of ['walk','take']){
+    const g=operatorRun();
+    g.ticks(70);g.moveTo([[1,-5]]);
+    g.ticks(84);g.moveTo([[-1,-5]]);g.ticks(8);g.moveTo([[-4,-7]]);
+    g.until(s=>s.storage==='early');
+    g.ticks(31);
+    if(action==='take')g.order('take');
+    else g.moveTo([[-4,-9]]);
+    assert(g.snapshot().steps.length);
+    g.ticks(1);
+    assert.equal(g.snapshot().storage,'stowing');
+    assert.equal(g.snapshot().task,'');
+    assert.equal(g.snapshot().steps.length===0,action==='take');
+    g.order('request');
+    assert.equal(g.snapshot().task,'');
+  }
+});
+
+test('only reaching the panel starts one request, including after stop, pause and restart',()=>{
+  const g=operatorRun();
+  g.ticks(355);g.toggleLow();g.moveTo([[-3,-1]]);
+  g.ticks(35);g.toggleLow();g.ticks(68);g.prepareFrame();
+  assert.equal(g.snapshot().storage,'stored');
+  g.order('take');
+  assert(!g.hud().moving);
+  const request=()=>g.tap(plan.rooms.vault.terminal.panel,2.24);
+  g.toggleLow();request();g.ticks(7);
+  assert.equal(g.snapshot().task,'request');
+  const step=g.snapshot().steps[0];
+  request();
+  assert.deepEqual(g.snapshot().steps[0],step);
+  g.stop();g.ticks(1);
+  assert.equal(g.snapshot().task,'');
+  assert.equal(g.snapshot().storage,'stored');
+  request();
+  g.until(s=>s.storage==='returning');
+  assert.deepEqual(g.snapshot().pos,plan.rooms.vault.terminal.approach);
+  g.ticks(30);
+  g.toggleRun(); const frozen=g.snapshot();
+  g.ticks(75);assert.deepEqual(g.snapshot(),frozen);
+  g.toggleRun();g.order('request');g.order('take');
+  g.ticks(27);
+  assert.equal(g.snapshot().storage,'ready');
+  g.ticks(135);
+  assert.equal(g.snapshot().storage,'ready');
+  assert(g.snapshot().number>frozen.number);
+  g.reset();
+  assert.equal(g.snapshot().storage,undefined);
+  assert.equal(g.snapshot().job,'first');
+});
+
+function waitWestOfIsland(){
+  const g=operatorRun();
+  g.ticks(60);g.moveTo([[1,-5]]);
+  g.ticks(84);g.moveTo([[-4,-7]]);
+  g.until(s=>s.storage==='early');
+  assert.deepEqual(g.snapshot().pos,[-4,-7]);
+  return g;
+}
+
+test('the last open tick permits pickup but arrival exactly at lock cannot take K-17',()=>{
+  for(const [delay,expected] of [[11,'carry'],[12,'vault']]){
+    const g=waitWestOfIsland();
+    g.ticks(delay);g.order('take');
+    assert.equal(g.snapshot().steps.length,5);
+    g.ticks(20);
+    assert.equal(g.snapshot().job,expected);
+    if(expected==='vault'){
+      assert.equal(g.snapshot().storage,'stowing');
+      assert(!g.hud().moving);
+    }
+  }
+});
+
+test('retrieval finishes outside the vault and the same receiver remains ready on return',()=>{
+  const g=waitWestOfIsland();
+  g.moveTo([plan.rooms.vault.terminal.approach]);
+  g.until(s=>s.storage==='stored');
+  g.order('request');
+  assert.equal(g.snapshot().storage,'returning');
+  g.moveTo([[-2,2]]);g.ticks(55);
+  assert.equal(g.snapshot().zone,0);
+  assert.equal(g.snapshot().storage,'returning');
+  g.ticks(8);
+  assert.equal(g.snapshot().storage,'ready');
+  g.moveTo([[-3,-1]]);g.ticks(25);
+  assert.equal(g.snapshot().zone,1);
+  assert.equal(g.snapshot().storage,'ready');
 });

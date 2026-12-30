@@ -25,6 +25,13 @@ for i,material in enumerate(floors):deck_finish(material,i)
 for material in [navy,steel,iron,blue,teal,gold,orange]:mill_finish(material)
 tiles={id:floor_tiles(room) for id,room in rooms.items()}
 all_tiles=set(tiles['sorting']+tiles['vault'])
+routes=json.loads(Path('src/pages/sorting/layout.json').read_text())
+bridges=set(floor_tiles({'floor':routes['bridge']}))
+store=set(floor_tiles({'floor':routes['store']}))
+assert set(tiles['vault'])-bridges==store
+doors=sorted((x,y) for x,y in store if (x,y+1) in bridges and
+             [[x,y+1],[x,y]] not in plan['closedEdges'])
+assert len(doors)==2
 groups={}
 def group(name):
     col=bpy.data.collections.new(name)
@@ -50,17 +57,23 @@ def moving(name,x,y,z):
 
 def bay(id):
     room=rooms[id]
-    bridges={(x,y) for x,y in tiles[id] if
-        (1<=x<=2 and -4<=y<0) or (x<0 and y>=0)}
     deck(tiles[id],all_tiles,bridges,plan['lift'] if id=='sorting' else None,rng,cutouts)
     perimeter(tiles[id],all_tiles,bridges,tuple(entry) if id=="vault" else None,cutouts)
     for x,y in sorted(cutouts.intersection(tiles[id])):
         box(ink,x,y,low-.29,.995,.995,.12)
         if (x,y) not in pits:
-            channel_cover(x,y,id=='vault' or x!=line['junction'][0], [x,y]==channel['window'])
+            channel_cover(x,y,y==receiver[1] if id=='vault' else x!=line['junction'][0], [x,y]==channel['window'])
     for x,y in plan['supports']:
-        if (x,y) in tiles[id]:trestle(x,y)
-    for wall in room['walls']: panel(*wall)
+        if (x,y) in tiles[id]:
+            trestle(x,y)
+            if (x,y) in bridges:bridge_support(x,y)
+    for (x,y),(_,other) in plan['closedEdges']:
+        if (x,y) in tiles[id]:footbridge_barrier(x,(y+other)/2)
+    for axis,line_at,first,last in room['walls']:
+        if axis=='y' and 'rack' in room:
+            recessed_rack(line_at,first,last,**room['rack'],label_x=plan['sign'][0],shaft=receiver[0])
+        else:
+            panel(axis,line_at,first,last)
     grate(*room['hatch'])
     assets.stock(room['stock'])
     group(id+' / structure')
@@ -109,18 +122,6 @@ def junction(x,y,z):
 
 s=bay('sorting')
 railing(plan['rail'],box,iron,gold)
-# The gate has one open lane. The service lane ends at the vent.
-for y in [-1.5,-4.5]:
-    for x in [1.53,2.47]:
-        box(iron,x,y,.43,.075,.09,.86)
-        box(mint,x,y,.89,.091,.101,.054)
-    box(steel,2,y,.74,.95,.07,.07)
-for x in [.56,1.44]:
-    box(iron,x,-1.5,.87,.113,.151,1.74)
-    box(glow,x,-1.42,1.16,.038,.019,.88)
-box(iron,1,-1.5,1.94,1.09,.135,.19)
-for y in (-1.71,-.18):
-    for x in (.57,2.43):box(mint,x,y,.73,.11,.14,.08)
 x,y=at(s['power'])
 generator(x,y)
 lamp((x+.41,y-.34,1.96),32,.52,(1,.56,.23),(x,y,.64))
@@ -241,26 +242,42 @@ moving('sorting / district cargo',6.6,jy,.17)
 briefcase(2.42,4,z)
 moving('sorting / K-17',2.42,4,z)
 v=bay('vault')
-desk(*at(v['terminal']),1)
-lightbox(plan['sign'][0],-9.31,2.27,3.83,'09','VAULT')
-for i in range(6):
-    box(gold,-1.53,-8.25+i*.42,.009,.057,.225,.018)
+inspection_island(v['inspection'],rooms['vault']['terminal'])
 for y in [-8.39,-5.56]:
     pipe(orange,(-4.3,y,.1),(-4.3,y,3.37),.085)
     for z in [.28,.85,2.31,3.03]:pipe(iron,(-4.3,y,z-.061),(-4.3,y,z+.061),.106)
-lamp((.15,-8.91,2.13),108,1.8,(1,.092,.012),(.15,-9.49,2.07))
+lamp((-.48,-8.63,2.76),51,2.6,(.39,.74,1),(-1,-10,1.42))
 lamp((-.43,-7.41,2.96),65,1.3,(1,.61,.22),(0,-7,.6))
 group('vault / quarantine')
 # Straight recessed run from the side wall to the receiver.
 rollers(entry,(receiver[0]+.5,receiver[1]),low,gold,.93)
+rx,ry=receiver
+sx,sy,sz=rooms['vault']['rack']['slot']
+rollers((rx,ry-.5),(rx,sy+.41),low-.129,teal,.965)
+box(iron,rx,sy,low-.22,.972,.86,.12)
 group('vault / spur')
+stacker_tray(rx,sy,low)
+moving('vault / carriage',rx,sy,low)
+for side in (-1,1):
+    y=ry+side*.51
+    receiver_clamp(rx,y,.7)
+    moving('vault / jaw '+str(side),rx,y,.7)
+px,py=rooms['vault']['terminal']['panel']
+console_face(px,py,active=True)
+moving('vault / requestLight',px,py,2.15)
 pedestal(*at(v['receiver']),.7)
 for side in (-1,1):
     box(warm,.47*side,-7,.714,.051,.99,.025)
     box(warm,0,-7+.47*side,.714,.99,.051,.025)
 moving('vault / riser',0,-7,.71)
 
+vault_shell(store,doors,entry)
+group('vaultFront / envelope')
 for id,lights in {
+ 'vaultFront':[((2,-3,10),460,7,(.47,.72,1),(-1,-5,2)),
+               ((1,-1,3.8),205,2,(1,.56,.27),(1,-4.5,1.7)),
+               ((-2,2,3.7),145,2,(.35,.76,1),(-3,-.5,1.5)),
+               ((5,-5,4),143,3,(.45,.78,1),(2,-6,1.5))],
  'sorting':[((7.7,6.1,8.5),920,6,(.49,.72,1),(3,3,0)),((3.55,3.61,4.8),310,2.72,(1,.66,.33),(3.4,4,.1)),
  ((.88,6.9,3.2),201,1.21,(1,.49,.159),(.7,5.9,0)),((7.4,1.3,4),270,2,(1,.36,.15),(6,2,0)),
  ((2.6,7.7,2.75),220,2,(.17,.55,1),(1.1,4.5,0)),((1.7,-1,4),153,2.1,(.35,.81,1),(2,0,0)),
@@ -278,9 +295,9 @@ for id,lights in {
         work_pool((8.5,8.5,4.6),(8,9,0),690,(.36,.71,1),52)
         work_pool((6.9,1.3,4.6),(6,2.4,0),645,(1,.37,.14),52)
         work_pool((1.5,-1.3,4.5),(1.6,-.6,0),635,(.34,.73,1),48)
-    else:
+    elif id=='vault':
         work_pool((.6,-6.8,4.2),(0,-7,.6),545,(1,.52,.18),49)
-        work_pool((-2.5,-3.3,3.9),(-3,-4,.71),540,(.3,.77,1),54)
+        work_pool((-2,-5.7,5.1),(-3,-7,1.72),430,(.34,.83,1),54)
         work_pool((1,-4,4),(1,-5,0),420,(.37,.64,1),47)
     group(id+' / lights')
 
@@ -364,6 +381,9 @@ twin.instance_type='COLLECTION'
 twin.instance_collection=groups['sorting / turnArm']
 twin.location.y=.36
 sc.collection.objects.link(twin)
+for key,col in groups.items():
+    if key.startswith('vaultFront /'):
+        col.hide_viewport=col.hide_render=True
 bpy.ops.file.pack_all()
 bpy.ops.wm.save_as_mainfile(filepath=str(out/'MEGATOWER-Sorting.blend'),compress=True)
 if '--draft' in sys.argv:
@@ -377,11 +397,13 @@ elif '--overview' in sys.argv:
     bpy.ops.render.render(write_still=True)
 else:
     twin.hide_render=True
+    storage='--storage' in sys.argv
     only=sys.argv[sys.argv.index('--deck')+1] if '--deck' in sys.argv else None
-    if only and only not in rooms:raise ValueError(only)
-    for id,room in rooms.items():
-        if '--moving' in sys.argv or (only and id!=only):continue
-        frame(cams[id],room['camera'],plan['raster'])
+    exports={**rooms,'vaultFront':rooms['vault']}
+    if only and only not in exports:raise ValueError(only)
+    for id,room in exports.items():
+        if '--moving' in sys.argv or (only and id!=only) or (storage and id!='vault'):continue
+        frame(cams['vault' if id=='vaultFront' else id],room['camera'],plan['raster'])
         for key,col in groups.items(): col.hide_render=not key.startswith(id+' /') or key.split(' / ')[1] in pieces
         sc.cycles.samples=8
         render_room(out,id)
@@ -407,6 +429,7 @@ else:
         for key,col in groups.items():
             col.hide_render=key not in [root.users_collection[0].name,poses[asset_name(label)]['room']+' / lights']
         name=asset_name(label)
+        if storage and name not in ('jaw_1','jaw1','carriage','requestLight'):continue
         if '--channel' in sys.argv and name not in ('port1','port_1','cover','dispatch','optics','cctv','tally','turnArm','indicator','indicatorLocked'): continue
         x,y,z=root.location
         frame(cams['sorting'],(x,-y,z+.6),(384,384))
@@ -423,8 +446,8 @@ else:
                     lens.active_material=light
                 render_room(out,signal)
             for lens,material in zip(lenses,idle):lens.active_material=material
-    if '--channel' in sys.argv:sys.exit(0)
-    for col in groups.values():col.hide_render=False
+    if storage or '--channel' in sys.argv:sys.exit(0)
+    for key,col in groups.items():col.hide_render=key.startswith('vaultFront /')
     groups['sorting / indicatorLocked'].hide_render=True
     twin.hide_render=False
     frame(cam,[2,-.5,-.1],(2880,2688))

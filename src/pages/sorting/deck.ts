@@ -16,9 +16,9 @@ export function placement(anchor:{u:number,v:number}, width:number,height:number
   return [(anchor.u-zero.u)*unit,(anchor.v-zero.v)*unit,width*unit,height*unit] as const;
 }
 
-async function room(id:'sorting'|'vault') {
+async function room(id:'sorting'|'vault'|'vaultFront') {
   const [lit,dark] = await Promise.all([image(id+'.webp'),image(id+'Dark.webp')]);
-  const rect = placement(origin(id),lit.width,lit.height);
+  const rect = placement(origin(id==='vaultFront'?'vault':id),lit.width,lit.height);
   return (g:Context,dim:boolean) => g.drawImage(dim ? dark : lit,...rect);
 }
 
@@ -85,10 +85,10 @@ async function cargo(name:Part) {
 export async function loadDeck(layers:Promise<Layers>) {
   const sprites = {} as Record<Part,HTMLImageElement>;
   const masks = new Map<Part,Awaited<ReturnType<typeof cargo>>>();
-  const masked = ['K_17','districtcargo','carrier','transfer','riser','port_1','port1','dispatch','optics','opticsPass','opticsReject',
+  const masked = ['carriage','jaw_1','jaw1','requestLight','K_17','districtcargo','carrier','transfer','riser','port_1','port1','dispatch','optics','opticsPass','opticsReject',
     'indicator','indicatorLocked','turnArm','cctv','cctvLive','tally','tallyLive'] as const;
-  const [sorting,vault,scene,shaft] = await Promise.all([
-    room('sorting'),room('vault'),layers,liftWell(),
+  const [sorting,vault,vaultFront,scene,shaft] = await Promise.all([
+    room('sorting'),room('vault'),room('vaultFront'),layers,liftWell(),
     ...masked.map(async name => masks.set(name,await cargo(name))),
     ...Object.keys(parts).map(async name => { sprites[name as Part]=await image(name+'.webp'); }),
   ]);
@@ -100,7 +100,7 @@ export async function loadDeck(layers:Promise<Layers>) {
     const mask = masks.get(name);
     // Keep the frame in front of the trailing edge until the case clears the port.
     const [insideX,portY] = plan.line.exception[2];
-    const inside = x <= insideX && y === portY;
+    const inside = parts[name].room==='vault' || (name==='K_17' && x<=insideX && y<=portY);
     const source = mask ? mask(sprite,inside ? scene.vault : scene.sorting,anchor,p.depth) : sprite;
     g.drawImage(source,...placement(anchor,sprite.width,sprite.height));
   }
@@ -115,5 +115,5 @@ export async function loadDeck(layers:Promise<Layers>) {
       if (canvas) g.drawImage(canvas,...rect);
     };
   });
-  return {sorting,vault,shaft,part,overlays};
+  return {sorting,vault,vaultFront,shaft,part,overlays};
 }

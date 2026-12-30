@@ -15,7 +15,8 @@ it('binds the mission floor to the cells of the existing Blender depth passes', 
   for (const [a,b,c,d] of [...layout.room,...layout.store,...layout.bridge])
     for(let x=a;x<=b;x++) for(let y=c;y<=d;y++) cells.add([x,y].join());
   expect(new Set(deck.tiles.map(({x,y})=>[x,y].join()))).toEqual(cells);
-  const props = [...layout.boxes,...layout.stock,layout.key,layout.pc,...['power','breaker','post'].flatMap(id=>{
+  const props = [...layout.boxes,...plan.rooms.vault.stock.map(({x,y})=>[x,y]),layout.key,
+    [-3,-8],[-2,-8],[-3,-7],[-2,-7],...['power','breaker','post'].flatMap(id=>{
     const [a,b,c,d]=plan.rooms.sorting.fixtures[id as keyof typeof plan.rooms.sorting.fixtures];
     const cells=[];
     for(let x=a;x<=b;x++) for(let y=c;y<=d;y++) cells.push([x,y]);

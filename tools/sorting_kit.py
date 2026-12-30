@@ -14,7 +14,16 @@ def panel(axis, line, first, last):
         face(teal,i,-.03,.54,.961,.09,1.04)
         face(navy,i,.02,.1,.987,.09,.19)
         face(steel,i,.02,1.08,.994,.11,.064)
-        for k in range(5): face(steel,i-.38+k*.19,-.014,2.13,.027,.039,1.92,.005)
+        face(ink,i,.003,1.97,.855,.083,1.57)
+        face(blue,i,.062,1.97,.777,.061,1.495)
+        if i%3==0:
+            for k in range(8):face(steel,i,.112,1.45+k*.145,.668,.089,.059)
+        else:
+            for side in (-1,1):face(teal,i+side*.285,.106,1.98,.06,.044,1.32)
+        face(navy,i+.465,.069,1.66,.102,.164,3.32)
+        face(iron,i,.05,.55,.72,.08,.48)
+        for h in (.43,.56,.69):face(steel,i,.107,h,.59,.056,.046)
+        if i%3==1:face(glow,i,.159,2.83,.72,.09,.067)
         face(iron,i,-.232,3.38,.998,.72,.24)
         face(steel,i,-.23,3.51,.94,.658,.04)
         if i%2==0:
@@ -36,6 +45,111 @@ def lightbox(x,y,z,w,title,sub,paint=orange):
     stamp(white,title,x,y+.15,z+.086,.665)
     stamp(white,sub,x,y+.15,z-.317,min(.139,(w-.4)/len(sub)*1.48))
 
+def vault_shell(footprint, doors, inlet):
+    """Build the removable L-shaped envelope on the exposed edges of the store."""
+    for x,y in sorted(footprint):
+        box(iron,x,y,3.32,1,1,.20)
+        box(blue,x,y,3.44,.975,.975,.058)
+        if (x+1,y+1) not in footprint and ((x+1,y) in footprint)==((x,y+1) in footprint):
+            # Mitre covers for both the internal return and the two outside corners.
+            box(steel,x+.5,y+.5,3.495,.54,.54,.096)
+            box(iron,x+.5,y+.5,3.551,.32,.32,.052)
+            for s in (-1,1):box(silver,x+.5+s*.18,y+.5,3.56,.051,.056,.043)
+        if (x+y)%5==0:
+            box(navy,x,y,3.48,.78,.74,.064)
+            for i in range(6):
+                box(steel,x,y-.285+i*.114,3.527,.67,.062,.054)
+        else:
+            for d in (-.39,.39):
+                box(steel,x+d,y,3.475,.034,.82,.025)
+        for dx,dy in [(1,0),(0,1)]:
+            if (x+dx,y+dy) in footprint:continue
+            def slab(m,u,v,z,w,d,h):
+                return box(m,x+dx*(.5+v)+dy*u,y+dy*(.5+v)+dx*u,z,
+                           d if dx else w,w if dx else d,h)
+            # Structural header, cap flashing and the orange perimeter band.
+            slab(navy,0,0,2.88,1,.34,1.04)
+            slab(steel,0,.03,3.44,1,.42,.13)
+            slab(orange,0,.184,3.26,1,.05,.083)
+            slab(iron,0,.192,2.43,1,.08,.105)
+            if (x,y) in doors:
+                # Deep threshold. The camera reveals the walkable interior on approach.
+                slab(ink,0,-.17,1.2,1,.066,2.4)
+                for s in (-1,1):
+                    slab(steel,s*.485,.03,1.18,.117,.4,2.36)
+                    slab(teal,s*.485,.24,1.12,.14,.08,2.24)
+                    slab(gold,s*.485,.29,.28,.145,.035,.43)
+                    slab(glow,s*.485,.289,1.79,.038,.03,.64)
+                slab(iron,0,.23,2.3,1.21,.48,.21)
+                slab(glow,0,.35,2.18,.84,.075,.045)
+                slab(gold,0,.04,.034,.88,.29,.068)
+                for i in range(6):slab(iron,-.355+i*.142,.04,.075,.065,.27,.018)
+                continue
+            bottom=.35 if (x+dx*.5,y+dy*.5)==tuple(inlet) else 0
+            slab(iron,0,0,1.2+bottom/2,1,.27,2.4-bottom)
+            slab(teal,0,.136,1.57,.907,.122,1.68)
+            slab(blue,0,.14,.55+bottom/2,.93,.12,.87-bottom)
+            slab(steel,0,.21,.97,.94,.055,.07)
+            slab(navy,.46,.178,1.61,.092,.183,2.97)
+            for h in (1.03,2.37,3.07):slab(silver,.46,.283,h,.101,.038,.069)
+            for u in (-.32,.32):slab(blue,u,.204,1.74,.043,.037,1.26)
+            if (x+y)%2==0:
+                slab(ink,0,.22,1.31,.69,.1,.51)
+                for i in range(4):slab(steel,0,.28,1.13+i*.115,.63,.1,.054)
+            elif not bottom:
+                slab(warm,0,.205,.41,.38,.035,.045)
+            if (x+1,y) not in footprint and (x,y+1) not in footprint and dx:
+                box(navy,x+.55,y+.55,1.71,.35,.35,3.46)
+                for z in (.23,2.41,3.31):box(steel,x+.55,y+.55,z,.39,.39,.12)
+    for x,y in doors:
+        # A pair of short air handlers over each entrance, set back from the flashing.
+        box(navy,x,y-.97,3.59,2.38,1.26,.24,.051)
+        for side in (-1,1):
+            u=x+side*.56
+            box(steel,u,y-.97,3.72,1.08,1.08,.14,.044)
+            box(ink,u,y-.97,3.793,.94,.93,.068,.033)
+            for i in range(8):box(blue,u,y-1.355+i*.11,3.846,.88,.059,.085)
+            box(brass,u,y-.324,3.594,.87,.053,.063)
+        for j in range(2):
+            v=y-1.72-.17*j
+            pipe(brass if j else silver,(x-1.12,v,3.58),(x+1.12,v,3.58),.052)
+            for t in (-1,0,1):box(iron,x+t,v,3.57,.097,.14,.19)
+        lightbox(x,y+.83,2.86,2.43,'09','VAULT' if x>0 else 'SERVICE',orange if x>0 else teal)
+
+def walkway(x,y,links):
+    # Flush drain gratings in twin longitudinal stringers, solid turning plate.
+    # A two-lane span has a longitudinal neighbour on the adjacent lane.
+    across=[x+i for i in (-1,1) if (x+i,y) in links]
+    along=[y+i for i in (-1,1) if (x,y+i) in links]
+    horizontal=bool(across) and not any((u,v) in links for u in across for v in along)
+    bend=horizontal and bool(along)
+    def rib(m,u,v,z,w,d,h):
+        return box(m,x+(v if horizontal else u),y+(u if horizontal else v),z,
+                   d if horizontal else w,w if horizontal else d,h,.006)
+    rib(ink,0,0,.008,.91,.98,.016)
+    if bend:
+        rib(steel,0,0,.024,.91,.91,.027)
+    else:
+        for i in range(7):
+            rib(steel,0,(i-3)*.131,.024,.79,.084,.032)
+        for s in (-1,1):
+            rib(blue,.396*s,0,.027,.093,1,.041)
+            rib(gold,.396*s,.32,.052,.045,.18,.012)
+
+def bridge_support(x,y):
+    # The thinner stringers sit above the standard deck trestle.
+    box(navy,x,y,-.747,.69,.66,.68)
+    box(steel,x,y,-.532,.85,.82,.16)
+    box(gold,x,y,-.921,.72,.69,.073)
+
+def footbridge_barrier(x,y):
+    for s in (-1,1):
+        box(navy,x+s*.415,y,.411,.108,.15,.822)
+        box(gold,x+s*.415,y,.78,.124,.165,.11)
+    for z in (.41,.76):box(steel,x,y,z,.82,.08,.069)
+    box(orange,x,y,.575,.53,.092,.27)
+    box(white,x,y+.05,.575,.32,.015,.055)
+
 def deck(tiles,all_tiles,bridges,lift,rng,channel=()):
     for x,y in tiles:
         # Consume the same material variations even where rollers replace a plate.
@@ -43,8 +157,7 @@ def deck(tiles,all_tiles,bridges,lift,rng,channel=()):
         plate(ink,x,y,-.235,1,1,.36,0)
         plate(rng.choice(floors),x,y,-.045,.989,.989,.09,.009)
         if (x,y) in bridges:
-            plate(iron,x,y,.005,.962,.96,.01,0)
-            for i in range(8): plate(silver,x,y-.41+.117*i,.018,.91,.06,.02,.004)
+            walkway(x,y,bridges)
         if lift and abs(x-lift[0])<=1 and y>=lift[1]-1:
             plate(navy,x,y,.01,.976,.976,.02)
             for i in range(9): plate(iron,x-.44+.11*i,y,.025,.054,.907,.014,.002)
@@ -58,6 +171,19 @@ def deck(tiles,all_tiles,bridges,lift,rng,channel=()):
             if (x,y) in channel: continue
             def rim(m,u,v,z,w,d,h):
                 return box(m,x+dx*v+dy*u,y+dy*v+dx*u,z,d if dx else w,w if dx else d,h)
+            if (x,y) in bridges:
+                # Thin cantilevered beam. Both exposed edges carry a handrail.
+                rim(navy,0,.49,-.25,1,.14,.44)
+                rim(teal,0,.56,-.24,.961,.054,.23)
+                rim(steel,0,.53,-.444,1,.17,.079)
+                rim(gold,0,.47,.055,1,.073,.103)
+                for u in (-.44,.44):
+                    rim(iron,u,.47,.35,.065,.07,.7)
+                    rim(steel,u,.47,.12,.114,.1,.2)
+                rim(steel,0,.47,.34,1,.04,.046)
+                rim(silver,0,.47,.7,1,.061,.064)
+                rim(glow,0,.6,-.215,.31,.03,.038)
+                continue
             rim(navy,0,.49,-.56,.995,.11,1.05)
             rim(steel,0,.53,-.115,.997,.08,.08)
             rim(ink,0,.48,-1.14,1,.11,.16)
@@ -67,18 +193,17 @@ def deck(tiles,all_tiles,bridges,lift,rng,channel=()):
             rim(glow if (x+y)%3==0 else silver,0,.599,-.32,.56,.05,.04)
             rim(gold if (x+y)%4==0 else steel,0,.57,-1.074,.985,.08,.083)
             rim(iron,-.46,.57,-.599,.083,.15,1.08)
-            if (x,y) in bridges:
-                rim(gold,0,.45,.083,1,.073,.092)
-                rim(silver,-.42,.45,.32,.053,.058,.64)
-                rim(steel,0,.45,.65,1,.052,.062)
-            elif (x+y)%3==1:
+            if (x+y)%3==1:
                 for s in [-1,1]: rim(gold,s*.25,.44,.026,.29,.085,.033)
 
 def grate(x,y):
-    box(iron,x,y,.023,.985,.984,.046)
-    box(ink,x,y,.05,.88,.86,.032)
-    for k in range(7): box(silver,x-.346+k*.115,y,.073,.067,.79,.048)
-    for s in [-1,1]: box(mint,x,y+s*.455,.065,.51,.025,.03)
+    box(navy,x,y,.035,.988,.988,.07,.03)
+    box(teal,x,y,.072,.907,.907,.075,.04)
+    box(ink,x,y,.11,.73,.75,.029)
+    for k in range(6):box(silver,x-.3+k*.12,y,.137,.061,.68,.054)
+    for side in (-1,1):
+        box(mint,x,y+side*.418,.122,.43,.042,.026)
+        for u in (-.35,.35):box(gold,x+u,y+side*.422,.136,.123,.072,.074)
 
 def desk(x,y,w,compact=False):
     box(navy,x,y,.467,w-.04,.88,.91,.036)
@@ -473,3 +598,133 @@ def scanner_guard(first,reader,y,z,w):
             box(steel,x,y,z+.84,.058,w+.11,.043)
         box(gold,(left+reader)/2,edge,z+.79,reader-left,.059,.038)
     box(iron,left,y,z+.4,.06,w,.046)
+
+def recessed_rack(line, first, last, tiers, depth, label_x, shaft, slot, parcels):
+    """The centre shaft runs from the protected spur to the reserved shelf."""
+    sx,sy,sz=slot
+    assert abs(sy-line+depth/2)<.001 and sx==shaft+1
+    back=line-depth
+    mid=(first+last)/2
+    width=last-first+1
+    pitch=2.7/tiers
+    box(ink,mid,back,1.58,width,.13,3.54)
+    box(iron,mid,line-depth/2,3.35,width,depth,.23)
+    tier=round((sz-.32)/pitch)
+    assert 0<=tier<tiers and abs(sz-(tier*pitch+.32))<.001
+    for x,j,paint in parcels:
+        assert first<=x<=last and x!=shaft and (x,j)!=(sx,tier) and 0<=j<tiers
+        shelf_parcel(x,sy,.20+j*pitch,paint)
+    for x in range(first,last+1):
+        box(blue,x,line-depth/2,3.49,.973,depth,.061)
+        box(navy,x,back+.045,1.54,.91,.046,2.96)
+        if x==shaft:
+            for side in (-1,1):
+                box(steel,x+side*.394,back+.118,1.005,.071,.089,3.43)
+                box(brass,x+side*.394,back+.17,1.07,.026,.031,3.1)
+            for i in range(12):box(iron,x,back+.13,.068+i*.219,.68,.069,.055)
+        for j in range(tiers):
+            if x==shaft:continue
+            z=.10+j*pitch
+            box(steel,x,line-depth/2,z,.94,depth,.09)
+            box(iron,x,line-.073,z,.97,.135,.137)
+            box(brass,x,line-.009,z,.87,.024,.044)
+            if (x,j)==(sx,tier):
+                box(gold,x,line-.033,z+.035,.89,.073,.06)
+                for side in (-1,1):box(mint,x+side*.38,line-.028,z+.086,.067,.067,.05)
+                continue
+            for s in (-1,1):
+                box(silver,x+.29*s,line-depth/2,z+.065,.054,depth-.08,.055)
+            box(blue,x,back+.141,z+pitch*.5,.77,.037,pitch*.68)
+            box(steel,x,line-.03,z+.115,.34,.062,.047)
+        box(teal,x,line-.13,3.04,.994,.24,.46)
+        box(glow,x,line-.055,2.756,.56,.052,.035)
+        if abs(x-label_x)>1:stamp(white,'%02d'%(x-first+1),x,line-.003,3.04,.211)
+    for col in range(first,last+2):
+        x=col-.5
+        if col==sx:
+            # Leave a clear side transfer at the selected tier.
+            box(iron,x,line-depth/2,(sz-.14)/2,.083,depth,sz-.14)
+            box(iron,x,line-depth/2,(3.13+sz+.6)/2,.083,depth,3.13-sz-.6)
+        else:
+            box(iron,x,line-depth/2,1.52,.083,depth,3.13)
+        box(steel,x,line-.06,1.56,.096,.112,3.17)
+        for z in (.22,2.68):box(gold,x,line-.033,z,.109,.063,.133)
+    box(orange,label_x,line-.06,3.043,2.91,.158,.444,.035)
+    stamp(white,'09   /   VAULT',label_x,line+.023,3.05,.316)
+    box(steel,mid,line-.043,3.31,width,.09,.078)
+
+def inspection_island(rect,terminal):
+    left,right,back,front=rect
+    x,y=(left+right)/2,(back+front)/2
+    w,d=right-left+1,front-back+1
+    box(ink,x,y,.87,w-.06,d-.06,1.74,.055)
+    box(steel,x,y,.164,w-.018,d-.018,.18,.034)
+    box(teal,x,y,.905,w-.092,d-.092,1.17,.064)
+    box(navy,x,y,1.51,w-.022,d-.022,.214,.05)
+    box(orange,x,y,1.57,w-.014,d-.014,.071)
+    box(steel,x,y,1.73,w-.03,d-.03,.176,.045)
+    box(blue,x,y,1.824,w-.17,d-.17,.078,.04)
+    for s in (-1,1):
+        for t in (-1,1):
+            box(iron,x+s*.89,y+t*.89,.88,.184,.184,1.43,.033)
+            box(silver,x+s*.89,y+t*.89,1.32,.19,.19,.063)
+        box(blue,x+s*.405,front+.458,.848,.737,.05,1.039)
+        box(steel,right+.458,y+s*.407,.84,.061,.738,1.047)
+        for i in range(6):
+            box(iron,right+.488,y+s*.407,.535+i*.113,.021,.579,.062)
+    box(ink,x,front+.487,1.14,1.39,.02,.276)
+    stamp(white,'QC  /  09',x,front+.5,1.14,.192)
+    box(ink,x-.41,y,1.88,.658,1.47,.075,.026)
+    for j in range(10):box(steel,x-.41,y-.63+j*.14,1.936,.566,.069,.061)
+    px,py=terminal['panel']
+    assert [px,py+1]==terminal['approach'] and px==right and py==front
+    box(iron,px,py,1.94,.968,.888,.169,.04)
+    box(orange,px,py+.44,1.94,.899,.035,.11)
+    console_face(px,py)
+
+def console_face(px,py,active=False):
+    # The screen and the illuminated keys share the same sloped mounting plate.
+    angle=-.68
+    def part(m,u,v,h,a,b,c):
+        item=box(m,px+u,py+v*math.cos(angle)-h*math.sin(angle),
+                 2.227+v*math.sin(angle)+h*math.cos(angle),a,b,c)
+        item.rotation_euler.x=-angle
+    if active:
+        part(mint,0,-.409,.09,.925,.066,.046)
+        part(mint,.226,.312,.107,.323,.167,.043)
+        for side in (-1,1):part(mint,side*.446,-.034,.09,.045,.737,.04)
+        return
+    part(navy,0,0,0,1.01,.958,.14)
+    part(steel,0,-.065,.08,.826,.578,.038)
+    part(ink,0,-.065,.107,.759,.518,.026)
+    # Amber parcel pictogram and a compact readout.
+    part(gold,-.18,-.075,.129,.251,.231,.019)
+    part(ink,-.18,-.136,.14,.045,.111,.013)
+    for j in range(3):part(glow,.17,-.193+j*.115,.127,.27-.048*j,.048,.018)
+    part(orange,.226,.312,.081,.357,.196,.032)
+    for i in range(3):part(silver,-.34+i*.124,.312,.086,.084,.144,.036)
+
+def shelf_parcel(x,y,z,paint):
+    material={'blue':blue,'teal':teal,'kraft':timber,'orange':orange}[paint]
+    h=.46 if paint in ('kraft','blue') else .59
+    box(material,x,y,z+h/2,.757,.65,h,.039)
+    box(iron if paint!='kraft' else cream,x,y,z+h*.66,.768,.657,.067)
+    box(paper,x-.128,y+.335,z+h*.37,.28,.017,.127)
+    for i in range(5):box(ink,x-.217+i*.041,y+.347,z+h*.37,.015,.008,.077)
+    for side in (-1,1):
+        box(brass if paint=='kraft' else steel,x+side*.306,y,z+h/2,.046,.668,h+.014)
+
+def stacker_tray(x,y,z):
+    box(navy,x,y,z-.065,.887,.767,.116,.018)
+    for side in (-1,1):
+        box(gold,x,y+side*.366,z-.022,.906,.06,.076)
+        box(steel,x+side*.3,y,z-.009,.074,.678,.025)
+    box(warm,x,y+.401,z-.045,.357,.028,.045)
+
+def receiver_clamp(x,y,z):
+    box(iron,x,y,z+.055,.756,.069,.17)
+    for side in (-1,1):
+        box(orange,x+side*.309,y,z+.202,.143,.081,.345)
+        box(steel,x+side*.309,y,z+.369,.154,.087,.063)
+    box(gold,x,y,z+.268,.695,.063,.071)
+    box(warm,x,y,z+.339,.22,.074,.053)

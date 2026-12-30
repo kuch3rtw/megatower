@@ -125,11 +125,11 @@ export function mountHud(mission, layout) {
     const goal=done ? panel.desc : job==='carry' ? 'Вернись с кейсом в лифт' : 'Забери кейс К-17 и вернись в лифт';
     summary.publish({full:goal,current:goal,intel:'',danger:false});
     const advice = {
-      intro: panel.restoring ? 'Оператор идёт к генератору' : 'К-17 придёт первым',
+      first: panel.restoring ? 'Оператор идёт к генератору' : 'Для перехвата отвлеки оператора у сканера',
       incoming: panel.restoring ? 'Оператор идёт к генератору' : 'Сканер проверяет К-17',
       hold: panel.desc,
       transfer: panel.desc,
-      vault: state.zone ? 'Коснись кейса на тумбе' : 'Найди вход в №09',
+      vault: panel.desc,
       carry: state.zone ? 'Вернись в сортировку' : 'Иди к жёлтым стрелкам у лифта',
     };
     const warning = !done && {
